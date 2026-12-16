@@ -18,9 +18,11 @@ const Note = require("../models/Note");
 //   - anything else (null or a non-boolean stored value): treated as private - there is no
 //     evidence it was meant to be public. Nothing is migrated.
 // A note the caller may not see is a 404, identical to one that does not exist.
-const isAdmin = (user) => user.role === "ADMIN";
+const isAdmin = (user) => Boolean(user.isSuperAdmin);
 const userId = (user) => String(user._id || user.id);
-const isAuthor = (user, note) => Boolean(note.authorId) && String(note.authorId._id || note.authorId) === userId(user);
+const isAuthor = (user, note) =>
+  Boolean(note.authorId) &&
+  String(note.authorId._id || note.authorId) === userId(user);
 
 function visibilityFilter(user) {
   if (isAdmin(user)) return {};
@@ -35,13 +37,19 @@ function visibilityFilter(user) {
 
 const isBoolean = (value) => typeof value === "boolean";
 const invalidIsPublic = (res) =>
-  res.status(400).json({ success: false, message: "isPublic must be true or false" });
-const notFound = (res) => res.status(404).json({ success: false, message: "Note not found" });
+  res
+    .status(400)
+    .json({ success: false, message: "isPublic must be true or false" });
+const notFound = (res) =>
+  res.status(404).json({ success: false, message: "Note not found" });
 
 /** The note with this id in the URL's society, only if the caller may see it. */
 const findVisible = (req, populate) => {
   const query = Note.findOne({
-    $and: [{ _id: req.params.noteId, societyId: req.params.societyId }, visibilityFilter(req.user)],
+    $and: [
+      { _id: req.params.noteId, societyId: req.params.societyId },
+      visibilityFilter(req.user),
+    ],
   });
   return populate ? query.populate("authorId", "name email avatar") : query;
 };
@@ -94,7 +102,8 @@ router.post(
       }
 
       const { title, content, channelId, isPublic } = req.body;
-      if (isPublic !== undefined && !isBoolean(isPublic)) return invalidIsPublic(res);
+      if (isPublic !== undefined && !isBoolean(isPublic))
+        return invalidIsPublic(res);
 
       const note = await Note.create({
         title,
@@ -144,7 +153,8 @@ router.put(
   async (req, res, next) => {
     try {
       const { title, content, isPublic } = req.body;
-      if (isPublic !== undefined && !isBoolean(isPublic)) return invalidIsPublic(res);
+      if (isPublic !== undefined && !isBoolean(isPublic))
+        return invalidIsPublic(res);
       const note = await findVisible(req);
       if (!note) return notFound(res);
       if (!isSocietyInScope(req, note.societyId)) {
@@ -154,7 +164,12 @@ router.put(
         });
       }
       // Only the creator or an administrator may change who can see a note.
-      if (isPublic !== undefined && isPublic !== note.isPublic && !isAdmin(req.user) && !isAuthor(req.user, note)) {
+      if (
+        isPublic !== undefined &&
+        isPublic !== note.isPublic &&
+        !isAdmin(req.user) &&
+        !isAuthor(req.user, note)
+      ) {
         return res.status(403).json({
           success: false,
           message: "Only the note's author can change its visibility.",

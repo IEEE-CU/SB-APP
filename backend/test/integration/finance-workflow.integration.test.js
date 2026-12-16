@@ -307,7 +307,6 @@ before(async () => {
         email: emailOf(key),
         password: hash,
         name: `Finance ${key}`,
-        role: spec.role,
         societyId: spec.society ? new ObjectId(spec.society) : null,
         createdAt: now,
         updatedAt: now,
@@ -317,12 +316,17 @@ before(async () => {
         const roleDoc = await db
           .collection("roles")
           .findOne({ name: spec.roleName });
-        await db.collection("userroles").insertOne({
+        await db.collection("appointments").insertOne({
           user: inserted.insertedId,
           role: roleDoc._id,
           society: spec.society ? new ObjectId(spec.society) : null,
-          assignedBy: new ObjectId(users.admin.id),
-          assignedAt: now,
+          status: "approved",
+          termStart: now,
+          termEnd: null,
+          proposedBy: new ObjectId(users.admin.id),
+          approvedBy: new ObjectId(users.admin.id),
+          createdAt: now,
+          updatedAt: now,
         });
       }
     }
@@ -362,11 +366,9 @@ before(async () => {
 
 after(async () => {
   await withDatabase(target, (db, ObjectId) =>
-    db
-      .collection("userroles")
-      .deleteMany({
-        user: { $in: Object.values(ids).map((id) => new ObjectId(id)) },
-      }),
+    db.collection("appointments").deleteMany({
+      user: { $in: Object.values(ids).map((id) => new ObjectId(id)) },
+    }),
   );
   for (const key of Object.keys(ids))
     await deleteDisposableUser(target, ids[key], emailOf(key));

@@ -41,7 +41,12 @@ let resolved;
 
 function stubModule(relPath, exportsValue) {
   const file = require.resolve(path.join(__dirname, relPath));
-  require.cache[file] = { id: file, filename: file, loaded: true, exports: exportsValue };
+  require.cache[file] = {
+    id: file,
+    filename: file,
+    loaded: true,
+    exports: exportsValue,
+  };
 }
 function freshLoad(relPath) {
   const file = require.resolve(path.join(__dirname, relPath));
@@ -64,7 +69,11 @@ const hydrate = (extra = {}) =>
 
 beforeEach(() => {
   calls = { saves: 0, deletes: [], creates: [] };
-  resolved = { role: "r", scope: { type: "society", societyId: SOCIETY_A }, permissions: {} };
+  resolved = {
+    role: "r",
+    scope: { type: "society", societyId: SOCIETY_A },
+    permissions: {},
+  };
   doc = hydrate();
   doc.save = async function save() {
     await this.validate();
@@ -78,7 +87,9 @@ beforeEach(() => {
   });
   stubModule("../../src/services/auditLogger.js", { logAudit: async () => {} });
   delete require.cache[require.resolve("../../src/middleware/rbac.js")];
-  const authFile = require.resolve(path.join(__dirname, "../../src/middleware/auth.js"));
+  const authFile = require.resolve(
+    path.join(__dirname, "../../src/middleware/auth.js"),
+  );
   delete require.cache[authFile];
   const auth = require(authFile);
   require.cache[authFile] = {
@@ -90,7 +101,10 @@ beforeEach(() => {
 
   Announcement.findById = (id) => {
     const found = String(id) === ANN && doc ? doc : null;
-    const chain = { populate: () => chain, then: (a, b) => Promise.resolve(found).then(a, b) };
+    const chain = {
+      populate: () => chain,
+      then: (a, b) => Promise.resolve(found).then(a, b),
+    };
     return chain;
   };
   Announcement.findByIdAndDelete = async (id) => {
@@ -130,7 +144,9 @@ function mockRes() {
 
 async function call(method, routePath, { user, params = {}, body = {} }) {
   const router = freshLoad("../../src/routes/announcements.js");
-  const layer = router.stack.find((l) => l.route && l.route.path === routePath && l.route.methods[method]);
+  const layer = router.stack.find(
+    (l) => l.route && l.route.path === routePath && l.route.methods[method],
+  );
   assert.ok(layer, `no ${method} ${routePath}`);
   const req = {
     user,
@@ -148,36 +164,79 @@ async function call(method, routePath, { user, params = {}, body = {} }) {
   for (const handlerLayer of layer.route.stack) {
     if (res.sent || error) break;
     await new Promise((resolve) => {
-      Promise.resolve(handlerLayer.handle(req, res, (err) => {
-        if (err) error = err;
-        resolve();
-      })).then(() => {
-        if (res.sent) resolve();
-      }, (err) => {
-        error = err;
-        resolve();
-      });
+      Promise.resolve(
+        handlerLayer.handle(req, res, (err) => {
+          if (err) error = err;
+          resolve();
+        }),
+      ).then(
+        () => {
+          if (res.sent) resolve();
+        },
+        (err) => {
+          error = err;
+          resolve();
+        },
+      );
     });
   }
   return { res, error };
 }
 const post = (options) => call("post", "/", options);
-const patch = (options) => call("patch", "/:id", { params: { id: ANN }, ...options });
-const del = (options) => call("delete", "/:id", { params: { id: ANN }, ...options });
+const patch = (options) =>
+  call("patch", "/:id", { params: { id: ANN }, ...options });
+const del = (options) =>
+  call("delete", "/:id", { params: { id: ANN }, ...options });
 
 const grant = (...keys) => {
-  resolved = { ...resolved, permissions: Object.fromEntries(keys.map((k) => [k, "limited_own_scope"])) };
+  resolved = {
+    ...resolved,
+    permissions: Object.fromEntries(keys.map((k) => [k, "limited_own_scope"])),
+  };
 };
-const owner = (extra = {}) => ({ _id: OWNER, role: "OFFICE_BEARER", name: "Pat Chair", societyId: SOCIETY_A, ...extra });
-const stranger = (extra = {}) => ({ _id: OTHER, role: "OFFICE_BEARER", name: "Someone Else", societyId: SOCIETY_A, ...extra });
-const admin = () => ({ _id: OTHER, role: "ADMIN", name: "Admin", societyId: null });
+const owner = (extra = {}) => ({
+  _id: OWNER,
+  hasActiveAppointment: true,
+  name: "Pat Chair",
+  societyId: SOCIETY_A,
+  ...extra,
+});
+const stranger = (extra = {}) => ({
+  _id: OTHER,
+  hasActiveAppointment: true,
+  name: "Someone Else",
+  societyId: SOCIETY_A,
+  ...extra,
+});
+const admin = () => ({
+  _id: OTHER,
+  isSuperAdmin: true,
+  hasActiveAppointment: true,
+  name: "Admin",
+  societyId: null,
+});
 
 // ---- the RBAC checks are unchanged ---------------------------------------------------
 
 test("create, edit and delete still need their announcements permission", async () => {
   for (const [fn, key] of [
-    [() => post({ user: owner(), body: { title: "t", message: "m", targetAudience: "SOCIETY", societyId: SOCIETY_A } }), "announcements:create"],
-    [() => patch({ user: owner(), body: { title: "x" } }), "announcements:edit"],
+    [
+      () =>
+        post({
+          user: owner(),
+          body: {
+            title: "t",
+            message: "m",
+            targetAudience: "SOCIETY",
+            societyId: SOCIETY_A,
+          },
+        }),
+      "announcements:create",
+    ],
+    [
+      () => patch({ user: owner(), body: { title: "x" } }),
+      "announcements:edit",
+    ],
     [() => del({ user: owner() }), "announcements:delete"],
   ]) {
     grant();
@@ -199,7 +258,15 @@ test("create: createdBy is the authenticated caller and a body createdBy is igno
 
   const { res } = await post({
     user: owner(),
-    body: { title: "t", message: "m", targetAudience: "SOCIETY", societyId: SOCIETY_A, createdBy: OTHER, ownerId: OTHER, userId: OTHER },
+    body: {
+      title: "t",
+      message: "m",
+      targetAudience: "SOCIETY",
+      societyId: SOCIETY_A,
+      createdBy: OTHER,
+      ownerId: OTHER,
+      userId: OTHER,
+    },
   });
 
   assert.equal(res.statusCode, 201);
@@ -210,9 +277,29 @@ test("create: createdBy is the authenticated caller and a body createdBy is igno
 test("create: a non-administrator cannot choose the sender name; an administrator can", async () => {
   grant("announcements:create");
 
-  await post({ user: owner(), body: { title: "t", message: "m", targetAudience: "SOCIETY", societyId: SOCIETY_A, senderName: "Dean of Engineering" } });
-  await post({ user: admin(), body: { title: "t", message: "m", targetAudience: "ALL", senderName: "Dean of Engineering" } });
-  await post({ user: admin(), body: { title: "t", message: "m", targetAudience: "ALL" } });
+  await post({
+    user: owner(),
+    body: {
+      title: "t",
+      message: "m",
+      targetAudience: "SOCIETY",
+      societyId: SOCIETY_A,
+      senderName: "Dean of Engineering",
+    },
+  });
+  await post({
+    user: admin(),
+    body: {
+      title: "t",
+      message: "m",
+      targetAudience: "ALL",
+      senderName: "Dean of Engineering",
+    },
+  });
+  await post({
+    user: admin(),
+    body: { title: "t", message: "m", targetAudience: "ALL" },
+  });
 
   assert.equal(calls.creates[0].senderName, "Pat Chair");
   assert.equal(calls.creates[1].senderName, "Dean of Engineering");
@@ -223,9 +310,28 @@ test("create: a non-administrator cannot choose the sender name; an administrato
 test("create: the audience rules are unchanged (no ALL, own society only for a non-administrator)", async () => {
   grant("announcements:create");
 
-  const all = await post({ user: owner(), body: { title: "t", message: "m", targetAudience: "ALL" } });
-  const foreign = await post({ user: owner(), body: { title: "t", message: "m", targetAudience: "SOCIETY", societyId: SOCIETY_B } });
-  const own = await post({ user: owner(), body: { title: "t", message: "m", targetAudience: "SOCIETY", societyId: SOCIETY_A } });
+  const all = await post({
+    user: owner(),
+    body: { title: "t", message: "m", targetAudience: "ALL" },
+  });
+  const foreign = await post({
+    user: owner(),
+    body: {
+      title: "t",
+      message: "m",
+      targetAudience: "SOCIETY",
+      societyId: SOCIETY_B,
+    },
+  });
+  const own = await post({
+    user: owner(),
+    body: {
+      title: "t",
+      message: "m",
+      targetAudience: "SOCIETY",
+      societyId: SOCIETY_A,
+    },
+  });
 
   assert.equal(all.res.statusCode, 403);
   assert.equal(foreign.res.statusCode, 403);
@@ -241,7 +347,10 @@ test("delete: the creator can delete; the response is unchanged", async () => {
   const { res } = await del({ user: owner() });
 
   assert.equal(res.statusCode, 200);
-  assert.deepEqual(res.body, { success: true, message: "Announcement deleted" });
+  assert.deepEqual(res.body, {
+    success: true,
+    message: "Announcement deleted",
+  });
   assert.deepEqual(calls.deletes, [ANN]);
 });
 
@@ -256,7 +365,10 @@ test("delete: another user with the creator's exact display name is refused", as
     const { res } = await del({ user: impostor });
 
     assert.equal(res.statusCode, 403, JSON.stringify(impostor.name));
-    assert.equal(res.body.message, "You can only delete your own announcements");
+    assert.equal(
+      res.body.message,
+      "You can only delete your own announcements",
+    );
   }
   assert.deepEqual(calls.deletes, []);
 });
@@ -296,7 +408,10 @@ test("delete: unknown id is 404", async () => {
 test("update: the creator can update their announcement", async () => {
   grant("announcements:edit");
 
-  const { res } = await patch({ user: owner(), body: { title: "Edited", message: "New text" } });
+  const { res } = await patch({
+    user: owner(),
+    body: { title: "Edited", message: "New text" },
+  });
 
   assert.equal(res.statusCode, 200);
   assert.equal(doc.title, "Edited");
@@ -306,7 +421,10 @@ test("update: the creator can update their announcement", async () => {
 test("update: matching the creator's display name does not give ownership", async () => {
   grant("announcements:edit");
 
-  const { res } = await patch({ user: stranger({ name: "Pat Chair" }), body: { title: "Hijacked" } });
+  const { res } = await patch({
+    user: stranger({ name: "Pat Chair" }),
+    body: { title: "Hijacked" },
+  });
 
   assert.equal(res.statusCode, 403);
   assert.equal(doc.title, "Original");
@@ -316,20 +434,29 @@ test("update: matching the creator's display name does not give ownership", asyn
 test("update: changing senderName neither transfers ownership nor lets a non-administrator rename the sender", async () => {
   grant("announcements:edit");
 
-  await patch({ user: owner(), body: { senderName: "Someone Else", createdBy: OTHER, ownerId: OTHER } });
+  await patch({
+    user: owner(),
+    body: { senderName: "Someone Else", createdBy: OTHER, ownerId: OTHER },
+  });
 
   assert.equal(doc.senderName, "Pat Chair");
   assert.equal(String(doc.createdBy), OWNER);
   // Even if a sender name had been set to match, the other user is still not the owner.
   doc.senderName = "Someone Else";
-  const takeover = await patch({ user: stranger(), body: { title: "Hijacked" } });
+  const takeover = await patch({
+    user: stranger(),
+    body: { title: "Hijacked" },
+  });
   assert.equal(takeover.res.statusCode, 403);
 });
 
 test("update: an administrator may change the display name, which still changes no ownership", async () => {
   grant("announcements:edit");
 
-  const { res } = await patch({ user: admin(), body: { senderName: "Dean of Engineering", createdBy: OTHER } });
+  const { res } = await patch({
+    user: admin(),
+    body: { senderName: "Dean of Engineering", createdBy: OTHER },
+  });
 
   assert.equal(res.statusCode, 200);
   assert.equal(doc.senderName, "Dean of Engineering");
@@ -341,7 +468,10 @@ test("update: a legacy announcement with no creator is administrator-only", asyn
   doc = hydrate({ createdBy: undefined });
 
   const sameName = await patch({ user: owner(), body: { title: "Hijacked" } });
-  const admin_ = await patch({ user: admin(), body: { title: "Fixed by admin" } });
+  const admin_ = await patch({
+    user: admin(),
+    body: { title: "Fixed by admin" },
+  });
 
   assert.equal(sameName.res.statusCode, 403);
   assert.equal(admin_.res.statusCode, 200);
@@ -354,11 +484,21 @@ test("update: a creator cannot retarget their announcement to everyone or to ano
   const toAll = await patch({ user: owner(), body: { targetAudience: "ALL" } });
   assert.equal(toAll.res.statusCode, 403);
   doc = hydrate();
-  const toOtherSociety = await patch({ user: owner(), body: { targetAudience: "SOCIETY", societyId: SOCIETY_B } });
+  const toOtherSociety = await patch({
+    user: owner(),
+    body: { targetAudience: "SOCIETY", societyId: SOCIETY_B },
+  });
   assert.equal(toOtherSociety.res.statusCode, 403);
   doc = hydrate();
-  const societyOnly = await patch({ user: owner(), body: { societyId: SOCIETY_B } });
-  assert.equal(societyOnly.res.statusCode, 403, "a society change without an audience must not slip through");
+  const societyOnly = await patch({
+    user: owner(),
+    body: { societyId: SOCIETY_B },
+  });
+  assert.equal(
+    societyOnly.res.statusCode,
+    403,
+    "a society change without an audience must not slip through",
+  );
 
   assert.equal(calls.saves, 0);
 });
@@ -366,21 +506,33 @@ test("update: a creator cannot retarget their announcement to everyone or to ano
 test("update: D-A2 - a creator cannot retarget to LEADERSHIP; own society still works and administrators may use ALL or LEADERSHIP", async () => {
   grant("announcements:edit");
 
-  const leadership = await patch({ user: owner(), body: { targetAudience: "LEADERSHIP" } });
+  const leadership = await patch({
+    user: owner(),
+    body: { targetAudience: "LEADERSHIP" },
+  });
   assert.equal(leadership.res.statusCode, 403);
   assert.equal(calls.saves, 0, "a refused retarget must not be saved");
 
   doc = hydrate();
-  const adminLeadership = await patch({ user: admin(), body: { targetAudience: "LEADERSHIP" } });
+  const adminLeadership = await patch({
+    user: admin(),
+    body: { targetAudience: "LEADERSHIP" },
+  });
   assert.equal(adminLeadership.res.statusCode, 200);
   assert.equal(doc.targetAudience, "LEADERSHIP");
 
   doc = hydrate();
-  const own = await patch({ user: owner(), body: { targetAudience: "SOCIETY", societyId: SOCIETY_A } });
+  const own = await patch({
+    user: owner(),
+    body: { targetAudience: "SOCIETY", societyId: SOCIETY_A },
+  });
   assert.equal(own.res.statusCode, 200);
 
   doc = hydrate();
-  const everyone = await patch({ user: admin(), body: { targetAudience: "ALL" } });
+  const everyone = await patch({
+    user: admin(),
+    body: { targetAudience: "ALL" },
+  });
   assert.equal(everyone.res.statusCode, 200);
   assert.equal(doc.targetAudience, "ALL");
 });
@@ -389,7 +541,10 @@ test("update: a creator's legacy LEADERSHIP post stays editable while its audien
   grant("announcements:edit");
   doc = hydrate({ targetAudience: "LEADERSHIP", societyId: null });
 
-  const retitle = await patch({ user: owner(), body: { title: "Edited legacy" } });
+  const retitle = await patch({
+    user: owner(),
+    body: { title: "Edited legacy" },
+  });
   assert.equal(retitle.res.statusCode, 200);
   assert.equal(doc.title, "Edited legacy");
   assert.equal(doc.targetAudience, "LEADERSHIP");
@@ -397,14 +552,20 @@ test("update: a creator's legacy LEADERSHIP post stays editable while its audien
   const toAll = await patch({ user: owner(), body: { targetAudience: "ALL" } });
   assert.equal(toAll.res.statusCode, 403);
   doc = hydrate({ targetAudience: "LEADERSHIP", societyId: null });
-  const toForeign = await patch({ user: owner(), body: { targetAudience: "SOCIETY", societyId: SOCIETY_B } });
+  const toForeign = await patch({
+    user: owner(),
+    body: { targetAudience: "SOCIETY", societyId: SOCIETY_B },
+  });
   assert.equal(toForeign.res.statusCode, 403);
 });
 
 test("create: D-A2 - a non-administrator cannot create a LEADERSHIP announcement", async () => {
   grant("announcements:create");
 
-  const { res } = await post({ user: owner(), body: { title: "t", message: "m", targetAudience: "LEADERSHIP" } });
+  const { res } = await post({
+    user: owner(),
+    body: { title: "t", message: "m", targetAudience: "LEADERSHIP" },
+  });
 
   assert.equal(res.statusCode, 403);
   assert.equal(calls.creates.length, 0);
@@ -413,7 +574,10 @@ test("create: D-A2 - a non-administrator cannot create a LEADERSHIP announcement
 test("update: invalid input keeps the established errors", async () => {
   grant("announcements:edit");
 
-  const badAudience = await patch({ user: owner(), body: { targetAudience: "EVERYONE" } });
+  const badAudience = await patch({
+    user: owner(),
+    body: { targetAudience: "EVERYONE" },
+  });
 
   assert.equal(badAudience.res.statusCode, 400);
   assert.equal(badAudience.res.body.message, "Invalid target audience");
@@ -423,7 +587,10 @@ test("update: invalid input keeps the established errors", async () => {
 test("update: a user with no society cannot retarget to a society announcement", async () => {
   grant("announcements:edit");
 
-  const { res } = await patch({ user: owner({ societyId: null }), body: { title: "x" } });
+  const { res } = await patch({
+    user: owner({ societyId: null }),
+    body: { title: "x" },
+  });
 
   // The record is SOCIETY-targeted at society A and the caller has no society.
   assert.equal(res.statusCode, 403);

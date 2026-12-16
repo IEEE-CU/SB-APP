@@ -18,7 +18,7 @@ router.use(authenticate);
  * created. An announcement with no createdBy (created before the field existed) has
  * no provable owner and is therefore administrator-only.
  */
-const isAdmin = (user) => user.role === "ADMIN";
+const isAdmin = (user) => Boolean(user.isSuperAdmin);
 
 const isOwner = (user, announcement) =>
   Boolean(announcement.createdBy) &&
@@ -44,7 +44,7 @@ const isOwner = (user, announcement) =>
  */
 const visibilityFilter = (user) => {
   if (isAdmin(user)) return {};
-  if (user.role !== "OFFICE_BEARER") return { _id: { $in: [] } };
+  if (!user.hasActiveAppointment) return { _id: { $in: [] } };
   const userSocietyId = user.societyId?._id || user.societyId;
   const clauses = [{ targetAudience: "ALL" }];
   if (!user.isUnitMember) clauses.push({ targetAudience: "LEADERSHIP" });

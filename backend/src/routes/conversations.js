@@ -6,6 +6,11 @@ const Society = require("../models/Society");
 const User = require("../models/User");
 const { authenticate } = require("../middleware/auth");
 const { requirePermission } = require("../middleware/rbac");
+const {
+  selectAppointment,
+  isSuper,
+  unitOf,
+} = require("../services/appointments");
 const { withLastMessages } = require("../utils/conversationPreview");
 
 const OBJECT_ID_PATTERN = /^[0-9a-fA-F]{24}$/;
@@ -158,7 +163,7 @@ router.post("/", async (req, res, next) => {
       });
     }
 
-    const isAdmin = req.user.role === "ADMIN";
+    const isAdmin = Boolean(req.user.isSuperAdmin);
     const callerSocietyId = idOf(req.user.societyId);
     const targetSocietyId = body.societyId || callerSocietyId;
     if (!targetSocietyId) {
@@ -182,18 +187,23 @@ router.post("/", async (req, res, next) => {
         .status(404)
         .json({ success: false, message: "Society not found" });
     }
-    const recipient = await User.findById(recipientId).select("role societyId");
+    const recipient = await User.findById(recipientId).select("_id");
     if (!recipient) {
       return res
         .status(404)
         .json({ success: false, message: "Recipient not found" });
     }
-    // The other participant must belong to the same society (administrators belong to none
-    // and may be messaged from any society).
-    if (
-      recipient.role !== "ADMIN" &&
-      idOf(recipient.societyId) !== String(targetSocietyId)
-    ) {
+    // The other participant must hold an active appointment in the target society
+    // (or hold an active super admin appointment, which spans all societies).
+    const { active: recipientActive, chosen: recipientChosen } =
+      await selectAppointment(recipientId, String(targetSocietyId));
+    const recipientIsSuperAdmin = Boolean(
+      recipientChosen && isSuper(recipientChosen),
+    );
+    const recipientInSociety = recipientActive.some(
+      (a) => unitOf(a) === String(targetSocietyId),
+    );
+    if (!recipientIsSuperAdmin && !recipientInSociety) {
       return res.status(403).json({
         success: false,
         message: "The recipient is not a member of this society.",

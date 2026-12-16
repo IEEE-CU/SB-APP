@@ -15,11 +15,6 @@ const userSchema = new mongoose.Schema(
       required: true,
       select: false, // Don't include password in queries by default
     },
-    role: {
-      type: String,
-      enum: ["ADMIN", "OFFICE_BEARER"],
-      required: true,
-    },
     name: {
       type: String,
       required: true,

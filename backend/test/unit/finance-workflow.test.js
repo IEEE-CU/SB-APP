@@ -255,11 +255,10 @@ const grant = (...keys) => {
 };
 const user = (extra = {}) => ({
   _id: CALLER,
-  role: "OFFICE_BEARER",
   societyId: SOCIETY_A,
   ...extra,
 });
-const admin = () => user({ role: "ADMIN", societyId: null });
+const admin = () => user({ isSuperAdmin: true, societyId: null });
 
 // ---- every route is guarded by exactly the right permission -----------------------
 
@@ -349,7 +348,7 @@ for (const [method, routePath, permission, options] of ROUTES) {
 
 // ---- D-36: a legacy ADMIN with no RBAC role is scoped to the societies they served -----
 
-test("D-36: a legacy admin who chairs/treasures no SocietyTerm is denied the 3 view routes, same as before", async () => {
+test("D-36: a super admin without finance:view is denied the 3 view routes", async () => {
   const viewRoutes = [
     ["get", "/", {}],
     ["get", "/society/:societyId", { params: { societyId: SOCIETY_A } }],
@@ -359,35 +358,6 @@ test("D-36: a legacy admin who chairs/treasures no SocietyTerm is denied the 3 v
     const { res } = await tr(method, routePath, { user: admin(), ...options });
     assert.equal(res.statusCode, 403, `${method} ${routePath}`);
   }
-});
-
-test("D-36: a legacy admin who chairs a SocietyTerm for society A sees only society A", async () => {
-  legacyServedSocieties = [SOCIETY_A];
-
-  const list = await tr("get", "/", { user: admin() });
-  assert.equal(list.res.statusCode, 200);
-  assert.deepEqual(calls.finds.at(-1), { societyId: { $in: [SOCIETY_A] } });
-
-  const ownSociety = await tr("get", "/society/:societyId", {
-    user: admin(),
-    params: { societyId: SOCIETY_A },
-  });
-  assert.equal(ownSociety.res.statusCode, 200);
-
-  const foreignSociety = await tr("get", "/society/:societyId", {
-    user: admin(),
-    params: { societyId: SOCIETY_B },
-  });
-  assert.equal(foreignSociety.res.statusCode, 403);
-
-  const ownTx = await tr("get", "/:id", { user: admin(), params: { id: TX } }); // TX is society A
-  assert.equal(ownTx.res.statusCode, 200);
-
-  const foreignTx = await tr("get", "/:id", {
-    user: admin(),
-    params: { id: TX2 },
-  }); // TX2 is society B
-  assert.equal(foreignTx.res.statusCode, 403);
 });
 
 test("D-36: a real RBAC grant (the actual main-admin case, e.g. sb_branch_counselor) stays fully unrestricted regardless of SocietyTerm service", async () => {

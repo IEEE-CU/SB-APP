@@ -1,5 +1,4 @@
 const mongoose = require("mongoose");
-const UserRole = require("../models/UserRole");
 const Appointment = require("../models/Appointment");
 const RolePermission = require("../models/RolePermission");
 
@@ -44,23 +43,18 @@ async function resolvePermissions(userId, bypassCache = false) {
     }
   }
 
-  // 1. Look up user's assigned role
-  const selection = await selectAppointment(userId, unitId);
-  const userRole = selection.managed
-    ? selection.chosen
-    : await UserRole.findOne({ user: userId })
-        .populate("role")
-        .populate("society");
+  // 1. Look up user's active appointment
+  const { chosen } = await selectAppointment(userId, unitId);
 
-  if (!userRole || !userRole.role) {
+  if (!chosen || !chosen.role) {
     const guestPerms = getGuestPermissions();
     setCache(cacheKey, guestPerms);
     return guestPerms;
   }
 
-  const role = userRole.role;
+  const role = chosen.role;
   const scopeType = role.scope;
-  const societyId = userRole.society ? userRole.society._id.toString() : null;
+  const societyId = chosen.society ? chosen.society._id.toString() : null;
 
   const resolved = {
     role: role.name,
@@ -171,8 +165,6 @@ function invalidateCache(userId) {
  */
 async function invalidateCacheForRole(roleId) {
   if (!roleId) return;
-  const holders = await UserRole.find({ role: roleId }).select("user").lean();
-  holders.forEach((holder) => cache.invalidatePrefix(`${holder.user}|`));
   if (mongoose.connection.readyState === 1) {
     const appointed = await Appointment.distinct("user", { role: roleId });
     appointed.forEach((user) => cache.invalidatePrefix(`${user}|`));

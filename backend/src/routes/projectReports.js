@@ -18,7 +18,7 @@ router.use(authenticate);
  * their own society's reports. Fails closed when either society is missing.
  */
 const isReportInCallerScope = (user, report) => {
-  if (user.role === "ADMIN") return true;
+  if (user.isSuperAdmin) return true;
 
   const userSocietyId =
     user.societyId?._id?.toString() || user.societyId?.toString();
@@ -55,7 +55,7 @@ router.get("/", async (req, res, next) => {
     // AUD-021: administrators may filter by any society. Everyone else is
     // forced to their own stored society; a society named in the query is
     // ignored, and a caller without a society gets no unscoped list.
-    if (req.user.role === "ADMIN") {
+    if (req.user.isSuperAdmin) {
       if (societyId) filter.societyId = societyId;
     } else {
       const ownSocietyId = societyIdOf(req.user.societyId);
@@ -107,7 +107,7 @@ router.get("/project/:projectId", async (req, res, next) => {
     // its stored society must be the caller's; an unknown project and a
     // foreign one look the same. Reports are also restricted to the caller's
     // society, so a mismatched legacy report cannot leak through its project.
-    if (req.user.role !== "ADMIN") {
+    if (!req.user.isSuperAdmin) {
       const ownSocietyId = societyIdOf(req.user.societyId);
       if (!ownSocietyId) return outOfScope(res);
       const project = await Project.findById(req.params.projectId)

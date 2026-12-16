@@ -323,8 +323,8 @@ router.put(
         });
       }
 
-      // Check society access for office bearers
-      if (req.user.role === "OFFICE_BEARER") {
+      // Check society access for non-super-admin users
+      if (!req.user.isSuperAdmin) {
         const userSocietyId =
           req.user.societyId?._id?.toString() || req.user.societyId?.toString();
         if (event.societyId.toString() !== userSocietyId) {
@@ -388,8 +388,8 @@ router.delete(
         });
       }
 
-      // Check society access for office bearers
-      if (req.user.role === "OFFICE_BEARER") {
+      // Check society access for non-super-admin users
+      if (!req.user.isSuperAdmin) {
         const userSocietyId =
           req.user.societyId?._id?.toString() || req.user.societyId?.toString();
         if (event.societyId.toString() !== userSocietyId) {

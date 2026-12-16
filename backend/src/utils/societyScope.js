@@ -9,7 +9,7 @@ const NO_SOCIETY = "000000000000000000000000";
  * otherwise the id of the only society they may see.
  */
 async function visibleSocietyId(user) {
-  if (user.role === "ADMIN") return null;
+  if (user.isSuperAdmin) return null;
   const { scope } = await resolvePermissions(user._id);
   if (scope.type === "global" || scope.type === "student_branch") return null;
   return String(user.societyId?._id || user.societyId || NO_SOCIETY);

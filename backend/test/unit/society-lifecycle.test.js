@@ -105,7 +105,7 @@ test("GET /societies filters inactive societies by default and allows includeIna
 
   // Non-admin with includeInactive=true still gets active-only filter
   await handler(
-    { query: { includeInactive: "true" }, user: { role: "OFFICE_BEARER" } },
+    { query: { includeInactive: "true" }, user: { isSuperAdmin: false } },
     mockRes(),
     (err) => {
       if (err) throw err;
@@ -114,14 +114,18 @@ test("GET /societies filters inactive societies by default and allows includeIna
   assert.deepEqual(filters[0], { isActive: { $ne: false } });
 
   // Admin without includeInactive gets active-only filter
-  await handler({ query: {}, user: { role: "ADMIN" } }, mockRes(), (err) => {
-    if (err) throw err;
-  });
+  await handler(
+    { query: {}, user: { isSuperAdmin: true } },
+    mockRes(),
+    (err) => {
+      if (err) throw err;
+    },
+  );
   assert.deepEqual(filters[1], { isActive: { $ne: false } });
 
   // Admin with includeInactive=true gets all societies
   await handler(
-    { query: { includeInactive: "true" }, user: { role: "ADMIN" } },
+    { query: { includeInactive: "true" }, user: { isSuperAdmin: true } },
     mockRes(),
     (err) => {
       if (err) throw err;
@@ -150,7 +154,7 @@ test("PATCH /societies/:id/retire and restore are adminOnly and soft-toggle isAc
   // Non-admin blocked by adminOnly
   const deniedRes = mockRes();
   let nextCalled = false;
-  retireStack[0].handle({ user: { role: "OFFICE_BEARER" } }, deniedRes, () => {
+  retireStack[0].handle({ user: { isSuperAdmin: false } }, deniedRes, () => {
     nextCalled = true;
   });
   assert.equal(nextCalled, false);
@@ -159,7 +163,7 @@ test("PATCH /societies/:id/retire and restore are adminOnly and soft-toggle isAc
   // Admin retires
   const retireRes = mockRes();
   await retireStack[1].handle(
-    { params: { id }, user: { role: "ADMIN" } },
+    { params: { id }, user: { isSuperAdmin: true } },
     retireRes,
     (err) => {
       if (err) throw err;
@@ -177,7 +181,7 @@ test("PATCH /societies/:id/retire and restore are adminOnly and soft-toggle isAc
   );
   const restoreRes = mockRes();
   await restoreStack[1].handle(
-    { params: { id }, user: { role: "ADMIN" } },
+    { params: { id }, user: { isSuperAdmin: true } },
     restoreRes,
     (err) => {
       if (err) throw err;

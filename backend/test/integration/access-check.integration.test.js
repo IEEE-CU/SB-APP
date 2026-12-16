@@ -129,12 +129,17 @@ before(async () => {
       },
       { upsert: true, returnDocument: "after" },
     );
-    await db.collection("userroles").insertOne({
+    await db.collection("appointments").insertOne({
       user: new ObjectId(advisorId),
       role: role._id,
       society: null,
-      assignedBy: new ObjectId(users.admin.id),
-      assignedAt: now,
+      status: "approved",
+      termStart: now,
+      termEnd: null,
+      proposedBy: new ObjectId(users.admin.id),
+      approvedBy: new ObjectId(users.admin.id),
+      createdAt: now,
+      updatedAt: now,
     });
 
     const login = await target.api("/auth/login", {
@@ -150,7 +155,7 @@ before(async () => {
     );
     advisor = { id: advisorId, token: body.data.token };
 
-    // A user that is ADMIN in User.role but holds no UserRole at all.
+    // A user with no active appointment at all.
     const registerLegacy = await target.registerAccount({
       name: "Disposable Legacy Admin",
       email: LEGACY_ADMIN_EMAIL,
@@ -189,7 +194,9 @@ before(async () => {
 after(async () => {
   if (advisor) {
     await withDatabase(target, (db, ObjectId) =>
-      db.collection("userroles").deleteOne({ user: new ObjectId(advisor.id) }),
+      db
+        .collection("appointments")
+        .deleteOne({ user: new ObjectId(advisor.id) }),
     );
     await deleteDisposableUser(target, advisor.id, ADVISOR_EMAIL);
   }

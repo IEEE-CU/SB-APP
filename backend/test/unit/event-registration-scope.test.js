@@ -33,7 +33,12 @@ let initImpl; // what EventRegistration.init() does (index readiness)
 
 function stubModule(relPath, exportsValue) {
   const file = require.resolve(path.join(__dirname, relPath));
-  require.cache[file] = { id: file, filename: file, loaded: true, exports: exportsValue };
+  require.cache[file] = {
+    id: file,
+    filename: file,
+    loaded: true,
+    exports: exportsValue,
+  };
 }
 
 function freshLoad(relPath) {
@@ -47,7 +52,14 @@ beforeEach(() => {
     [EVENT_A]: { societyId: SOCIETY_A },
     [EVENT_B]: { societyId: SOCIETY_B },
   };
-  calls = { inits: 0, existsQueries: [], findByIdIds: [], created: [], audits: [], finds: [] };
+  calls = {
+    inits: 0,
+    existsQueries: [],
+    findByIdIds: [],
+    created: [],
+    audits: [],
+    finds: [],
+  };
   createError = null;
   initImpl = async () => {};
   resolved = {
@@ -64,7 +76,10 @@ beforeEach(() => {
   delete require.cache[require.resolve("../../src/middleware/rbac.js")];
   delete require.cache[require.resolve("../../src/middleware/auth.js")];
   const auth = require("../../src/middleware/auth.js");
-  stubModule("../../src/middleware/auth.js", { ...auth, authenticate: (req, res, next) => next() });
+  stubModule("../../src/middleware/auth.js", {
+    ...auth,
+    authenticate: (req, res, next) => next(),
+  });
 
   stubModule("../../src/models/Event.js", {
     exists: async (query) => {
@@ -73,7 +88,9 @@ beforeEach(() => {
     },
     findById: (id) => {
       calls.findByIdIds.push(String(id));
-      const doc = events[String(id)] ? { _id: id, ...events[String(id)] } : null;
+      const doc = events[String(id)]
+        ? { _id: id, ...events[String(id)] }
+        : null;
       const chain = { select: () => chain, lean: async () => doc };
       return chain;
     },
@@ -90,7 +107,10 @@ beforeEach(() => {
     },
     find: (query) => {
       calls.finds.push(query);
-      const chain = { populate: () => chain, sort: async () => [{ user: { name: "Someone" } }] };
+      const chain = {
+        populate: () => chain,
+        sort: async () => [{ user: { name: "Someone" } }],
+      };
       return chain;
     },
   });
@@ -116,7 +136,11 @@ function mockRes() {
   return res;
 }
 
-async function callRoute(method, routePath, { user, id, body = {}, query = {} }) {
+async function callRoute(
+  method,
+  routePath,
+  { user, id, body = {}, query = {} },
+) {
   const router = freshLoad("../../src/routes/events.js");
   const layer = router.stack.find(
     (l) => l.route && l.route.path === routePath && l.route.methods[method],
@@ -138,15 +162,20 @@ async function callRoute(method, routePath, { user, id, body = {}, query = {} })
   for (const handlerLayer of layer.route.stack) {
     if (res.sent || error) break;
     await new Promise((resolve) => {
-      Promise.resolve(handlerLayer.handle(req, res, (err) => {
-        if (err) error = err;
-        resolve();
-      })).then(() => {
-        if (res.sent) resolve();
-      }, (err) => {
-        error = err;
-        resolve();
-      });
+      Promise.resolve(
+        handlerLayer.handle(req, res, (err) => {
+          if (err) error = err;
+          resolve();
+        }),
+      ).then(
+        () => {
+          if (res.sent) resolve();
+        },
+        (err) => {
+          error = err;
+          resolve();
+        },
+      );
     });
   }
   return { res, error };
@@ -155,8 +184,13 @@ async function callRoute(method, routePath, { user, id, body = {}, query = {} })
 const register = (options) => callRoute("post", "/:id/register", options);
 const list = (options) => callRoute("get", "/:id/registrations", options);
 
-const userIn = (societyId, role = "OFFICE_BEARER") => ({ _id: CALLER, id: CALLER, role, societyId });
-const admin = () => userIn(null, "ADMIN");
+const userIn = (societyId, isSuperAdmin = false) => ({
+  _id: CALLER,
+  id: CALLER,
+  isSuperAdmin,
+  societyId,
+});
+const admin = () => userIn(null, true);
 const noRegistrationWrites = () => {
   assert.deepEqual(calls.created, []);
   assert.deepEqual(calls.audits, []);
@@ -168,7 +202,10 @@ test("register: a user from any society can register for an existing event", asy
   for (const eventId of [EVENT_A, EVENT_B]) {
     calls.created = [];
 
-    const { res, error } = await register({ user: userIn(SOCIETY_A), id: eventId });
+    const { res, error } = await register({
+      user: userIn(SOCIETY_A),
+      id: eventId,
+    });
 
     assert.equal(error, null);
     assert.equal(res.statusCode, 201, eventId);
@@ -182,7 +219,11 @@ test("register: no society or status rule is applied; only existence is checked"
   await register({ user: userIn(null), id: EVENT_A });
 
   assert.deepEqual(calls.existsQueries, [{ _id: EVENT_A }]);
-  assert.equal(calls.created.length, 1, "a society-less user could not register");
+  assert.equal(
+    calls.created.length,
+    1,
+    "a society-less user could not register",
+  );
 });
 
 test("register: the registrant and status come from the server, never the body", async () => {
@@ -199,13 +240,18 @@ test("register: the registrant and status come from the server, never the body",
   });
 
   assert.equal(res.statusCode, 201);
-  assert.deepEqual(calls.created, [{ event: EVENT_A, user: CALLER, status: "REGISTERED" }]);
+  assert.deepEqual(calls.created, [
+    { event: EVENT_A, user: CALLER, status: "REGISTERED" },
+  ]);
   assert.equal(calls.audits[0].userId, CALLER);
   assert.equal(calls.audits[0].action, "EVENT_REGISTER");
 });
 
 test("register: a nonexistent event is 404 and nothing is created or audited", async () => {
-  const { res } = await register({ user: userIn(SOCIETY_A), id: MISSING_EVENT });
+  const { res } = await register({
+    user: userIn(SOCIETY_A),
+    id: MISSING_EVENT,
+  });
 
   assert.equal(res.statusCode, 404);
   assert.equal(res.body.message, "Event not found");
@@ -213,7 +259,13 @@ test("register: a nonexistent event is 404 and nothing is created or audited", a
 });
 
 test("register: a malformed event id is 400 and never reaches the database", async () => {
-  for (const id of ["not-an-object-id", "abcdefghijkl", `${EVENT_A}0`, "undefined", "%7B%7D"]) {
+  for (const id of [
+    "not-an-object-id",
+    "abcdefghijkl",
+    `${EVENT_A}0`,
+    "undefined",
+    "%7B%7D",
+  ]) {
     const { res, error } = await register({ user: userIn(SOCIETY_A), id });
 
     assert.equal(error, null, id);
@@ -225,7 +277,9 @@ test("register: a malformed event id is 400 and never reaches the database", asy
 });
 
 test("register: a duplicate registration keeps its existing 400 response", async () => {
-  createError = Object.assign(new Error("E11000 duplicate key"), { code: 11000 });
+  createError = Object.assign(new Error("E11000 duplicate key"), {
+    code: 11000,
+  });
 
   const { res } = await register({ user: userIn(SOCIETY_A), id: EVENT_A });
 
@@ -246,7 +300,10 @@ test("list: an office bearer of the event's society gets the registrants (envelo
 });
 
 test("list: a populated society reference on the caller is understood", async () => {
-  const { res } = await list({ user: userIn({ _id: SOCIETY_A, name: "A" }), id: EVENT_A });
+  const { res } = await list({
+    user: userIn({ _id: SOCIETY_A, name: "A" }),
+    id: EVENT_A,
+  });
 
   assert.equal(res.statusCode, 200);
 });
@@ -290,7 +347,11 @@ test("list: a society named by the client cannot widen access", async () => {
 });
 
 test("list: without events:edit the caller is 403 before any event lookup", async () => {
-  for (const permissions of [{}, { "events:edit": "none" }, { "events:view": "full" }]) {
+  for (const permissions of [
+    {},
+    { "events:edit": "none" },
+    { "events:view": "full" },
+  ]) {
     resolved = { ...resolved, permissions };
 
     const { res } = await list({ user: userIn(SOCIETY_A), id: EVENT_A });
@@ -305,7 +366,9 @@ test("list: a nonexistent event is 404 and a malformed id is 400", async () => {
   const missing = await list({ user: userIn(SOCIETY_A), id: MISSING_EVENT });
   const malformed = [];
   for (const id of ["not-an-object-id", "abcdefghijkl", `${EVENT_A}0`]) {
-    malformed.push((await list({ user: userIn(SOCIETY_A), id })).res.statusCode);
+    malformed.push(
+      (await list({ user: userIn(SOCIETY_A), id })).res.statusCode,
+    );
   }
 
   assert.equal(missing.res.statusCode, 404);
@@ -316,8 +379,9 @@ test("list: a nonexistent event is 404 and a malformed id is 400", async () => {
 test("both routes keep their handler count (permission guard added to the list only)", () => {
   const router = freshLoad("../../src/routes/events.js");
   const stackOf = (method, routePath) =>
-    router.stack.find((l) => l.route && l.route.path === routePath && l.route.methods[method]).route
-      .stack.length;
+    router.stack.find(
+      (l) => l.route && l.route.path === routePath && l.route.methods[method],
+    ).route.stack.length;
 
   assert.equal(stackOf("post", "/:id/register"), 1);
   assert.equal(stackOf("get", "/:id/registrations"), 2);
@@ -335,9 +399,13 @@ test("no registration is written until the index is ready", async () => {
   let release;
   initImpl = () => new Promise((resolve) => (release = resolve));
 
-  const pending = register({ user: { _id: CALLER, role: "OFFICE_BEARER" }, id: EVENT_A });
+  const pending = register({ user: { _id: CALLER }, id: EVENT_A });
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(calls.created.length, 0, "a registration was written before the index was ready");
+  assert.equal(
+    calls.created.length,
+    0,
+    "a registration was written before the index was ready",
+  );
   assert.equal(calls.inits, 1);
 
   release();
@@ -354,7 +422,7 @@ test("if the index cannot be built, registration is closed: 503, nothing written
   console.error = () => {};
   let outcome;
   try {
-    outcome = await register({ user: { _id: CALLER, role: "OFFICE_BEARER" }, id: EVENT_A });
+    outcome = await register({ user: { _id: CALLER }, id: EVENT_A });
   } finally {
     console.error = realError;
   }
@@ -371,18 +439,25 @@ test("concurrent registrations: one succeeds, the other gets the existing 400, o
   require("../../src/models/EventRegistration.js").create = async (doc) => {
     await new Promise((resolve) => setImmediate(resolve)); // both requests are in flight together
     const key = doc.event + ":" + doc.user;
-    if (seen.has(key)) throw Object.assign(new Error("E11000 duplicate key"), { code: 11000 });
+    if (seen.has(key))
+      throw Object.assign(new Error("E11000 duplicate key"), { code: 11000 });
     seen.add(key);
     return create(doc);
   };
-  const user = { _id: CALLER, role: "OFFICE_BEARER" };
+  const user = { _id: CALLER };
 
-  const [first, second] = await Promise.all([register({ user, id: EVENT_A }), register({ user, id: EVENT_A })]);
+  const [first, second] = await Promise.all([
+    register({ user, id: EVENT_A }),
+    register({ user, id: EVENT_A }),
+  ]);
 
   const statuses = [first.res.statusCode, second.res.statusCode].sort();
   assert.deepEqual(statuses, [201, 400]);
   const rejected = first.res.statusCode === 400 ? first : second;
-  assert.equal(rejected.res.body.message, "User already registered for this event");
+  assert.equal(
+    rejected.res.body.message,
+    "User already registered for this event",
+  );
   assert.equal(rejected.error, null);
   assert.equal(calls.audits.length, 1, "a failed registration was audited");
 });
@@ -390,7 +465,7 @@ test("concurrent registrations: one succeeds, the other gets the existing 400, o
 test("a non-duplicate create failure is not mistaken for a duplicate", async () => {
   createError = new Error("connection lost");
 
-  const { res, error } = await register({ user: { _id: CALLER, role: "OFFICE_BEARER" }, id: EVENT_A });
+  const { res, error } = await register({ user: { _id: CALLER }, id: EVENT_A });
 
   assert.equal(res.sent, false);
   assert.equal(error.message, "connection lost");
@@ -400,9 +475,9 @@ test("a non-duplicate create failure is not mistaken for a duplicate", async () 
 test("index readiness is only awaited for writes: reads and rejected requests never wait", async () => {
   initImpl = () => new Promise(() => {}); // never resolves
 
-  await list({ user: { _id: CALLER, role: "OFFICE_BEARER" }, id: EVENT_A });
-  const missing = await register({ user: { _id: CALLER, role: "OFFICE_BEARER" }, id: MISSING_EVENT });
-  const invalid = await register({ user: { _id: CALLER, role: "OFFICE_BEARER" }, id: "not-an-id" });
+  await list({ user: { _id: CALLER }, id: EVENT_A });
+  const missing = await register({ user: { _id: CALLER }, id: MISSING_EVENT });
+  const invalid = await register({ user: { _id: CALLER }, id: "not-an-id" });
 
   assert.equal(calls.inits, 0);
   assert.equal(missing.res.statusCode, 404);

@@ -13,7 +13,6 @@ const Role = require("./Role");
 const RolePermission = require("./RolePermission");
 const File = require("./File");
 const CommunityMessage = require("./CommunityMessage");
-const UserRole = require("./UserRole");
 const Channel = require("./Channel");
 const Message = require("./Message");
 const Conversation = require("./Conversation");
@@ -42,7 +41,6 @@ module.exports = {
   RolePermission,
   File,
   CommunityMessage,
-  UserRole,
   Channel,
   Message,
   Conversation,

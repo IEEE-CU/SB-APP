@@ -2,7 +2,6 @@ const jwt = require("jsonwebtoken");
 const User = require("../models/User");
 const { isTokenRevoked } = require("../utils/authTokens");
 const requestContext = require("../utils/requestContext");
-const { resolvePermissions } = require("../services/resolvePermissions");
 const {
   selectAppointment,
   isSuper,
@@ -16,25 +15,12 @@ const {
  * asked for a unit they hold no current position in.
  */
 const applyUnit = async (user, unitId) => {
-  const { managed, active, chosen } = await selectAppointment(user._id, unitId);
-  if (!managed) {
-    if (!unitId) return true;
-    if (user.role === "ADMIN") {
-      user.selectedUnitId = unitId;
-      return true;
-    }
-    if (unitId === String(user.societyId?._id || user.societyId || ""))
-      return true;
-    const { scope } = await resolvePermissions(user._id);
-    if (scope.type !== "student_branch" && scope.type !== "global")
-      return false;
-    user.selectedUnitId = unitId;
-    return true;
-  }
+  const { active, chosen } = await selectAppointment(user._id, unitId);
   const branchWide = active.some(isBranchWide);
   if (unitId && !branchWide && !active.some((a) => unitOf(a) === unitId))
     return false;
-  user.role = !chosen ? "NONE" : isSuper(chosen) ? "ADMIN" : "OFFICE_BEARER";
+  user.isSuperAdmin = Boolean(chosen && isSuper(chosen));
+  user.hasActiveAppointment = Boolean(chosen);
   user.societyId = chosen?.society || null;
   user.isUnitMember = chosen?.role?.level === "member";
   if (unitId && branchWide) user.selectedUnitId = unitId;
@@ -110,32 +96,8 @@ const authenticate = async (req, res, next) => {
 };
 
 /**
- * Role-based authorization middleware
- * @param {...string} allowedRoles - Roles allowed to access the route
- */
-const authorize = (...allowedRoles) => {
-  return (req, res, next) => {
-    if (!req.user) {
-      return res.status(401).json({
-        success: false,
-        message: "Authentication required.",
-      });
-    }
-
-    if (!allowedRoles.includes(req.user.role)) {
-      return res.status(403).json({
-        success: false,
-        message: "You do not have permission to perform this action.",
-      });
-    }
-
-    next();
-  };
-};
-
-/**
  * Society-level access guard
- * Ensures Office Bearers can only access their own society's data
+ * Ensures non-super-admin users can only access their own society's data
  */
 const societyAccess = (req, res, next) => {
   if (!req.user) {
@@ -145,9 +107,19 @@ const societyAccess = (req, res, next) => {
     });
   }
 
-  // Admins have full access
-  if (req.user.role === "ADMIN") {
+  // Super admins have full access
+  if (req.user.isSuperAdmin) {
     return next();
+  }
+
+  const userSocietyId =
+    req.user.societyId?._id?.toString() || req.user.societyId?.toString();
+
+  if (!userSocietyId) {
+    return res.status(403).json({
+      success: false,
+      message: "Access restricted to your own society only.",
+    });
   }
 
   // Get societyId from params, body, or query
@@ -159,10 +131,6 @@ const societyAccess = (req, res, next) => {
     req.body.societyId = req.user.societyId?._id || req.user.societyId;
     return next();
   }
-
-  // Check if user belongs to the society
-  const userSocietyId =
-    req.user.societyId?._id?.toString() || req.user.societyId?.toString();
 
   if (societyId.toString() !== userSocietyId) {
     return res.status(403).json({
@@ -199,8 +167,8 @@ const societyAccessByParam = (paramName) => (req, res, next) => {
     });
   }
 
-  // Admins have full access (same policy as societyAccess)
-  if (req.user.role === "ADMIN") {
+  // Super admins have full access (same policy as societyAccess)
+  if (req.user.isSuperAdmin) {
     return next();
   }
 
@@ -227,20 +195,29 @@ const societyAccessByParam = (paramName) => (req, res, next) => {
 };
 
 /**
- * Admin-only middleware
+ * Admin-only middleware (requires super admin appointment)
  */
-const adminOnly = authorize("ADMIN");
+const adminOnly = (req, res, next) => {
+  if (!req.user) {
+    return res.status(401).json({
+      success: false,
+      message: "Authentication required.",
+    });
+  }
 
-/**
- * Office Bearer or Admin middleware
- */
-const officeBearerOrAdmin = authorize("ADMIN", "OFFICE_BEARER");
+  if (!req.user.isSuperAdmin) {
+    return res.status(403).json({
+      success: false,
+      message: "You do not have permission to perform this action.",
+    });
+  }
+
+  next();
+};
 
 module.exports = {
   authenticate,
-  authorize,
   societyAccess,
   societyAccessByParam,
   adminOnly,
-  officeBearerOrAdmin,
 };

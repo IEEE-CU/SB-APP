@@ -23,7 +23,12 @@ const OTHER = "64b7f8f2a1b2c3d4e5f6a002";
 const ADMIN = "64b7f8f2a1b2c3d4e5f6a003";
 
 const Note = require("../../src/models/Note");
-const original = { find: Note.find, findOne: Note.findOne, create: Note.create, findByIdAndDelete: Note.findByIdAndDelete };
+const original = {
+  find: Note.find,
+  findOne: Note.findOne,
+  create: Note.create,
+  findByIdAndDelete: Note.findByIdAndDelete,
+};
 
 let calls;
 let found;
@@ -38,14 +43,21 @@ function stubModule(relPath, patch) {
   const file = require.resolve(path.join(__dirname, relPath));
   delete require.cache[file];
   const real = require(file);
-  require.cache[file] = { id: file, filename: file, loaded: true, exports: { ...real, ...patch } };
+  require.cache[file] = {
+    id: file,
+    filename: file,
+    loaded: true,
+    exports: { ...real, ...patch },
+  };
 }
 
 beforeEach(() => {
   calls = { find: [], findOne: [], create: [], deleted: [] };
   found = null;
 
-  stubModule("../../src/middleware/auth.js", { authenticate: (req, res, next) => next() });
+  stubModule("../../src/middleware/auth.js", {
+    authenticate: (req, res, next) => next(),
+  });
   stubModule("../../src/middleware/rbac.js", {
     requirePermission: () => (req, res, next) => next(),
     // The test's own scope: a society id, or null for global.
@@ -62,7 +74,10 @@ beforeEach(() => {
   };
   Note.findOne = (filter) => {
     calls.findOne.push(filter);
-    const chain = { populate: () => chain, then: (a, b) => Promise.resolve(found).then(a, b) };
+    const chain = {
+      populate: () => chain,
+      then: (a, b) => Promise.resolve(found).then(a, b),
+    };
     return chain;
   };
   Note.create = async (doc) => {
@@ -95,31 +110,49 @@ function mockRes() {
   return res;
 }
 
-async function call(method, routePath, { user, params = {}, query = {}, body = {}, scope = SOC_A }) {
+async function call(
+  method,
+  routePath,
+  { user, params = {}, query = {}, body = {}, scope = SOC_A },
+) {
   const router = freshLoad("../../src/routes/notes.js");
-  const layer = router.stack.find((l) => l.route && l.route.path === routePath && l.route.methods[method]);
+  const layer = router.stack.find(
+    (l) => l.route && l.route.path === routePath && l.route.methods[method],
+  );
   assert.ok(layer, `no ${method} ${routePath}`);
-  const req = { user, params: { societyId: SOC_A, ...params }, query, body, testScope: scope, method: method.toUpperCase() };
+  const req = {
+    user,
+    params: { societyId: SOC_A, ...params },
+    query,
+    body,
+    testScope: scope,
+    method: method.toUpperCase(),
+  };
   const res = mockRes();
   let error = null;
   for (const handlerLayer of layer.route.stack) {
     if (res.sent || error) break;
     await new Promise((resolve) => {
-      Promise.resolve(handlerLayer.handle(req, res, (err) => {
-        if (err) error = err;
-        resolve();
-      })).then(() => resolve(), (err) => {
-        error = err;
-        resolve();
-      });
+      Promise.resolve(
+        handlerLayer.handle(req, res, (err) => {
+          if (err) error = err;
+          resolve();
+        }),
+      ).then(
+        () => resolve(),
+        (err) => {
+          error = err;
+          resolve();
+        },
+      );
     });
   }
   return { res, error };
 }
 
-const author = { _id: AUTHOR, role: "OFFICE_BEARER" };
-const other = { _id: OTHER, role: "OFFICE_BEARER" };
-const admin = { _id: ADMIN, role: "ADMIN" };
+const author = { _id: AUTHOR };
+const other = { _id: OTHER };
+const admin = { _id: ADMIN, isSuperAdmin: true };
 const noteDoc = (extra = {}) => {
   const doc = {
     _id: NOTE,
@@ -135,8 +168,12 @@ const noteDoc = (extra = {}) => {
   };
   return doc;
 };
-const listFilter = (user) => call("get", "/", { user }).then(() => calls.find.at(-1));
-const detailFilter = (user) => call("get", "/:noteId", { user, params: { noteId: NOTE } }).then(() => calls.findOne.at(-1));
+const listFilter = (user) =>
+  call("get", "/", { user }).then(() => calls.find.at(-1));
+const detailFilter = (user) =>
+  call("get", "/:noteId", { user, params: { noteId: NOTE } }).then(() =>
+    calls.findOne.at(-1),
+  );
 
 // ---- one rule for the list and the detail ------------------------------------------
 
@@ -145,7 +182,11 @@ test("non-admin callers: public (true or absent) or their own authorship", async
 
   assert.deepEqual(filter.$and[0], { societyId: SOC_A });
   assert.deepEqual(filter.$and[1], {
-    $or: [{ isPublic: true }, { isPublic: { $exists: false } }, { authorId: OTHER }],
+    $or: [
+      { isPublic: true },
+      { isPublic: { $exists: false } },
+      { authorId: OTHER },
+    ],
   });
 });
 
@@ -154,7 +195,11 @@ test("the list and the detail apply the identical visibility clause, for every k
     const list = await listFilter(user);
     const detail = await detailFilter(user);
 
-    assert.deepEqual(detail.$and[1], list.$and[1], `list and detail disagree for ${user.role}`);
+    assert.deepEqual(
+      detail.$and[1],
+      list.$and[1],
+      `list and detail disagree for ${user.role}`,
+    );
     assert.deepEqual(detail.$and[0], { _id: NOTE, societyId: SOC_A });
   }
 });
@@ -185,8 +230,14 @@ test("list: society scope is still enforced before any query", async () => {
 
 test("a hidden private note is a 404 exactly like a missing one", async () => {
   found = null; // the visibility filter matched nothing
-  const hidden = await call("get", "/:noteId", { user: other, params: { noteId: NOTE } });
-  const missing = await call("get", "/:noteId", { user: other, params: { noteId: "64b7f8f2a1b2c3d4e5f6dfff" } });
+  const hidden = await call("get", "/:noteId", {
+    user: other,
+    params: { noteId: NOTE },
+  });
+  const missing = await call("get", "/:noteId", {
+    user: other,
+    params: { noteId: "64b7f8f2a1b2c3d4e5f6dfff" },
+  });
 
   assert.equal(hidden.res.statusCode, 404);
   assert.deepEqual(hidden.res.body, missing.res.body);
@@ -194,8 +245,15 @@ test("a hidden private note is a 404 exactly like a missing one", async () => {
 
 test("a visible note is returned in the unchanged envelope; other societies are still 403", async () => {
   found = noteDoc({ isPublic: true });
-  const ok = await call("get", "/:noteId", { user: other, params: { noteId: NOTE } });
-  const foreign = await call("get", "/:noteId", { user: other, params: { noteId: NOTE }, scope: SOC_B });
+  const ok = await call("get", "/:noteId", {
+    user: other,
+    params: { noteId: NOTE },
+  });
+  const foreign = await call("get", "/:noteId", {
+    user: other,
+    params: { noteId: NOTE },
+    scope: SOC_B,
+  });
 
   assert.equal(ok.res.statusCode, 200);
   assert.deepEqual(Object.keys(ok.res.body), ["success", "data"]);
@@ -207,8 +265,15 @@ test("a visible note is returned in the unchanged envelope; other societies are 
 test("update and delete look the note up through the same visibility filter; hidden means 404 and no change", async () => {
   found = null;
 
-  const put = await call("put", "/:noteId", { user: other, params: { noteId: NOTE }, body: { title: "x", isPublic: true } });
-  const del = await call("delete", "/:noteId", { user: other, params: { noteId: NOTE } });
+  const put = await call("put", "/:noteId", {
+    user: other,
+    params: { noteId: NOTE },
+    body: { title: "x", isPublic: true },
+  });
+  const del = await call("delete", "/:noteId", {
+    user: other,
+    params: { noteId: NOTE },
+  });
 
   assert.equal(put.res.statusCode, 404);
   assert.equal(del.res.statusCode, 404);
@@ -219,8 +284,15 @@ test("update and delete look the note up through the same visibility filter; hid
 
 test("the author can update and delete their private note", async () => {
   found = noteDoc();
-  const put = await call("put", "/:noteId", { user: author, params: { noteId: NOTE }, body: { title: "new", isPublic: true } });
-  const del = await call("delete", "/:noteId", { user: author, params: { noteId: NOTE } });
+  const put = await call("put", "/:noteId", {
+    user: author,
+    params: { noteId: NOTE },
+    body: { title: "new", isPublic: true },
+  });
+  const del = await call("delete", "/:noteId", {
+    user: author,
+    params: { noteId: NOTE },
+  });
 
   assert.equal(put.res.statusCode, 200);
   assert.equal(found.title, "new");
@@ -233,7 +305,11 @@ test("the author can update and delete their private note", async () => {
 test("a non-author cannot change the visibility of a visible (public) note", async () => {
   found = noteDoc({ isPublic: true });
 
-  const hide = await call("put", "/:noteId", { user: other, params: { noteId: NOTE }, body: { isPublic: false } });
+  const hide = await call("put", "/:noteId", {
+    user: other,
+    params: { noteId: NOTE },
+    body: { isPublic: false },
+  });
 
   assert.equal(hide.res.statusCode, 403);
   assert.equal(found.isPublic, true);
@@ -243,7 +319,11 @@ test("a non-author cannot change the visibility of a visible (public) note", asy
 test("a non-author may still edit the text of a public note (existing permission rules), keeping visibility", async () => {
   found = noteDoc({ isPublic: true });
 
-  const edit = await call("put", "/:noteId", { user: other, params: { noteId: NOTE }, body: { title: "edited", isPublic: true } });
+  const edit = await call("put", "/:noteId", {
+    user: other,
+    params: { noteId: NOTE },
+    body: { title: "edited", isPublic: true },
+  });
 
   assert.equal(edit.res.statusCode, 200);
   assert.equal(found.title, "edited");
@@ -253,7 +333,12 @@ test("a non-author may still edit the text of a public note (existing permission
 test("an administrator may change visibility", async () => {
   found = noteDoc({ isPublic: false });
 
-  const res = await call("put", "/:noteId", { user: admin, params: { noteId: NOTE }, body: { isPublic: true }, scope: null });
+  const res = await call("put", "/:noteId", {
+    user: admin,
+    params: { noteId: NOTE },
+    body: { isPublic: true },
+    scope: null,
+  });
 
   assert.equal(res.res.statusCode, 200);
   assert.equal(found.isPublic, true);
@@ -277,8 +362,15 @@ test("update and create reject a non-boolean isPublic with 400 and write nothing
   found = noteDoc({ isPublic: false });
 
   for (const bad of [null, "true", 1, {}, []]) {
-    const put = await call("put", "/:noteId", { user: author, params: { noteId: NOTE }, body: { isPublic: bad } });
-    const post = await call("post", "/", { user: author, body: { title: "t", isPublic: bad } });
+    const put = await call("put", "/:noteId", {
+      user: author,
+      params: { noteId: NOTE },
+      body: { isPublic: bad },
+    });
+    const post = await call("post", "/", {
+      user: author,
+      body: { title: "t", isPublic: bad },
+    });
 
     assert.equal(put.res.statusCode, 400, JSON.stringify(bad));
     assert.equal(post.res.statusCode, 400, JSON.stringify(bad));
@@ -290,7 +382,10 @@ test("update and create reject a non-boolean isPublic with 400 and write nothing
 // ---- create ----------------------------------------------------------------------------
 
 test("create assigns authorship from the session, never from the body, and defaults to public", async () => {
-  const { res } = await call("post", "/", { user: other, body: { title: "t", authorId: AUTHOR } });
+  const { res } = await call("post", "/", {
+    user: other,
+    body: { title: "t", authorId: AUTHOR },
+  });
 
   assert.equal(res.statusCode, 201);
   assert.equal(calls.create[0].authorId, OTHER);

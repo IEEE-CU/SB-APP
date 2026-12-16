@@ -14,7 +14,6 @@ const {
   isSuper,
   isBranchWide,
   unitOf,
-  adoptUserRole,
 } = require("../../services/appointments");
 const { logAudit } = require("../../services/auditLogger");
 const { roleKey } = require("../../utils/roleKey");
@@ -55,7 +54,7 @@ const audit = (req, reason) =>
 const myUnits = async (req, res, next) => {
   try {
     const all = await appointmentsOf(req.user._id);
-    let units = all
+    const units = all
       .filter((a) => isActive(a))
       .map((a) => ({
         societyId: unitOf(a) || null,
@@ -64,30 +63,8 @@ const myUnits = async (req, res, next) => {
         role: a.role.name,
         roleKey: roleKey(a.role.name, a.society?.shortName),
       }));
-    let seesAll = all.some((a) => isActive(a) && isBranchWide(a));
+    const seesAll = all.some((a) => isActive(a) && isBranchWide(a));
 
-    if (all.length === 0) {
-      const resolved = await resolvePermissions(req.user._id);
-      seesAll =
-        req.user.role === "ADMIN" ||
-        ["global", "student_branch"].includes(resolved.scope.type);
-      const society = resolved.scope.societyId
-        ? await Society.findById(resolved.scope.societyId).select(
-            "name shortName",
-          )
-        : null;
-      if (resolved.role !== "guest") {
-        units = [
-          {
-            societyId: resolved.scope.societyId,
-            name: society?.name || "Student Branch",
-            shortName: society?.shortName || "SB",
-            role: resolved.role,
-            roleKey: roleKey(resolved.role, society?.shortName),
-          },
-        ];
-      }
-    }
     res.json({ success: true, data: { seesAll, units } });
   } catch (error) {
     next(error);
@@ -97,7 +74,7 @@ const myUnits = async (req, res, next) => {
 /** What the caller may do about appointments in `societyId`. */
 const rights = async (req, societyId) => {
   const resolved = await resolvePermissions(req.user._id);
-  const isSuperAdmin = req.user.role === "ADMIN";
+  const isSuperAdmin = Boolean(req.user.isSuperAdmin);
   const ownUnit =
     Boolean(societyId) && resolved.scope.societyId === String(societyId);
   return {
@@ -199,7 +176,6 @@ const propose = async (req, res, next) => {
       return fail(res, 403, "PERMISSION_DENIED", "You cannot appoint yourself");
     }
 
-    await adoptUserRole(userId);
     const approved = may.canApprove;
     const created = await Appointment.create({
       user: userId,
@@ -216,12 +192,10 @@ const propose = async (req, res, next) => {
       req,
       `${approved ? "Appointed" : "Proposed"} ${role.name} for user ${userId}`,
     );
-    res
-      .status(201)
-      .json({
-        success: true,
-        data: { id: String(created._id), status: created.status },
-      });
+    res.status(201).json({
+      success: true,
+      data: { id: String(created._id), status: created.status },
+    });
   } catch (error) {
     next(error);
   }

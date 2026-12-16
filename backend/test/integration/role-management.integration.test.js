@@ -95,12 +95,10 @@ const roleNamed = (name) =>
   withDatabase(target, (db) => db.collection("roles").findOne({ name }));
 const matrixRow = (roleId, permissionId) =>
   withDatabase(target, (db, ObjectId) =>
-    db
-      .collection("rolepermissions")
-      .findOne({
-        role: new ObjectId(String(roleId)),
-        permission: new ObjectId(String(permissionId)),
-      }),
+    db.collection("rolepermissions").findOne({
+      role: new ObjectId(String(roleId)),
+      permission: new ObjectId(String(permissionId)),
+    }),
   );
 
 let counter = 0;
@@ -116,20 +114,18 @@ before(async () => {
   await withDatabase(target, async (db, ObjectId) => {
     const now = new Date();
     for (const action of ["view", "create"]) {
-      await db
-        .collection("permissions")
-        .updateOne(
-          { key: `roles_access:${action}` },
-          {
-            $setOnInsert: {
-              key: `roles_access:${action}`,
-              module: "roles_access",
-              action,
-              description: `Allows ${action} actions in roles_access module`,
-            },
+      await db.collection("permissions").updateOne(
+        { key: `roles_access:${action}` },
+        {
+          $setOnInsert: {
+            key: `roles_access:${action}`,
+            module: "roles_access",
+            action,
+            description: `Allows ${action} actions in roles_access module`,
           },
-          { upsert: true },
-        );
+        },
+        { upsert: true },
+      );
     }
     const create = await db
       .collection("permissions")
@@ -182,18 +178,22 @@ before(async () => {
         email: emailOf(key),
         password: hash,
         name: `Roles ${key}`,
-        role: "OFFICE_BEARER",
         societyId: new ObjectId(A),
         createdAt: now,
         updatedAt: now,
       });
       ids[key] = String(user.insertedId);
-      await db.collection("userroles").insertOne({
+      await db.collection("appointments").insertOne({
         user: user.insertedId,
         role: roleId,
         society: new ObjectId(A),
-        assignedBy: new ObjectId(users.admin.id),
-        assignedAt: now,
+        status: "approved",
+        termStart: now,
+        termEnd: null,
+        proposedBy: new ObjectId(users.admin.id),
+        approvedBy: new ObjectId(users.admin.id),
+        createdAt: now,
+        updatedAt: now,
       });
     }
   });
@@ -201,11 +201,9 @@ before(async () => {
 
 after(async () => {
   await withDatabase(target, (db, ObjectId) =>
-    db
-      .collection("userroles")
-      .deleteMany({
-        user: { $in: Object.values(ids).map((id) => new ObjectId(id)) },
-      }),
+    db.collection("appointments").deleteMany({
+      user: { $in: Object.values(ids).map((id) => new ObjectId(id)) },
+    }),
   );
   for (const key of DISPOSABLE)
     await deleteDisposableUser(target, ids[key], emailOf(key));
@@ -392,7 +390,7 @@ describe("role creation: the privileged tier is reserved to the SB Branch Counse
       userId: idOf("roleManager"),
       _id: MISSING,
     });
-    const userRolesBefore = await count("userroles");
+    const appointmentsBefore = await count("appointments");
     const matrixBefore = await count("rolepermissions");
 
     const res = await call("roleManager", "POST", "/roles", body);
@@ -401,8 +399,8 @@ describe("role creation: the privileged tier is reserved to the SB Branch Counse
     const stored = await roleNamed(body.name);
     assert.notEqual(String(stored._id), MISSING);
     assert.equal(
-      await count("userroles"),
-      userRolesBefore,
+      await count("appointments"),
+      appointmentsBefore,
       "creating a role assigned it",
     );
     assert.equal(
@@ -417,7 +415,7 @@ describe("role creation: the privileged tier is reserved to the SB Branch Counse
 
 describe("role assignment", () => {
   test("there is no role-assignment endpoint, and profile updates ignore role fields", async () => {
-    const userRolesBefore = await count("userroles");
+    const appointmentsBefore = await count("appointments");
 
     const attempts = [
       [
@@ -453,12 +451,12 @@ describe("role assignment", () => {
         .findOne({ _id: new ObjectId(idOf("roleManager")) }),
     );
     assert.equal(
-      stored.role,
-      "OFFICE_BEARER",
-      "the legacy role was changed through the profile endpoint",
+      "role" in stored,
+      false,
+      "no legacy role field should be stored",
     );
     assert.equal(String(stored.societyId), A);
-    assert.equal(await count("userroles"), userRolesBefore);
+    assert.equal(await count("appointments"), appointmentsBefore);
   });
 });
 

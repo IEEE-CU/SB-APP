@@ -1,5 +1,4 @@
 const AuditLog = require("../../models/AuditLog");
-const UserRole = require("../../models/UserRole");
 
 const OBJECT_ID_PATTERN = /^[0-9a-fA-F]{24}$/;
 
@@ -33,11 +32,8 @@ function toEntry(row) {
  */
 const getAuditLogs = async (req, res, next) => {
   try {
-    const currentUserRole = await UserRole.findOne({
-      user: req.user._id,
-    }).populate("role");
     // The audit trail spans every society, so only the super admin may read it.
-    const isAuthorized = currentUserRole?.role?.level === "super_admin";
+    const isAuthorized = Boolean(req.user.isSuperAdmin);
 
     if (!isAuthorized) {
       return res.status(403).json({

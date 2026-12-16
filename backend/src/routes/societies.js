@@ -75,7 +75,7 @@ const societyKey = (ref) => {
  * closed when either side has no identifier.
  */
 const canSeeSocietyPii = (user, societyId) => {
-  if (user && user.role === "ADMIN") return true;
+  if (user && user.isSuperAdmin) return true;
   const own = user ? societyKey(user.societyId) : null;
   return own !== null && own === societyKey(societyId);
 };
@@ -119,9 +119,7 @@ router.get("/", async (req, res, next) => {
     const skip = (parsedPage - 1) * parsedLimit;
 
     const includeInactive =
-      req.query.includeInactive === "true" &&
-      req.user &&
-      req.user.role === "ADMIN";
+      req.query.includeInactive === "true" && req.user && req.user.isSuperAdmin;
     const filter = includeInactive ? {} : { isActive: { $ne: false } };
 
     const [societies, totalItems] = await Promise.all([
@@ -805,7 +803,7 @@ router.patch(
       // AUD-026: budget stays an administrator-only change, as on PATCH /:id/budget.
       // Everyone else's budget value is ignored here (as it always effectively was,
       // because nothing was ever saved); widening that is a separate decision.
-      if (budget !== undefined && req.user.role === "ADMIN")
+      if (budget !== undefined && req.user.isSuperAdmin)
         society.budget = budget;
 
       // AUD-026: the handler assigned the fields but never saved them, so the
@@ -856,7 +854,7 @@ const termViewerFor = async (user, societyId) => {
       isGrantingLevel(
         resolved.permissions && resolved.permissions["finance:view"],
       ),
-    emails: user.role === "ADMIN",
+    emails: Boolean(user.isSuperAdmin),
   };
 };
 
@@ -992,7 +990,7 @@ router.post("/:id/terms", adminOnly, async (req, res, next) => {
 function adminOrPermission(module, action) {
   const permission = requirePermission(module, action);
   return (req, res, next) =>
-    req.user && req.user.role === "ADMIN" ? next() : permission(req, res, next);
+    req.user && req.user.isSuperAdmin ? next() : permission(req, res, next);
 }
 
 /**

@@ -81,7 +81,7 @@ function installStubs() {
     "Role",
     "Permission",
     "RolePermission",
-    "UserRole",
+    "Appointment",
     "Transaction",
     "Event",
   ]) {
@@ -248,9 +248,12 @@ test("restore rejects a structurally invalid backup before connecting", async ()
     { database: "sbapp_unit_fixture", collections: [] },
     { database: "sbapp_unit_fixture", collections: { users: "not-an-array" } },
     { database: "sbapp_unit_fixture", collections: { "system.users": [] } },
-    { database: "sbapp_unit_fixture", collections: { "bad$name": [] } },
+    { database: "sbapp_unit_fixture", collections: { bad$name: [] } },
     { database: "sbapp_unit_fixture", collections: { users: [1, 2] } },
-    { database: "sbapp_unit_fixture", collections: { users: [{ _id: "not-an-object-id" }] } },
+    {
+      database: "sbapp_unit_fixture",
+      collections: { users: [{ _id: "not-an-object-id" }] },
+    },
   ];
 
   for (const data of invalidBackups) {
@@ -272,7 +275,10 @@ test("restore rejects a structurally invalid backup before connecting", async ()
 test("restore refuses without authorization even for a valid backup", async () => {
   const restore = freshRequire("../../src/scripts/restore.js");
   const { dir, file } = writeTempBackup(
-    JSON.stringify({ database: "sbapp_unit_fixture", collections: { users: [] } }),
+    JSON.stringify({
+      database: "sbapp_unit_fixture",
+      collections: { users: [] },
+    }),
   );
   try {
     await assert.rejects(

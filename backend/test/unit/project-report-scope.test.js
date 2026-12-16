@@ -97,8 +97,8 @@ async function invoke(method, user, { id = REPORT_ID, body = {} } = {}) {
   return { res, nextError };
 }
 
-const officeBearer = (societyId) => ({ role: "OFFICE_BEARER", societyId });
-const admin = { role: "ADMIN", societyId: null };
+const officeBearer = (societyId) => ({ societyId });
+const admin = { isSuperAdmin: true, societyId: null };
 
 // ---- PATCH ---------------------------------------------------------------
 
@@ -125,7 +125,7 @@ test("AUD-021 PATCH: an office bearer of the report's society can edit it", asyn
 });
 
 test("PATCH: society ids compare correctly when the user's society is a populated document", async () => {
-  const user = { role: "OFFICE_BEARER", societyId: { _id: SOCIETY_A } };
+  const user = { societyId: { _id: SOCIETY_A } };
 
   const { res } = await invoke("patch", user, { body: { title: "Updated" } });
 

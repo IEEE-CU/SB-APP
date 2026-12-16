@@ -86,7 +86,7 @@ router.post("/", async (req, res, next) => {
     //     administrator with none must name one (400). No default is ever invented.
     // The caller's society comes from the user record loaded by authenticate,
     // never from the request.
-    const isAdmin = req.user.role === "ADMIN";
+    const isAdmin = Boolean(req.user.isSuperAdmin);
     const ownSocietyId = societyIdOf(req.user.societyId);
     const noSociety = () =>
       res.status(403).json({

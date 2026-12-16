@@ -2,7 +2,6 @@ const mongoose = require("mongoose");
 const RolePermission = require("../../models/RolePermission");
 const Role = require("../../models/Role");
 const Permission = require("../../models/Permission");
-const UserRole = require("../../models/UserRole");
 const { logAudit } = require("../../services/auditLogger");
 const { reauthorizeLiveSockets } = require("../../services/presenceService");
 const { invalidateCacheForRole } = require("../../services/resolvePermissions");
@@ -107,11 +106,8 @@ const updateRolePermission = async (req, res, next) => {
       });
     }
 
-    const currentUserRole = await UserRole.findOne({
-      user: req.user._id,
-    }).populate("role");
     // The matrix is shared by every society, so only the super admin may change it.
-    const isAuthorized = currentUserRole?.role?.level === "super_admin";
+    const isAuthorized = Boolean(req.user.isSuperAdmin);
 
     if (!isAuthorized) {
       return res.status(403).json({
