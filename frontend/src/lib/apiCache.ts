@@ -23,6 +23,7 @@ const inFlight = new Map<string, Promise<AxiosResponse>>();
 const keyOf = (config: InternalAxiosRequestConfig) =>
   [
     String(config.headers?.Authorization ?? ""),
+    String(config.headers?.["x-unit-id"] ?? ""),
     config.baseURL ?? "",
     config.url ?? "",
     JSON.stringify(config.params ?? {}),

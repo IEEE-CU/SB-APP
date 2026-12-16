@@ -1,6 +1,7 @@
 import axios from "axios";
 import { applyRateLimitMessage } from "./rateLimit";
 import { withCache, defaultAdapter, clearApiCache } from "./apiCache";
+import { useSocietyStore } from "@/store/societyStore";
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || "/api/v1",
@@ -11,6 +12,10 @@ api.defaults.adapter = withCache(defaultAdapter);
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem("token");
   if (token) config.headers.Authorization = `Bearer ${token}`;
+  const unitId = useSocietyStore.getState().activeSocietyId;
+  if (unitId) {
+    config.headers["x-unit-id"] = unitId;
+  }
   return config;
 });
 
@@ -19,8 +24,17 @@ api.interceptors.response.use(
   (err) => {
     if (err.response?.status === 401) {
       localStorage.removeItem("token");
+      useSocietyStore.getState().reset();
       clearApiCache();
       window.location.href = "/login";
+    } else if (
+      err.response?.status === 403 &&
+      err.config?.headers?.["x-unit-id"] &&
+      useSocietyStore.getState().activeSocietyId
+    ) {
+      useSocietyStore.getState().clearActiveSociety();
+      clearApiCache();
+      window.dispatchEvent(new Event("unit-reset"));
     }
     // 429: readable message only, no automatic retry.
     applyRateLimitMessage(err);

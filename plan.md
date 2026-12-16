@@ -39,3 +39,8 @@ Brief: docs/ui-brief.md. Stage 1 doing (Gemini); stages 2 and 3 todo. After the 
 ## Roles and isolation (owner request)
 Done: society-position keys (cs-webmaster); Chair Elect replaces Vice Chair; Joint Secretary and Junior Webmaster; Local Advisory Committee as super admin; cross-society reads blocked (utils/societyScope.js).
 Todo: per-position permission review with the owner; switcher shows only own society; job assignments with in-app notifications (not email); ClickUp-style lists; security pass (seed passwords, rate limits, dependency audit, tokens in localStorage); storage; Google Calendar.
+
+## Role system (approved plan, phase A)
+Done: appointments with terms and approval, per-unit access (x-unit-id), position matrix, unit switcher, Officers page.
+Todo: permission review of every page per position; role-matrix editor for super admin.
+Phase B: done non-breaking dependency updates (uncommitted: hook blocks until Mongoose 9); forced password change; production bootstrap script.

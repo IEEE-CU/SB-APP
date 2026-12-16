@@ -1,10 +1,12 @@
 import { useState, useEffect, useRef } from "react";
 import { Outlet, useLocation } from "react-router-dom";
+import { useSocietyStore } from "@/store/societyStore";
 import Header from "./Header";
 import Sidebar from "./Sidebar";
 
 export default function Layout() {
   const location = useLocation();
+  const activeSocietyId = useSocietyStore((s) => s.activeSocietyId);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
@@ -39,7 +41,7 @@ export default function Layout() {
           ref={mainRef}
           className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6"
         >
-          <Outlet />
+          <Outlet key={activeSocietyId ?? "all"} />
         </main>
       </div>
     </div>
