@@ -59,10 +59,22 @@ router.get("/", async (req, res, next) => {
  */
 router.post("/", async (req, res, next) => {
   try {
-    const { title, description, status, priority, dueDate, categoryName, categoryColor, societyId, blockedBy } = req.body;
+    const {
+      title,
+      description,
+      status,
+      priority,
+      dueDate,
+      categoryName,
+      categoryColor,
+      societyId,
+      blockedBy,
+    } = req.body;
 
     if (!title) {
-      return res.status(400).json({ success: false, message: "Task title is required" });
+      return res
+        .status(400)
+        .json({ success: false, message: "Task title is required" });
     }
 
     // Society policy for new tasks (Task.societyId is a required Society reference):
@@ -85,10 +97,14 @@ router.post("/", async (req, res, next) => {
     let targetSocietyId;
     if (societyId) {
       if (typeof societyId !== "string" || !OBJECT_ID_PATTERN.test(societyId)) {
-        return res.status(400).json({ success: false, message: "Invalid ID format." });
+        return res
+          .status(400)
+          .json({ success: false, message: "Invalid ID format." });
       }
       if (!(await Society.exists({ _id: societyId }))) {
-        return res.status(404).json({ success: false, message: "Society not found." });
+        return res
+          .status(404)
+          .json({ success: false, message: "Society not found." });
       }
       if (!isAdmin) {
         if (!ownSocietyId) return noSociety();
@@ -103,7 +119,9 @@ router.post("/", async (req, res, next) => {
     } else if (ownSocietyId) {
       targetSocietyId = ownSocietyId;
     } else if (isAdmin) {
-      return res.status(400).json({ success: false, message: "Society ID is required" });
+      return res
+        .status(400)
+        .json({ success: false, message: "Society ID is required" });
     } else {
       return noSociety();
     }
@@ -129,13 +147,19 @@ router.post("/", async (req, res, next) => {
 
 /**
  * @route   PUT /api/tasks/:id
+ * @route   PATCH /api/tasks/:id
  * @desc    Update task status or fields
  */
-router.put("/:id", async (req, res, next) => {
+const updateTask = async (req, res, next) => {
   try {
-    const task = await Task.findOne({ _id: req.params.id, userId: req.user._id });
+    const task = await Task.findOne({
+      _id: req.params.id,
+      userId: req.user._id,
+    });
     if (!task) {
-      return res.status(404).json({ success: false, message: "Task not found" });
+      return res
+        .status(404)
+        .json({ success: false, message: "Task not found" });
     }
 
     const body = req.body && typeof req.body === "object" ? req.body : {};
@@ -144,8 +168,14 @@ router.put("/:id", async (req, res, next) => {
         task[field] = body[field];
       }
     }
-    if (body.status === "COMPLETED") {
-      task.completed = true;
+    if (Object.prototype.hasOwnProperty.call(body, "status")) {
+      if (body.status === "COMPLETED") {
+        task.completed = true;
+      } else if (!Object.prototype.hasOwnProperty.call(body, "completed")) {
+        task.completed = false;
+      }
+    } else if (body.completed === false && task.status === "COMPLETED") {
+      task.status = "IN_PROGRESS";
     }
     await task.save();
 
@@ -153,7 +183,10 @@ router.put("/:id", async (req, res, next) => {
   } catch (error) {
     next(error);
   }
-});
+};
+
+router.put("/:id", updateTask);
+router.patch("/:id", updateTask);
 
 /**
  * @route   DELETE /api/tasks/:id
@@ -161,9 +194,14 @@ router.put("/:id", async (req, res, next) => {
  */
 router.delete("/:id", async (req, res, next) => {
   try {
-    const task = await Task.findOneAndDelete({ _id: req.params.id, userId: req.user._id });
+    const task = await Task.findOneAndDelete({
+      _id: req.params.id,
+      userId: req.user._id,
+    });
     if (!task) {
-      return res.status(404).json({ success: false, message: "Task not found" });
+      return res
+        .status(404)
+        .json({ success: false, message: "Task not found" });
     }
     res.json({ success: true, message: "Task deleted" });
   } catch (error) {

@@ -9,11 +9,16 @@ import {
   LoadingSpinner,
 } from "@/components/ui";
 import PermissionGate from "@/components/PermissionGate";
+import { usePermissions } from "@/hooks/usePermissions";
 import { usePagination } from "@/hooks/usePagination";
 import { slugify } from "@/utils/slug";
 import type { Society } from "@/types/models";
 import type { PaginationMeta } from "@/types/api";
-import { PageTransition } from "@/components/ui/WatermelonMotion";
+import {
+  PageTransition,
+  AnimatedBadge,
+} from "@/components/ui/WatermelonMotion";
+import toast from "react-hot-toast";
 
 export default function SocietyListPage() {
   const [data, setData] = useState<Society[]>([]);
@@ -32,6 +37,8 @@ export default function SocietyListPage() {
 
   const { page, limit, goToPage } = usePagination();
   const navigate = useNavigate();
+  const { isSuperAdmin } = usePermissions();
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   // Helper to extract acronyms (e.g. "Aerospace and Electronic Systems Society" -> "AESS")
   const getShortName = (name: string) => {
@@ -86,19 +93,25 @@ export default function SocietyListPage() {
     }
   };
 
-  useEffect(() => {
+  const loadSocieties = () => {
     setLoading(true);
     societyService
-      .getSocieties(page, limit)
+      .getSocieties(page, limit, isSuperAdmin)
       .then((res) => {
         const sorted = sortData(res.data.data, sortKey, sortDirection);
         setData(sorted);
         setAllData(res.data.data);
         setMeta(res.data.meta);
       })
-      .catch(() => {})
+      .catch((err) => {
+        toast.error(err?.response?.data?.message || "Failed to load societies");
+      })
       .finally(() => setLoading(false));
-  }, [page, limit]);
+  };
+
+  useEffect(() => {
+    loadSocieties();
+  }, [page, limit, isSuperAdmin]);
 
   useEffect(() => {
     setData((prev) => sortData(prev, sortKey, sortDirection));
@@ -118,6 +131,29 @@ export default function SocietyListPage() {
     setData(sortData(filtered, sortKey, sortDirection));
   };
 
+  const handleToggleActive = async (e: React.MouseEvent, item: Society) => {
+    e.stopPropagation();
+    const isCurrentlyActive = item.isActive !== false;
+    setBusyId(item.id);
+    try {
+      if (isCurrentlyActive) {
+        await societyService.retireSociety(item.id);
+        toast.success(`${item.name} retired`);
+      } else {
+        await societyService.restoreSociety(item.id);
+        toast.success(`${item.name} restored`);
+      }
+      window.dispatchEvent(new Event("societies-updated"));
+      loadSocieties();
+    } catch (err: any) {
+      toast.error(
+        err?.response?.data?.message || "Failed to update society status",
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const columns = [
     {
       key: "shortName",
@@ -125,11 +161,21 @@ export default function SocietyListPage() {
       sortable: false,
       render: (item: Society) => (
         <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center font-bold text-sm text-primary tracking-tight shadow-sm">
-          {getShortName(item.name)}
+          {item.shortName || getShortName(item.name)}
         </div>
       ),
     },
     { key: "name", header: "Name", sortable: true },
+    {
+      key: "type",
+      header: "Type",
+      sortable: true,
+      render: (item: Society) => (
+        <span className="text-xs font-semibold capitalize text-ink-secondary">
+          {(item.type || "SOCIETY").toLowerCase().replace(/_/g, " ")}
+        </span>
+      ),
+    },
     {
       key: "description",
       header: "Description",
@@ -142,11 +188,57 @@ export default function SocietyListPage() {
       sortable: true,
       render: (item: Society) => String(item.memberIds?.length || 0),
     },
+    ...(isSuperAdmin
+      ? [
+          {
+            key: "isActive",
+            header: "Status",
+            sortable: true,
+            render: (item: Society) => (
+              <AnimatedBadge
+                variant={item.isActive !== false ? "success" : "danger"}
+              >
+                {item.isActive !== false ? "Active" : "Retired"}
+              </AnimatedBadge>
+            ),
+          },
+          {
+            key: "actions",
+            header: "Actions",
+            sortable: false,
+            render: (item: Society) => (
+              <div
+                className="flex items-center gap-2"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => navigate(`/societies/${item.id}/edit`)}
+                >
+                  Edit
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  loading={busyId === item.id}
+                  onClick={(e) => handleToggleActive(e, item)}
+                >
+                  {item.isActive !== false ? "Retire" : "Restore"}
+                </Button>
+              </div>
+            ),
+          },
+        ]
+      : []),
     {
       key: "createdAt",
       header: "Created",
       sortable: true,
-      render: (item: Society) => new Date(item.createdAt).toLocaleDateString(undefined, { dateStyle: 'medium' }),
+      render: (item: Society) =>
+        new Date(item.createdAt).toLocaleDateString(undefined, {
+          dateStyle: "medium",
+        }),
     },
   ];
 
@@ -156,8 +248,12 @@ export default function SocietyListPage() {
     <PageTransition className="max-w-7xl mx-auto flex flex-col gap-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mt-2">
         <div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-ink mb-1">Societies</h1>
-          <p className="text-ink-muted text-sm font-medium">Manage student branches and technical chapters</p>
+          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-ink mb-1">
+            Societies
+          </h1>
+          <p className="text-ink-muted text-sm font-medium">
+            Manage student branches and technical chapters
+          </p>
         </div>
         <div className="flex items-center gap-4">
           <div className="w-full sm:w-72">
@@ -166,14 +262,17 @@ export default function SocietyListPage() {
               placeholder="Search societies..."
             />
           </div>
-          <PermissionGate module="societies" action="write">
-            <Button onClick={() => navigate("/societies/new")} className="shadow-soft-1">
+          <PermissionGate requireSuperAdmin>
+            <Button
+              onClick={() => navigate("/societies/new")}
+              className="shadow-soft-1"
+            >
               New Society
             </Button>
           </PermissionGate>
         </div>
       </div>
-      
+
       <DataTable
         columns={columns}
         data={data}

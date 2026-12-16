@@ -27,7 +27,6 @@ function toEntry(row) {
   };
 }
 
-
 /**
  * GET /api/audit-logs
  * Returns a paginated, filterable audit trail.
@@ -37,25 +36,24 @@ const getAuditLogs = async (req, res, next) => {
     const currentUserRole = await UserRole.findOne({
       user: req.user._id,
     }).populate("role");
-    const isAuthorized =
-      currentUserRole &&
-      currentUserRole.role &&
-      (currentUserRole.role.level === "super_admin" ||
-        currentUserRole.role.level === "faculty_advisor");
+    // The audit trail spans every society, so only the super admin may read it.
+    const isAuthorized = currentUserRole?.role?.level === "super_admin";
 
     if (!isAuthorized) {
       return res.status(403).json({
         success: false,
         error: {
           code: "PERMISSION_DENIED",
-          message:
-            "Only Super Admin (SB Faculty Advisor) and Faculty Advisors can view audit logs",
+          message: "Only Super Admin (SB Faculty Advisor) can view audit logs",
         },
       });
     }
 
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
-    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 100);
+    const limit = Math.min(
+      Math.max(parseInt(req.query.limit, 10) || 20, 1),
+      100,
+    );
     const skip = (page - 1) * limit;
 
     const invalid = (message) =>
@@ -71,14 +69,21 @@ const getAuditLogs = async (req, res, next) => {
     const filter = {};
 
     const { user, module: moduleName, result, dateFrom, dateTo } = req.query;
-    for (const [name, value] of Object.entries({ user, module: moduleName, result, dateFrom, dateTo })) {
+    for (const [name, value] of Object.entries({
+      user,
+      module: moduleName,
+      result,
+      dateFrom,
+      dateTo,
+    })) {
       if (value !== undefined && typeof value !== "string") {
         return invalid(`${name} must be a single value`);
       }
     }
 
     if (user) {
-      if (!OBJECT_ID_PATTERN.test(user)) return invalid("user must be a valid user id");
+      if (!OBJECT_ID_PATTERN.test(user))
+        return invalid("user must be a valid user id");
       filter.userId = user;
     }
     if (moduleName) {
@@ -92,12 +97,14 @@ const getAuditLogs = async (req, res, next) => {
       filter.createdAt = {};
       if (dateFrom) {
         const from = new Date(dateFrom);
-        if (Number.isNaN(from.getTime())) return invalid("dateFrom is not a valid date");
+        if (Number.isNaN(from.getTime()))
+          return invalid("dateFrom is not a valid date");
         filter.createdAt.$gte = from;
       }
       if (dateTo) {
         const endOfDay = new Date(dateTo);
-        if (Number.isNaN(endOfDay.getTime())) return invalid("dateTo is not a valid date");
+        if (Number.isNaN(endOfDay.getTime()))
+          return invalid("dateTo is not a valid date");
         endOfDay.setHours(23, 59, 59, 999);
         filter.createdAt.$lte = endOfDay;
       }

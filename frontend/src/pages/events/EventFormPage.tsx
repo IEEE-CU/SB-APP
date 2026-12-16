@@ -8,7 +8,13 @@ import { eventService } from "@/services/events";
 import { societyService } from "@/services/societies";
 import { Button, LoadingSpinner } from "@/components/ui";
 import { PageTransition, AnimatedCard } from "@/components/ui/WatermelonMotion";
-import type { Society } from "@/types/models";
+import type {
+  CreateEventPayload,
+  EventStatus,
+  EventType,
+  PopulatedSocietyRef,
+  Society,
+} from "@/types/models";
 import { slugify } from "@/utils/slug";
 import {
   ArrowLeft,
@@ -23,16 +29,58 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 
+const EVENT_TYPES: readonly EventType[] = [
+  "Workshop",
+  "Seminar",
+  "Conference",
+  "Competition",
+  "Field Trip",
+  "Outreach",
+  "Social Event",
+  "Other",
+];
+
+const EVENT_STATUSES: readonly EventStatus[] = [
+  "DRAFT",
+  "PROPOSED",
+  "APPROVED",
+  "PUBLISHED",
+  "REGISTRATION_OPEN",
+  "ONGOING",
+  "COMPLETED",
+  "ARCHIVED",
+  "CANCELLED",
+];
+
 const eventSchema = z.object({
-  title: z.string().min(1, "Event title is required"),
-  description: z.string().optional(),
-  category: z.string().optional(),
-  date: z.string().optional(),
+  title: z.string().trim().min(1, "Event title is required"),
+  description: z.string().trim().min(1, "Event description is required"),
+  eventType: z.enum([
+    "Workshop",
+    "Seminar",
+    "Conference",
+    "Competition",
+    "Field Trip",
+    "Outreach",
+    "Social Event",
+    "Other",
+  ]),
+  date: z.string().min(1, "Event date is required"),
   time: z.string().optional(),
-  location: z.string().optional(),
-  capacity: z.coerce.number().optional(),
+  venue: z.string().trim().min(1, "Venue is required"),
+  participants: z.coerce.number().min(0, "Participants must be 0 or greater"),
   societyId: z.string().optional(),
-  status: z.enum(["upcoming", "ongoing", "completed", "cancelled"]),
+  status: z.enum([
+    "DRAFT",
+    "PROPOSED",
+    "APPROVED",
+    "PUBLISHED",
+    "REGISTRATION_OPEN",
+    "ONGOING",
+    "COMPLETED",
+    "ARCHIVED",
+    "CANCELLED",
+  ]),
 });
 
 type EventFormInput = z.input<typeof eventSchema>;
@@ -40,8 +88,42 @@ type EventForm = z.output<typeof eventSchema>;
 
 interface SpeakerField {
   name: string;
-  role: string;
+  designation: string;
   organization: string;
+  presentationTitle: string;
+}
+
+function toDateInputValue(value?: string): string {
+  if (!value) return "";
+  if (/^\d{4}-\d{2}-\d{2}/.test(value)) return value.slice(0, 10);
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime())
+    ? ""
+    : parsed.toISOString().slice(0, 10);
+}
+
+function extractSocietyId(ref?: PopulatedSocietyRef): string {
+  if (!ref) return "";
+  if (typeof ref === "string") return ref;
+  return ref.id || ref._id || "";
+}
+
+function extractServerError(err: unknown, fallback: string): string {
+  const axiosErr = err as {
+    message?: string;
+    response?: {
+      data?: {
+        message?: string;
+        errors?: string[];
+        error?: { message?: string };
+      };
+    };
+  };
+  const data = axiosErr?.response?.data;
+  if (Array.isArray(data?.errors) && data.errors.length > 0) {
+    return data.errors.join(", ");
+  }
+  return data?.error?.message || data?.message || axiosErr?.message || fallback;
 }
 
 export default function EventFormPage() {
@@ -51,11 +133,11 @@ export default function EventFormPage() {
 
   const [loading, setLoading] = useState(isEdit);
   const [submitting, setSubmitting] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [speakerError, setSpeakerError] = useState<string | null>(null);
   const [eventId, setEventId] = useState<string | null>(null);
   const [societies, setSocieties] = useState<Society[]>([]);
-  const [speakers, setSpeakers] = useState<SpeakerField[]>([
-    { name: "", role: "", organization: "" },
-  ]);
+  const [speakers, setSpeakers] = useState<SpeakerField[]>([]);
 
   const navigate = useNavigate();
 
@@ -73,9 +155,14 @@ export default function EventFormPage() {
   } = useForm<EventFormInput, any, EventForm>({
     resolver: zodResolver(eventSchema),
     defaultValues: {
-      status: "upcoming",
-      category: "Workshop",
-      capacity: 100,
+      status: "DRAFT",
+      eventType: "Workshop",
+      participants: 0,
+      time: "",
+      venue: "",
+      description: "",
+      date: "",
+      societyId: "",
     },
   });
 
@@ -109,39 +196,62 @@ export default function EventFormPage() {
 
         return eventService.getEvent(resolvedId).then((r) => {
           const e = r.data.data;
+          const rawType = e.eventType || e.type;
+          const normalizedType: EventType = EVENT_TYPES.includes(
+            rawType as EventType,
+          )
+            ? (rawType as EventType)
+            : "Workshop";
+          const upperStatus = String(e.status || "").toUpperCase();
+          const normalizedStatus: EventStatus = EVENT_STATUSES.includes(
+            upperStatus as EventStatus,
+          )
+            ? (upperStatus as EventStatus)
+            : "DRAFT";
+
           reset({
-            title: e.title,
+            title: e.title || "",
             description: e.description || "",
-            category: e.category || "Workshop",
-            date: e.date || "",
-            time: e.time || "10:00",
-            location: e.location || "",
-            capacity: e.capacity || 100,
-            societyId: e.societyId || "",
-            status: e.status,
+            eventType: normalizedType,
+            date: toDateInputValue(e.date),
+            time: e.time || "",
+            venue: e.venue || e.location || "",
+            participants: e.participants ?? e.capacity ?? 0,
+            societyId: extractSocietyId(e.societyId),
+            status: normalizedStatus,
           });
           if (e.speakers && e.speakers.length > 0) {
             setSpeakers(
               e.speakers.map((s) => ({
-                name: s.name,
-                role: s.role,
+                name: s.name || "",
+                designation: s.designation || s.role || "",
                 organization: s.organization || "",
+                presentationTitle: s.presentationTitle || "",
               })),
             );
+          } else {
+            setSpeakers([]);
           }
         });
       })
-      .catch(() => toast.error("Failed to load event"))
+      .catch((err) =>
+        toast.error(extractServerError(err, "Failed to load event")),
+      )
       .finally(() => setLoading(false));
   }, [targetIdentifier, canEdit, reset]);
 
   if (!isAuthorized) return <Navigate to="/events" replace />;
 
   const handleAddSpeaker = () => {
-    setSpeakers((prev) => [...prev, { name: "", role: "", organization: "" }]);
+    setSpeakerError(null);
+    setSpeakers((prev) => [
+      ...prev,
+      { name: "", designation: "", organization: "", presentationTitle: "" },
+    ]);
   };
 
   const handleRemoveSpeaker = (index: number) => {
+    setSpeakerError(null);
     setSpeakers((prev) => prev.filter((_, i) => i !== index));
   };
 
@@ -150,6 +260,7 @@ export default function EventFormPage() {
     field: keyof SpeakerField,
     value: string,
   ) => {
+    setSpeakerError(null);
     setSpeakers((prev) => {
       const updated = [...prev];
       updated[index] = { ...updated[index], [field]: value };
@@ -158,12 +269,48 @@ export default function EventFormPage() {
   };
 
   const onSubmit = async (data: EventForm) => {
+    setServerError(null);
+    setSpeakerError(null);
+
+    const nonEmptySpeakers = speakers
+      .map((s) => ({
+        name: s.name.trim(),
+        designation: s.designation.trim(),
+        organization: s.organization.trim(),
+        presentationTitle: s.presentationTitle.trim(),
+      }))
+      .filter(
+        (s) =>
+          s.name !== "" ||
+          s.designation !== "" ||
+          s.organization !== "" ||
+          s.presentationTitle !== "",
+      );
+
+    const hasIncompleteSpeaker = nonEmptySpeakers.some(
+      (s) =>
+        !s.name || !s.designation || !s.organization || !s.presentationTitle,
+    );
+    if (hasIncompleteSpeaker) {
+      const msg =
+        "Each speaker requires name, designation, organization, and presentation title.";
+      setSpeakerError(msg);
+      toast.error(msg);
+      return;
+    }
+
     setSubmitting(true);
-    const validSpeakers = speakers.filter((s) => s.name.trim() !== "");
-    const formattedData = {
-      ...data,
-      slug: generatedSlug,
-      speakers: validSpeakers,
+    const payload: CreateEventPayload = {
+      title: data.title,
+      description: data.description,
+      eventType: data.eventType,
+      date: data.date,
+      time: data.time || "",
+      venue: data.venue,
+      participants: Number(data.participants),
+      status: data.status,
+      ...(data.societyId ? { societyId: data.societyId } : {}),
+      speakers: nonEmptySpeakers,
     };
 
     try {
@@ -171,16 +318,17 @@ export default function EventFormPage() {
         if (!eventId) {
           throw new Error("Cannot update event: Event ID is missing");
         }
-        await eventService.updateEvent(eventId, formattedData as any);
+        await eventService.updateEvent(eventId, payload);
         toast.success("Event updated successfully");
       } else {
-        await eventService.createEvent(formattedData as any);
+        await eventService.createEvent(payload);
         toast.success("Event created successfully");
       }
       navigate(`/events/${generatedSlug}`);
-    } catch (err: any) {
-      console.error(err);
-      toast.error(err?.message || "Failed to save event");
+    } catch (err) {
+      const message = extractServerError(err, "Failed to save event");
+      setServerError(message);
+      toast.error(message);
     } finally {
       setSubmitting(false);
     }
@@ -228,6 +376,11 @@ export default function EventFormPage() {
           onSubmit={handleSubmit(onSubmit)}
           className="grid grid-cols-1 md:grid-cols-3 gap-6"
         >
+          {serverError && (
+            <div className="md:col-span-3 p-3.5 rounded-lg bg-red-500/10 border border-red-500/30 text-body-sm text-red-600 dark:text-red-400">
+              {serverError}
+            </div>
+          )}
           {/* Main 2-column form */}
           <div className="md:col-span-2 space-y-6">
             {/* General Information */}
@@ -262,7 +415,7 @@ export default function EventFormPage() {
                     {...register("societyId")}
                     className="w-full px-3.5 py-2.5 bg-surface/50 border border-white/20 dark:border-white/5 rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
                   >
-                    <option value="">IEEE Student Branch (Central)</option>
+                    <option value="">Select a society</option>
                     {societies.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.name} ({s.shortName || s.name.substring(0, 4)})
@@ -273,24 +426,32 @@ export default function EventFormPage() {
 
                 <div>
                   <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
-                    Event Category
+                    Event Type *
                   </label>
                   <select
-                    {...register("category")}
+                    {...register("eventType")}
                     className="w-full px-3.5 py-2.5 bg-surface/50 border border-white/20 dark:border-white/5 rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
                   >
-                    <option value="Workshop">Technical Workshop</option>
-                    <option value="Hackathon">Hackathon / Coding Sprint</option>
-                    <option value="Seminar">Guest Seminar / Webinar</option>
-                    <option value="Conference">Flagship Conference</option>
-                    <option value="Competition">Project Competition</option>
+                    <option value="Workshop">Workshop</option>
+                    <option value="Seminar">Seminar</option>
+                    <option value="Conference">Conference</option>
+                    <option value="Competition">Competition</option>
+                    <option value="Field Trip">Field Trip</option>
+                    <option value="Outreach">Outreach</option>
+                    <option value="Social Event">Social Event</option>
+                    <option value="Other">Other</option>
                   </select>
+                  {errors.eventType && (
+                    <p className="text-caption text-red-500 mt-1">
+                      {errors.eventType.message}
+                    </p>
+                  )}
                 </div>
               </div>
 
               <div>
                 <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
-                  Event Description & Agenda
+                  Event Description & Agenda *
                 </label>
                 <textarea
                   {...register("description")}
@@ -298,6 +459,11 @@ export default function EventFormPage() {
                   placeholder="Comprehensive description of session goals, prerequisites, timeline, and takeaways..."
                   className="w-full px-3.5 py-2.5 bg-surface/50 border border-white/20 dark:border-white/5 rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary leading-relaxed"
                 />
+                {errors.description && (
+                  <p className="text-caption text-red-500 mt-1">
+                    {errors.description.message}
+                  </p>
+                )}
               </div>
             </AnimatedCard>
 
@@ -314,13 +480,18 @@ export default function EventFormPage() {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-body-sm font-medium text-ink-secondary mb-1.5 flex items-center gap-1">
-                    <Calendar size={14} /> Date
+                    <Calendar size={14} /> Date *
                   </label>
                   <input
                     type="date"
                     {...register("date")}
                     className="w-full px-3 py-2 bg-surface/50 border border-white/20 dark:border-white/5 rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
                   />
+                  {errors.date && (
+                    <p className="text-caption text-red-500 mt-1">
+                      {errors.date.message}
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -336,26 +507,37 @@ export default function EventFormPage() {
 
                 <div>
                   <label className="block text-body-sm font-medium text-ink-secondary mb-1.5 flex items-center gap-1">
-                    <Users size={14} /> Capacity Limit
+                    <Users size={14} /> Expected Participants *
                   </label>
                   <input
                     type="number"
-                    {...register("capacity")}
-                    placeholder="100"
+                    min={0}
+                    {...register("participants")}
+                    placeholder="0"
                     className="w-full px-3 py-2 bg-surface/50 border border-white/20 dark:border-white/5 rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
                   />
+                  {errors.participants && (
+                    <p className="text-caption text-red-500 mt-1">
+                      {errors.participants.message}
+                    </p>
+                  )}
                 </div>
               </div>
 
               <div>
                 <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
-                  Venue Location
+                  Venue *
                 </label>
                 <input
-                  {...register("location")}
+                  {...register("venue")}
                   placeholder="e.g. Central Campus Auditorium / Block 4 Lab 302"
                   className="w-full px-3.5 py-2 bg-surface/50 border border-white/20 dark:border-white/5 rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
                 />
+                {errors.venue && (
+                  <p className="text-caption text-red-500 mt-1">
+                    {errors.venue.message}
+                  </p>
+                )}
               </div>
             </AnimatedCard>
 
@@ -378,14 +560,24 @@ export default function EventFormPage() {
                 </button>
               </div>
 
+              {speakerError && (
+                <p className="text-caption text-red-500">{speakerError}</p>
+              )}
+
               <div className="space-y-3">
+                {speakers.length === 0 && (
+                  <p className="text-body-xs text-ink-muted">
+                    No speakers added yet. Click &ldquo;Add Speaker&rdquo; to
+                    include one.
+                  </p>
+                )}
                 {speakers.map((sp, i) => (
                   <div
                     key={i}
-                    className="p-3.5 bg-canvas-soft/50 rounded-lg border border-white/20 dark:border-white/5 grid grid-cols-1 sm:grid-cols-3 gap-3 items-center"
+                    className="p-3.5 bg-canvas-soft/50 rounded-lg border border-white/20 dark:border-white/5 grid grid-cols-1 sm:grid-cols-2 gap-3 items-center"
                   >
                     <input
-                      placeholder="Speaker Name"
+                      placeholder="Speaker Name *"
                       value={sp.name}
                       onChange={(e) =>
                         handleSpeakerChange(i, "name", e.target.value)
@@ -393,31 +585,41 @@ export default function EventFormPage() {
                       className="px-3 py-1.5 bg-surface/50 border border-white/20 dark:border-white/5 rounded text-body-sm text-ink focus:outline-none"
                     />
                     <input
-                      placeholder="Designation / Role"
-                      value={sp.role}
+                      placeholder="Designation *"
+                      value={sp.designation}
                       onChange={(e) =>
-                        handleSpeakerChange(i, "role", e.target.value)
+                        handleSpeakerChange(i, "designation", e.target.value)
+                      }
+                      className="px-3 py-1.5 bg-surface/50 border border-white/20 dark:border-white/5 rounded text-body-sm text-ink focus:outline-none"
+                    />
+                    <input
+                      placeholder="Organization *"
+                      value={sp.organization}
+                      onChange={(e) =>
+                        handleSpeakerChange(i, "organization", e.target.value)
                       }
                       className="px-3 py-1.5 bg-surface/50 border border-white/20 dark:border-white/5 rounded text-body-sm text-ink focus:outline-none"
                     />
                     <div className="flex items-center gap-2">
                       <input
-                        placeholder="Organization"
-                        value={sp.organization}
+                        placeholder="Presentation Title *"
+                        value={sp.presentationTitle}
                         onChange={(e) =>
-                          handleSpeakerChange(i, "organization", e.target.value)
+                          handleSpeakerChange(
+                            i,
+                            "presentationTitle",
+                            e.target.value,
+                          )
                         }
                         className="w-full px-3 py-1.5 bg-surface/50 border border-white/20 dark:border-white/5 rounded text-body-sm text-ink focus:outline-none"
                       />
-                      {speakers.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveSpeaker(i)}
-                          className="p-1.5 text-red-500 hover:bg-red-500/10 rounded transition-colors"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveSpeaker(i)}
+                        className="p-1.5 text-red-500 hover:bg-red-500/10 rounded transition-colors"
+                      >
+                        <Trash2 size={16} />
+                      </button>
                     </div>
                   </div>
                 ))}
@@ -451,10 +653,15 @@ export default function EventFormPage() {
                 {...register("status")}
                 className="w-full px-3 py-2 bg-surface/50 border border-white/20 dark:border-white/5 rounded-lg text-body-sm font-semibold text-ink focus:outline-none focus:ring-2 focus:ring-primary/30"
               >
-                <option value="upcoming">Upcoming (Registration Open)</option>
-                <option value="ongoing">Ongoing (Live Now)</option>
-                <option value="completed">Completed (Archived)</option>
-                <option value="cancelled">Cancelled</option>
+                <option value="DRAFT">Draft</option>
+                <option value="PROPOSED">Proposed</option>
+                <option value="APPROVED">Approved</option>
+                <option value="PUBLISHED">Published</option>
+                <option value="REGISTRATION_OPEN">Registration Open</option>
+                <option value="ONGOING">Ongoing</option>
+                <option value="COMPLETED">Completed</option>
+                <option value="ARCHIVED">Archived</option>
+                <option value="CANCELLED">Cancelled</option>
               </select>
             </AnimatedCard>
           </div>
