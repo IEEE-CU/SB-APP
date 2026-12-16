@@ -12,8 +12,12 @@ export const conversationsService = {
       "/conversations/recipients",
     ),
 
-  createConversation: (participantIds: string[]) =>
-    api.post<ApiResponse<Conversation>>("/conversations", { participantIds }),
+  // An administrator belongs to no society, so the conversation names the society it lives in.
+  createConversation: (participantIds: string[], societyId?: string) =>
+    api.post<ApiResponse<Conversation>>("/conversations", {
+      participantIds,
+      societyId,
+    }),
 
   getConversationMessages: (conversationId: string) =>
     api.get<ApiResponse<Message[]>>(
