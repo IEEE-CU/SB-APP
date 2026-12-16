@@ -19,6 +19,8 @@ const SocietyTerm = require("../models/SocietyTerm");
 // society (AUD-018), so authorize against `:id` explicitly.
 const societyAccess = societyAccessByParam("id");
 
+const { canSeeSociety } = require("../utils/societyScope");
+
 const router = express.Router();
 
 // All routes require authentication
@@ -136,7 +138,10 @@ router.get("/", async (req, res, next) => {
       societies.map(async (society) => ({
         ...redactSociety(society, req.user),
         id: society._id,
-        balance: await calculateBalance(society._id, society.budget),
+        // Money is shown only to those who may see this society.
+        ...((await canSeeSociety(req.user, society._id))
+          ? { balance: await calculateBalance(society._id, society.budget) }
+          : { budget: undefined }),
       })),
     );
 
@@ -174,7 +179,11 @@ router.get("/:id", async (req, res, next) => {
 
     const data = redactSociety(society, req.user);
     data.id = society._id;
-    data.balance = await calculateBalance(society._id, society.budget);
+    if (await canSeeSociety(req.user, society._id)) {
+      data.balance = await calculateBalance(society._id, society.budget);
+    } else {
+      delete data.budget;
+    }
 
     res.json({
       success: true,

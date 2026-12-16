@@ -1,33 +1,33 @@
 import { useEffect, useState } from "react";
-import { useParams, useNavigate, Navigate } from "react-router-dom";
-import { usePermissions } from "@/hooks/usePermissions";
+import { Navigate, useNavigate, useParams } from "react-router-dom";
+import { ArrowLeft, Plus, Trash2 } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import toast from "react-hot-toast";
 import { eventService } from "@/services/events";
 import { societyService } from "@/services/societies";
-import { Button, LoadingSpinner } from "@/components/ui";
-import { PageTransition, AnimatedCard } from "@/components/ui/WatermelonMotion";
+import {
+  Button,
+  Input,
+  LoadingSpinner,
+  PageHeader,
+  Select,
+  Textarea,
+} from "@/components/ui";
+import { usePermissions } from "@/hooks/usePermissions";
+import { slugify } from "@/utils/slug";
+import {
+  extractServerError,
+  extractSocietyId,
+  toDateInputValue,
+} from "@/lib/format";
 import type {
   CreateEventPayload,
   EventStatus,
   EventType,
-  PopulatedSocietyRef,
   Society,
 } from "@/types/models";
-import { slugify } from "@/utils/slug";
-import {
-  ArrowLeft,
-  Calendar,
-  MapPin,
-  Users,
-  Sparkles,
-  Link,
-  Plus,
-  Trash2,
-  Tag,
-} from "lucide-react";
-import toast from "react-hot-toast";
 
 const EVENT_TYPES: readonly EventType[] = [
   "Workshop",
@@ -93,39 +93,6 @@ interface SpeakerField {
   presentationTitle: string;
 }
 
-function toDateInputValue(value?: string): string {
-  if (!value) return "";
-  if (/^\d{4}-\d{2}-\d{2}/.test(value)) return value.slice(0, 10);
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime())
-    ? ""
-    : parsed.toISOString().slice(0, 10);
-}
-
-function extractSocietyId(ref?: PopulatedSocietyRef): string {
-  if (!ref) return "";
-  if (typeof ref === "string") return ref;
-  return ref.id || ref._id || "";
-}
-
-function extractServerError(err: unknown, fallback: string): string {
-  const axiosErr = err as {
-    message?: string;
-    response?: {
-      data?: {
-        message?: string;
-        errors?: string[];
-        error?: { message?: string };
-      };
-    };
-  };
-  const data = axiosErr?.response?.data;
-  if (Array.isArray(data?.errors) && data.errors.length > 0) {
-    return data.errors.join(", ");
-  }
-  return data?.error?.message || data?.message || axiosErr?.message || fallback;
-}
-
 export default function EventFormPage() {
   const { slug, id } = useParams<{ slug?: string; id?: string }>();
   const targetIdentifier = slug || id;
@@ -140,7 +107,6 @@ export default function EventFormPage() {
   const [speakers, setSpeakers] = useState<SpeakerField[]>([]);
 
   const navigate = useNavigate();
-
   const { hasAccess } = usePermissions();
   const canCreate = hasAccess("events", "create");
   const canEdit = hasAccess("events", "write");
@@ -152,7 +118,7 @@ export default function EventFormPage() {
     reset,
     watch,
     formState: { errors },
-  } = useForm<EventFormInput, any, EventForm>({
+  } = useForm<EventFormInput, unknown, EventForm>({
     resolver: zodResolver(eventSchema),
     defaultValues: {
       status: "DRAFT",
@@ -172,7 +138,7 @@ export default function EventFormPage() {
   useEffect(() => {
     societyService
       .getSocieties(1, 100)
-      .then((res) => setSocieties(res.data.data))
+      .then((res) => setSocieties(res.data.data || []))
       .catch(() => {});
   }, []);
 
@@ -241,6 +207,7 @@ export default function EventFormPage() {
   }, [targetIdentifier, canEdit, reset]);
 
   if (!isAuthorized) return <Navigate to="/events" replace />;
+  if (loading) return <LoadingSpinner />;
 
   const handleAddSpeaker = () => {
     setSpeakerError(null);
@@ -319,10 +286,10 @@ export default function EventFormPage() {
           throw new Error("Cannot update event: Event ID is missing");
         }
         await eventService.updateEvent(eventId, payload);
-        toast.success("Event updated successfully");
+        toast.success("Event updated");
       } else {
         await eventService.createEvent(payload);
-        toast.success("Event created successfully");
+        toast.success("Event created");
       }
       navigate(`/events/${generatedSlug}`);
     } catch (err) {
@@ -334,339 +301,219 @@ export default function EventFormPage() {
     }
   };
 
-  if (loading) return <LoadingSpinner />;
-
   return (
-    <PageTransition>
-      <div className="space-y-6 max-w-4xl">
-        <button
-          onClick={() => navigate("/events")}
-          className="flex items-center gap-2 text-body-sm text-ink-muted hover:text-ink transition-colors"
-        >
-          <ArrowLeft size={16} /> Back to Events
-        </button>
+    <div className="flex flex-col gap-5 max-w-5xl">
+      <button
+        type="button"
+        onClick={() => navigate("/events")}
+        className="inline-flex items-center gap-1.5 text-body-sm text-ink-muted hover:text-ink w-fit"
+      >
+        <ArrowLeft size={15} />
+        <span>Back to events</span>
+      </button>
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-heading-1 font-bold text-ink">
-              {isEdit ? "Edit Event Configuration" : "Create IEEE Event Studio"}
-            </h1>
-            <p className="text-body-sm text-ink-muted mt-1">
-              Configure event schedules, venue, target society, speaker
-              line-ups, and custom URL slugs.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-3">
+      <PageHeader
+        title={isEdit ? "Edit event" : "New event"}
+        actions={
+          <div className="flex items-center gap-2">
             <Button
               type="button"
               variant="secondary"
+              size="sm"
               onClick={() => navigate("/events")}
             >
               Cancel
             </Button>
-            <Button type="submit" form="event-form" loading={submitting}>
-              {isEdit ? "Save Changes" : "Publish Event"}
+            <Button
+              type="submit"
+              form="event-form"
+              size="sm"
+              loading={submitting}
+            >
+              {isEdit ? "Save changes" : "Create event"}
             </Button>
           </div>
-        </div>
+        }
+      />
 
-        <form
-          id="event-form"
-          onSubmit={handleSubmit(onSubmit)}
-          className="grid grid-cols-1 md:grid-cols-3 gap-6"
-        >
-          {serverError && (
-            <div className="md:col-span-3 p-3.5 rounded-lg bg-red-500/10 border border-red-500/30 text-body-sm text-red-600 dark:text-red-400">
-              {serverError}
+      <form
+        id="event-form"
+        onSubmit={handleSubmit(onSubmit)}
+        className="grid grid-cols-1 lg:grid-cols-3 gap-4"
+      >
+        {serverError && (
+          <div className="lg:col-span-3 p-3 rounded-md bg-red-500/10 border border-red-500/30 text-body-sm text-red-600 dark:text-red-400">
+            {serverError}
+          </div>
+        )}
+
+        <div className="lg:col-span-2 flex flex-col gap-4">
+          <section className="border border-hairline rounded-md bg-surface p-5 flex flex-col gap-4">
+            <h2 className="text-section text-ink">General information</h2>
+            <Input
+              label="Title *"
+              placeholder="e.g. Annual IEEE Quantum Computing Summit"
+              error={errors.title?.message}
+              {...register("title")}
+            />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Select label="Society" {...register("societyId")}>
+                <option value="">Select a society</option>
+                {societies.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({s.shortName || s.name.substring(0, 4)})
+                  </option>
+                ))}
+              </Select>
+              <Select
+                label="Event type *"
+                error={errors.eventType?.message}
+                {...register("eventType")}
+              >
+                {EVENT_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </Select>
             </div>
-          )}
-          {/* Main 2-column form */}
-          <div className="md:col-span-2 space-y-6">
-            {/* General Information */}
-            <AnimatedCard className="bg-surface/60 backdrop-blur-xl border border-white/20 dark:border-white/5 rounded-xl p-6 space-y-4 shadow-sm">
-              <h3 className="text-heading-3 font-bold text-ink flex items-center gap-2">
-                <Sparkles className="text-primary" size={18} /> General
-                Information
-              </h3>
+            <Textarea
+              label="Description *"
+              rows={5}
+              placeholder="Session goals, agenda, and prerequisites..."
+              error={errors.description?.message}
+              {...register("description")}
+            />
+          </section>
 
-              <div>
-                <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
-                  Event Title *
-                </label>
-                <input
-                  {...register("title")}
-                  placeholder="e.g. Annual IEEE Quantum Computing & AI Summit"
-                  className="w-full px-3.5 py-2.5 bg-surface/50 border border-white/20 dark:border-white/5 rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary font-medium"
-                />
-                {errors.title && (
-                  <p className="text-caption text-red-500 mt-1">
-                    {errors.title.message}
-                  </p>
-                )}
-              </div>
+          <section className="border border-hairline rounded-md bg-surface p-5 flex flex-col gap-4">
+            <h2 className="text-section text-ink">Schedule & venue</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <Input
+                type="date"
+                label="Date *"
+                error={errors.date?.message}
+                {...register("date")}
+              />
+              <Input type="time" label="Start time" {...register("time")} />
+              <Input
+                type="number"
+                min={0}
+                label="Expected participants *"
+                error={errors.participants?.message}
+                {...register("participants")}
+              />
+            </div>
+            <Input
+              label="Venue *"
+              placeholder="e.g. Central Campus Auditorium"
+              error={errors.venue?.message}
+              {...register("venue")}
+            />
+          </section>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
-                    Organizing Society
-                  </label>
-                  <select
-                    {...register("societyId")}
-                    className="w-full px-3.5 py-2.5 bg-surface/50 border border-white/20 dark:border-white/5 rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
-                  >
-                    <option value="">Select a society</option>
-                    {societies.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name} ({s.shortName || s.name.substring(0, 4)})
-                      </option>
-                    ))}
-                  </select>
-                </div>
+          <section className="border border-hairline rounded-md bg-surface p-5 flex flex-col gap-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-section text-ink">Speakers</h2>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={handleAddSpeaker}
+              >
+                <Plus size={14} />
+                <span>Add speaker</span>
+              </Button>
+            </div>
 
-                <div>
-                  <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
-                    Event Type *
-                  </label>
-                  <select
-                    {...register("eventType")}
-                    className="w-full px-3.5 py-2.5 bg-surface/50 border border-white/20 dark:border-white/5 rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
-                  >
-                    <option value="Workshop">Workshop</option>
-                    <option value="Seminar">Seminar</option>
-                    <option value="Conference">Conference</option>
-                    <option value="Competition">Competition</option>
-                    <option value="Field Trip">Field Trip</option>
-                    <option value="Outreach">Outreach</option>
-                    <option value="Social Event">Social Event</option>
-                    <option value="Other">Other</option>
-                  </select>
-                  {errors.eventType && (
-                    <p className="text-caption text-red-500 mt-1">
-                      {errors.eventType.message}
-                    </p>
-                  )}
-                </div>
-              </div>
+            {speakerError && (
+              <p className="text-caption text-red-600">{speakerError}</p>
+            )}
 
-              <div>
-                <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
-                  Event Description & Agenda *
-                </label>
-                <textarea
-                  {...register("description")}
-                  rows={5}
-                  placeholder="Comprehensive description of session goals, prerequisites, timeline, and takeaways..."
-                  className="w-full px-3.5 py-2.5 bg-surface/50 border border-white/20 dark:border-white/5 rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary leading-relaxed"
-                />
-                {errors.description && (
-                  <p className="text-caption text-red-500 mt-1">
-                    {errors.description.message}
-                  </p>
-                )}
-              </div>
-            </AnimatedCard>
-
-            {/* Logistics & Venue */}
-            <AnimatedCard className="bg-surface/60 backdrop-blur-xl border border-white/20 dark:border-white/5 rounded-xl p-6 space-y-4 shadow-sm">
-              <h3 className="text-heading-3 font-bold text-ink flex items-center gap-2">
-                <MapPin
-                  className="text-emerald-600 dark:text-emerald-400"
-                  size={18}
-                />{" "}
-                Date, Time & Venue
-              </h3>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-body-sm font-medium text-ink-secondary mb-1.5 flex items-center gap-1">
-                    <Calendar size={14} /> Date *
-                  </label>
-                  <input
-                    type="date"
-                    {...register("date")}
-                    className="w-full px-3 py-2 bg-surface/50 border border-white/20 dark:border-white/5 rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
-                  />
-                  {errors.date && (
-                    <p className="text-caption text-red-500 mt-1">
-                      {errors.date.message}
-                    </p>
-                  )}
-                </div>
-
-                <div>
-                  <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
-                    Start Time
-                  </label>
-                  <input
-                    type="time"
-                    {...register("time")}
-                    className="w-full px-3 py-2 bg-surface/50 border border-white/20 dark:border-white/5 rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-body-sm font-medium text-ink-secondary mb-1.5 flex items-center gap-1">
-                    <Users size={14} /> Expected Participants *
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    {...register("participants")}
-                    placeholder="0"
-                    className="w-full px-3 py-2 bg-surface/50 border border-white/20 dark:border-white/5 rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
-                  />
-                  {errors.participants && (
-                    <p className="text-caption text-red-500 mt-1">
-                      {errors.participants.message}
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
-                  Venue *
-                </label>
-                <input
-                  {...register("venue")}
-                  placeholder="e.g. Central Campus Auditorium / Block 4 Lab 302"
-                  className="w-full px-3.5 py-2 bg-surface/50 border border-white/20 dark:border-white/5 rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
-                />
-                {errors.venue && (
-                  <p className="text-caption text-red-500 mt-1">
-                    {errors.venue.message}
-                  </p>
-                )}
-              </div>
-            </AnimatedCard>
-
-            {/* Speakers Setup */}
-            <AnimatedCard className="bg-surface/60 backdrop-blur-xl border border-white/20 dark:border-white/5 rounded-xl p-6 space-y-4 shadow-sm">
-              <div className="flex items-center justify-between">
-                <h3 className="text-heading-3 font-bold text-ink flex items-center gap-2">
-                  <Users
-                    className="text-indigo-600 dark:text-indigo-400"
-                    size={18}
-                  />{" "}
-                  Key Speakers & Mentors
-                </h3>
-                <button
-                  type="button"
-                  onClick={handleAddSpeaker}
-                  className="text-body-xs font-semibold text-primary flex items-center gap-1 hover:underline"
-                >
-                  <Plus size={14} /> Add Speaker
-                </button>
-              </div>
-
-              {speakerError && (
-                <p className="text-caption text-red-500">{speakerError}</p>
-              )}
-
-              <div className="space-y-3">
-                {speakers.length === 0 && (
-                  <p className="text-body-xs text-ink-muted">
-                    No speakers added yet. Click &ldquo;Add Speaker&rdquo; to
-                    include one.
-                  </p>
-                )}
+            {speakers.length === 0 ? (
+              <p className="text-caption text-ink-muted">
+                No speakers added yet.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-3">
                 {speakers.map((sp, i) => (
                   <div
                     key={i}
-                    className="p-3.5 bg-canvas-soft/50 rounded-lg border border-white/20 dark:border-white/5 grid grid-cols-1 sm:grid-cols-2 gap-3 items-center"
+                    className="p-3 rounded-md border border-hairline bg-canvas-soft grid grid-cols-1 sm:grid-cols-2 gap-3"
                   >
-                    <input
-                      placeholder="Speaker Name *"
+                    <Input
+                      placeholder="Speaker name *"
                       value={sp.name}
                       onChange={(e) =>
                         handleSpeakerChange(i, "name", e.target.value)
                       }
-                      className="px-3 py-1.5 bg-surface/50 border border-white/20 dark:border-white/5 rounded text-body-sm text-ink focus:outline-none"
                     />
-                    <input
+                    <Input
                       placeholder="Designation *"
                       value={sp.designation}
                       onChange={(e) =>
                         handleSpeakerChange(i, "designation", e.target.value)
                       }
-                      className="px-3 py-1.5 bg-surface/50 border border-white/20 dark:border-white/5 rounded text-body-sm text-ink focus:outline-none"
                     />
-                    <input
+                    <Input
                       placeholder="Organization *"
                       value={sp.organization}
                       onChange={(e) =>
                         handleSpeakerChange(i, "organization", e.target.value)
                       }
-                      className="px-3 py-1.5 bg-surface/50 border border-white/20 dark:border-white/5 rounded text-body-sm text-ink focus:outline-none"
                     />
                     <div className="flex items-center gap-2">
-                      <input
-                        placeholder="Presentation Title *"
-                        value={sp.presentationTitle}
-                        onChange={(e) =>
-                          handleSpeakerChange(
-                            i,
-                            "presentationTitle",
-                            e.target.value,
-                          )
-                        }
-                        className="w-full px-3 py-1.5 bg-surface/50 border border-white/20 dark:border-white/5 rounded text-body-sm text-ink focus:outline-none"
-                      />
-                      <button
+                      <div className="flex-1">
+                        <Input
+                          placeholder="Presentation title *"
+                          value={sp.presentationTitle}
+                          onChange={(e) =>
+                            handleSpeakerChange(
+                              i,
+                              "presentationTitle",
+                              e.target.value,
+                            )
+                          }
+                        />
+                      </div>
+                      <Button
                         type="button"
+                        variant="ghost"
+                        size="icon"
                         onClick={() => handleRemoveSpeaker(i)}
-                        className="p-1.5 text-red-500 hover:bg-red-500/10 rounded transition-colors"
+                        aria-label="Remove speaker"
                       >
-                        <Trash2 size={16} />
-                      </button>
+                        <Trash2 size={15} className="text-red-500" />
+                      </Button>
                     </div>
                   </div>
                 ))}
               </div>
-            </AnimatedCard>
-          </div>
+            )}
+          </section>
+        </div>
 
-          {/* Sidebar Settings & Preview */}
-          <div className="space-y-6">
-            {/* Live URL Slug Preview Card */}
-            <AnimatedCard className="bg-surface/60 backdrop-blur-xl border border-white/20 dark:border-white/5 rounded-xl p-5 shadow-sm space-y-3">
-              <h3 className="text-eyebrow text-ink-muted uppercase font-semibold flex items-center gap-1.5">
-                <Link size={14} /> Custom Route & Slug Preview
-              </h3>
-              <div className="p-3 rounded-lg bg-canvas-soft/50 border border-white/20 dark:border-white/5 text-body-xs font-mono text-ink overflow-hidden break-all">
-                <span className="text-ink-muted">/events/</span>
-                <span className="text-primary font-bold">{generatedSlug}</span>
-              </div>
-              <p className="text-body-xs text-ink-muted">
-                Auto-generated clean URL endpoint for sharing, calendars, and
-                SEO indexing.
-              </p>
-            </AnimatedCard>
+        <aside className="flex flex-col gap-4">
+          <section className="border border-hairline rounded-md bg-surface p-5 flex flex-col gap-3">
+            <h2 className="text-section text-ink">Status</h2>
+            <Select label="Lifecycle status" {...register("status")}>
+              {EVENT_STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {s.replace(/_/g, " ")}
+                </option>
+              ))}
+            </Select>
+          </section>
 
-            {/* Event Status Selector */}
-            <AnimatedCard className="bg-surface/60 backdrop-blur-xl border border-white/20 dark:border-white/5 rounded-xl p-5 shadow-sm space-y-3">
-              <h3 className="text-eyebrow text-ink-muted uppercase font-semibold flex items-center gap-1.5">
-                <Tag size={14} /> Lifecycle Status
-              </h3>
-              <select
-                {...register("status")}
-                className="w-full px-3 py-2 bg-surface/50 border border-white/20 dark:border-white/5 rounded-lg text-body-sm font-semibold text-ink focus:outline-none focus:ring-2 focus:ring-primary/30"
-              >
-                <option value="DRAFT">Draft</option>
-                <option value="PROPOSED">Proposed</option>
-                <option value="APPROVED">Approved</option>
-                <option value="PUBLISHED">Published</option>
-                <option value="REGISTRATION_OPEN">Registration Open</option>
-                <option value="ONGOING">Ongoing</option>
-                <option value="COMPLETED">Completed</option>
-                <option value="ARCHIVED">Archived</option>
-                <option value="CANCELLED">Cancelled</option>
-              </select>
-            </AnimatedCard>
-          </div>
-        </form>
-      </div>
-    </PageTransition>
+          <section className="border border-hairline rounded-md bg-surface p-5 flex flex-col gap-2">
+            <h2 className="text-section text-ink">URL preview</h2>
+            <div className="p-2.5 rounded-md bg-canvas-soft border border-hairline text-caption font-mono text-ink break-all">
+              <span className="text-ink-muted">/events/</span>
+              <span className="text-primary font-medium">{generatedSlug}</span>
+            </div>
+          </section>
+        </aside>
+      </form>
+    </div>
   );
 }

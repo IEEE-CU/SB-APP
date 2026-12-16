@@ -156,7 +156,7 @@ test('seed role catalog: branch-wide leadership roles retain scope "student_bran
   );
   for (const roleName of [
     "sb_chair",
-    "sb_vice_chair",
+    "sb_chair_elect",
     "sb_secretary",
     "sb_treasurer",
     "sb_webmaster",

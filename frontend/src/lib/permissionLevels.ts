@@ -14,10 +14,15 @@ export const ACCESS_LEVELS: Record<string, number> = {
   superadmin: 4,
 };
 
-export const SUPER_ADMIN_ROLE = "sb_faculty_advisor";
+export const SUPER_ADMIN_ROLES = [
+  "sb_faculty_advisor",
+  "local_advisory_committee",
+];
 
 export function isSuperAdmin(userRole?: string | null): boolean {
-  return Boolean(userRole && userRole.toLowerCase() === SUPER_ADMIN_ROLE);
+  return Boolean(
+    userRole && SUPER_ADMIN_ROLES.includes(userRole.toLowerCase()),
+  );
 }
 
 export function meetsRequiredLevel(

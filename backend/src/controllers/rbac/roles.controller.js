@@ -92,7 +92,10 @@ const createRole = async (req, res, next) => {
     //   - a role named like the super admin (the resolver and requireSuperAdmin
     //     recognise that name).
     // This check runs before the duplicate-name lookup so it reveals nothing.
-    const isSuperAdmin = req.userRole === "sb_faculty_advisor";
+    const isSuperAdmin = [
+      "sb_faculty_advisor",
+      "local_advisory_committee",
+    ].includes(req.userRole);
     const touchesPrivilegedTier =
       isSystemRole ||
       level === "super_admin" ||

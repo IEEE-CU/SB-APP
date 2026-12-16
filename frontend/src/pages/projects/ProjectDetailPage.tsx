@@ -1,208 +1,252 @@
-import { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { projectService } from '@/services/projects';
-import { Button, LoadingSpinner } from '@/components/ui';
-import { PageTransition, AnimatedCard, AnimatedBadge } from '@/components/ui/WatermelonMotion';
-import PermissionGate from '@/components/PermissionGate';
-import { ArrowLeft, ExternalLink, Github, CheckSquare, Square, Users, Code } from 'lucide-react';
-import { slugify } from '@/utils/slug';
-import type { Project } from '@/types/models';
-import toast from 'react-hot-toast';
+import { useCallback, useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import {
+  AlertCircle,
+  ArrowLeft,
+  Building2,
+  Calendar,
+  ExternalLink,
+  FolderKanban,
+  Github,
+  IndianRupee,
+} from "lucide-react";
+import toast from "react-hot-toast";
+import { projectService } from "@/services/projects";
+import { Badge, Button, LoadingSpinner, PageHeader } from "@/components/ui";
+import PermissionGate from "@/components/PermissionGate";
+import { slugify } from "@/utils/slug";
+import {
+  extractServerError,
+  extractSocietyName,
+  formatDate,
+  formatStatus,
+  statusBadgeVariant,
+} from "@/lib/format";
+import type { Project } from "@/types/models";
 
 export default function ProjectDetailPage() {
   const { slug } = useParams<{ slug: string }>();
-  const [project, setProject] = useState<Project | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [milestones, setMilestones] = useState<{ title: string; completed: boolean }[]>([]);
   const navigate = useNavigate();
 
-  useEffect(() => {
+  const [project, setProject] = useState<Project | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadProject = useCallback(async () => {
     if (!slug) return;
     setLoading(true);
-    projectService
-      .getProjects(1, 100)
-      .then((res) => {
-        const found = res.data.data.find(
-          (p) => p.id === slug || slugify(p.title) === slug || p.slug === slug,
-        );
-        const targetId = found ? found.id : slug;
-        return projectService.getProject(targetId).then((r) => {
-          const pr = r.data.data;
-          setProject(pr);
-          setMilestones(pr.milestones || [
-            { title: 'Project Proposal & Architecture Design', completed: true },
-            { title: 'MVP Core Feature Implementation', completed: pr.status !== 'planning' },
-            { title: 'Testing & Code Review', completed: pr.status === 'completed' },
-            { title: 'Deployment & Documentation', completed: pr.status === 'completed' },
-          ]);
-        });
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
+    setError(null);
+    try {
+      const listRes = await projectService.getProjects(1, 100);
+      const found = listRes.data.data.find(
+        (p) => p.id === slug || slugify(p.title) === slug || p.slug === slug,
+      );
+      const targetId = found ? found.id : slug;
+      const res = await projectService.getProject(targetId);
+      setProject(res.data.data);
+    } catch (err) {
+      setError(extractServerError(err, "Failed to load project."));
+    } finally {
+      setLoading(false);
+    }
   }, [slug]);
 
-  const toggleMilestone = (index: number) => {
-    setMilestones((prev) => {
-      const updated = [...prev];
-      updated[index] = { ...updated[index], completed: !updated[index].completed };
-      return updated;
-    });
-    toast.success('Milestone updated');
-  };
+  useEffect(() => {
+    loadProject();
+  }, [loadProject]);
 
   const handleDelete = async () => {
     if (!project) return;
     try {
       await projectService.deleteProject(project.id);
-      toast.success('Project deleted');
-      navigate('/projects');
-    } catch {
-      toast.error('Failed to delete project');
+      toast.success("Project deleted");
+      navigate("/projects");
+    } catch (err) {
+      toast.error(extractServerError(err, "Failed to delete project"));
     }
   };
 
   if (loading) return <LoadingSpinner />;
-  if (!project) return <div className="p-8 text-body-sm text-ink-muted">Project not found</div>;
 
-  const completedCount = milestones.filter(m => m.completed).length;
-  const progressPercent = milestones.length > 0 ? Math.round((completedCount / milestones.length) * 100) : 0;
+  if (error || !project) {
+    return (
+      <div className="flex flex-col gap-4 max-w-4xl">
+        <button
+          type="button"
+          onClick={() => navigate("/projects")}
+          className="inline-flex items-center gap-1.5 text-body-sm text-ink-muted hover:text-ink w-fit"
+        >
+          <ArrowLeft size={15} />
+          <span>Back to projects</span>
+        </button>
+        <div className="border border-hairline rounded-md bg-surface p-6 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-body-sm text-red-600">
+            <AlertCircle size={16} />
+            <span>{error || "Project not found."}</span>
+          </div>
+          <Button variant="secondary" size="sm" onClick={loadProject}>
+            Retry
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const societyLabel = extractSocietyName(
+    project.societyId,
+    project.societyName,
+  );
 
   return (
-    <PageTransition>
-      <div className="space-y-6 max-w-4xl">
-        <button onClick={() => navigate('/projects')} className="flex items-center gap-2 text-body-sm text-ink-muted hover:text-ink transition-colors">
-          <ArrowLeft size={16} /> Back to Projects
-        </button>
+    <div className="flex flex-col gap-5 max-w-5xl">
+      <button
+        type="button"
+        onClick={() => navigate("/projects")}
+        className="inline-flex items-center gap-1.5 text-body-sm text-ink-muted hover:text-ink w-fit"
+      >
+        <ArrowLeft size={15} />
+        <span>Back to projects</span>
+      </button>
 
-        {/* Header Banner */}
-        <AnimatedCard className="bg-surface/60 backdrop-blur-xl border border-white/20 dark:border-white/5 rounded-2xl p-6 shadow-sm space-y-4">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2 mb-2">
-                <AnimatedBadge className="px-3 py-1 rounded-full text-[10px] font-bold tracking-widest bg-indigo-500/20 text-indigo-700 dark:text-indigo-400 border border-indigo-500/20 uppercase">
-                  {project.status.replace('_', ' ')}
-                </AnimatedBadge>
-                {project.societyName && (
-                  <span className="text-body-xs font-semibold text-ink-muted bg-canvas-soft px-2.5 py-0.5 rounded-full border border-white/20 dark:border-white/5">
-                    {project.societyName}
-                  </span>
-                )}
-              </div>
-              <h1 className="text-heading-1 font-bold text-ink">{project.title}</h1>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <PermissionGate module="projects" action="write">
-                <Button variant="secondary" onClick={() => navigate(`/projects/${project.slug || slugify(project.title)}/edit`)}>
-                  Edit Project
-                </Button>
-              </PermissionGate>
-              <PermissionGate module="projects" action="delete">
-                <Button variant="danger" onClick={handleDelete}>
-                  Delete
-                </Button>
-              </PermissionGate>
-            </div>
+      <PageHeader
+        title={project.title}
+        actions={
+          <div className="flex items-center gap-2">
+            <PermissionGate module="projects" action="write">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() =>
+                  navigate(
+                    `/projects/${project.slug || slugify(project.title)}/edit`,
+                  )
+                }
+              >
+                Edit
+              </Button>
+            </PermissionGate>
+            <PermissionGate module="projects" action="delete">
+              <Button variant="danger" size="sm" onClick={handleDelete}>
+                Delete
+              </Button>
+            </PermissionGate>
           </div>
+        }
+      />
 
-          {/* Progress Bar */}
-          <div className="space-y-1.5 pt-2">
-            <div className="flex justify-between text-body-xs text-ink-muted">
-              <span className="font-semibold text-ink">Project Roadmap Progress</span>
-              <span>{progressPercent}% Complete</span>
-            </div>
-            <div className="w-full bg-canvas-soft/50 h-2.5 rounded-full overflow-hidden border border-white/20 dark:border-white/5">
-              <div className="bg-primary h-full transition-all duration-300" style={{ width: `${progressPercent}%` }}></div>
-            </div>
+      {/* Metadata strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="border border-hairline rounded-md bg-surface p-3.5 flex items-start gap-2.5">
+          <FolderKanban size={16} className="text-primary mt-0.5 shrink-0" />
+          <div className="min-w-0">
+            <p className="text-caption text-ink-muted">Category</p>
+            <p className="text-body-sm font-medium text-ink capitalize truncate">
+              {formatStatus(project.category)}
+            </p>
           </div>
-        </AnimatedCard>
+        </div>
 
-        {/* Content Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="md:col-span-2 space-y-6">
-            <AnimatedCard className="bg-surface/60 backdrop-blur-xl border border-white/20 dark:border-white/5 rounded-xl p-6">
-              <h3 className="text-heading-3 font-bold text-ink mb-3">Project Summary</h3>
-              <p className="text-body-md text-ink leading-relaxed whitespace-pre-line">
-                {project.description || 'An innovative technical initiative developed under Christ University IEEE Student Branch.'}
-              </p>
-            </AnimatedCard>
-
-            {/* Interactive Milestones */}
-            <AnimatedCard className="bg-surface/60 backdrop-blur-xl border border-white/20 dark:border-white/5 rounded-xl p-6">
-              <h3 className="text-heading-3 font-bold text-ink mb-4">Milestones & Checklist</h3>
-              <div className="space-y-3">
-                {milestones.map((m, idx) => (
-                  <div
-                    key={idx}
-                    onClick={() => toggleMilestone(idx)}
-                    className="p-3.5 rounded-lg border border-white/20 dark:border-white/5 bg-canvas-soft/50 hover:bg-surface/80 cursor-pointer transition-colors flex items-center justify-between"
-                  >
-                    <div className="flex items-center gap-3">
-                      {m.completed ? (
-                        <CheckSquare className="text-primary shrink-0" size={18} />
-                      ) : (
-                        <Square className="text-ink-muted shrink-0" size={18} />
-                      )}
-                      <span className={`text-body-sm font-medium ${m.completed ? 'line-through text-ink-muted' : 'text-ink'}`}>
-                        {m.title}
-                      </span>
-                    </div>
-                    <span className="text-body-xs text-ink-muted">{m.completed ? 'Done' : 'Pending'}</span>
-                  </div>
-                ))}
-              </div>
-            </AnimatedCard>
+        <div className="border border-hairline rounded-md bg-surface p-3.5 flex items-start gap-2.5">
+          <Building2 size={16} className="text-primary mt-0.5 shrink-0" />
+          <div className="min-w-0">
+            <p className="text-caption text-ink-muted">Sanctioning body</p>
+            <p className="text-body-sm font-medium text-ink truncate">
+              {project.sanctioningBody || "—"}
+            </p>
           </div>
+        </div>
 
-          {/* Sidebar */}
-          <div className="space-y-6">
-            {/* Tech Stack & Links */}
-            <AnimatedCard className="bg-surface/60 backdrop-blur-xl border border-white/20 dark:border-white/5 rounded-xl p-6 space-y-4 shadow-sm">
-              <div>
-                <h3 className="text-eyebrow text-ink-muted uppercase font-semibold mb-2 flex items-center gap-1.5">
-                  <Code size={14} /> Tech Stack
-                </h3>
-                <div className="flex flex-wrap gap-1.5">
-                  {(project.techStack && project.techStack.length > 0 ? project.techStack : ['React', 'TypeScript', 'Node.js', 'PostgreSQL']).map((tech, i) => (
-                    <span key={i} className="px-2.5 py-1 bg-canvas-soft/50 border border-white/20 dark:border-white/5 rounded-md text-body-xs font-semibold text-ink">
-                      {tech}
-                    </span>
-                  ))}
-                </div>
-              </div>
+        <div className="border border-hairline rounded-md bg-surface p-3.5 flex items-start gap-2.5">
+          <IndianRupee size={16} className="text-primary mt-0.5 shrink-0" />
+          <div className="min-w-0">
+            <p className="text-caption text-ink-muted">Amount sanctioned</p>
+            <p className="text-body-sm font-medium text-ink tabular-nums">
+              {project.amountSanctioned !== undefined
+                ? `₹${Number(project.amountSanctioned).toLocaleString()}`
+                : "—"}
+            </p>
+          </div>
+        </div>
 
-              <div className="pt-4 border-t border-white/20 dark:border-white/5 space-y-2">
-                {project.githubUrl ? (
-                  <a href={project.githubUrl} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-2 w-full py-2 bg-canvas-soft/50 hover:bg-surface/80 border border-white/20 dark:border-white/5 rounded-md text-body-sm font-semibold text-ink transition-colors">
-                    <Github size={16} /> Repository
-                  </a>
-                ) : (
-                  <a href="https://github.com" target="_blank" rel="noreferrer" className="flex items-center justify-center gap-2 w-full py-2 bg-canvas-soft/50 hover:bg-surface/80 border border-white/20 dark:border-white/5 rounded-md text-body-sm font-semibold text-ink transition-colors">
-                    <Github size={16} /> IEEE GitHub Org
-                  </a>
-                )}
-
-                {project.demoUrl && (
-                  <a href={project.demoUrl} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-2 w-full py-2 bg-primary text-white rounded-md text-body-sm font-semibold hover:bg-primary-hover transition-colors">
-                    <ExternalLink size={16} /> Live Demo
-                  </a>
-                )}
-              </div>
-            </AnimatedCard>
-
-            {/* Team Members */}
-            <AnimatedCard className="bg-surface/60 backdrop-blur-xl border border-white/20 dark:border-white/5 rounded-xl p-6 space-y-3">
-              <h3 className="text-eyebrow text-ink-muted uppercase font-semibold flex items-center gap-1.5">
-                <Users size={14} /> Contributor Team ({project.memberIds?.length || 4})
-              </h3>
-              <div className="space-y-2 text-body-sm">
-                <div className="p-2 rounded bg-canvas-soft/50 font-medium text-ink">Project Lead & Architect</div>
-                <div className="p-2 rounded bg-canvas-soft/50 text-ink-muted">Core Contributors ({project.memberIds?.length || 3})</div>
-              </div>
-            </AnimatedCard>
+        <div className="border border-hairline rounded-md bg-surface p-3.5 flex items-start gap-2.5">
+          <Calendar size={16} className="text-primary mt-0.5 shrink-0" />
+          <div className="min-w-0">
+            <p className="text-caption text-ink-muted">Start date</p>
+            <p className="text-body-sm font-medium text-ink tabular-nums">
+              {formatDate(project.startDate || project.createdAt)}
+            </p>
           </div>
         </div>
       </div>
-    </PageTransition>
+
+      {/* Main content */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="lg:col-span-2 flex flex-col gap-4">
+          <section className="border border-hairline rounded-md bg-surface p-5">
+            <h2 className="text-section text-ink mb-2">Description</h2>
+            <p className="text-body-sm text-ink-secondary leading-relaxed whitespace-pre-line">
+              {project.description || "No description provided."}
+            </p>
+          </section>
+        </div>
+
+        <aside className="flex flex-col gap-4">
+          <section className="border border-hairline rounded-md bg-surface p-5 flex flex-col gap-3">
+            <h2 className="text-section text-ink">Details</h2>
+            <dl className="flex flex-col gap-2 text-body-sm">
+              <div className="flex justify-between items-center gap-2">
+                <dt className="text-ink-muted">Status</dt>
+                <dd>
+                  <Badge variant={statusBadgeVariant(project.status)}>
+                    <span className="capitalize">
+                      {formatStatus(project.status)}
+                    </span>
+                  </Badge>
+                </dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt className="text-ink-muted">Society</dt>
+                <dd className="text-ink font-medium text-right">
+                  {societyLabel || "—"}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt className="text-ink-muted">Created</dt>
+                <dd className="text-ink-secondary text-right tabular-nums">
+                  {formatDate(project.createdAt)}
+                </dd>
+              </div>
+            </dl>
+
+            {(project.githubUrl || project.demoUrl) && (
+              <div className="pt-3 border-t border-hairline flex flex-col gap-2">
+                {project.githubUrl && (
+                  <a
+                    href={project.githubUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md border border-hairline bg-surface hover:bg-surface-hover text-body-sm font-medium text-ink"
+                  >
+                    <Github size={14} />
+                    <span>Repository</span>
+                  </a>
+                )}
+                {project.demoUrl && (
+                  <a
+                    href={project.demoUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md bg-primary text-white hover:bg-primary-active text-body-sm font-medium"
+                  >
+                    <ExternalLink size={14} />
+                    <span>Live demo</span>
+                  </a>
+                )}
+              </div>
+            )}
+          </section>
+        </aside>
+      </div>
+    </div>
   );
 }

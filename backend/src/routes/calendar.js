@@ -3,11 +3,18 @@ const CalendarEvent = require("../models/CalendarEvent");
 const Message = require("../models/Message");
 const Event = require("../models/Event");
 const { authenticate, societyAccess } = require("../middleware/auth");
-const { requirePermission, attachScope, isSocietyInScope, isGrantingLevel } = require("../middleware/rbac");
+const {
+  requirePermission,
+  attachScope,
+  isSocietyInScope,
+  isGrantingLevel,
+} = require("../middleware/rbac");
 const { resolvePermissions } = require("../services/resolvePermissions");
 const Channel = require("../models/Channel");
 const Conversation = require("../models/Conversation");
 const { parseLimit } = require("../utils/pagination");
+
+const { societyFilter, canSeeSociety } = require("../utils/societyScope");
 
 const router = express.Router();
 
@@ -41,10 +48,9 @@ router.get("/unified", attachScope("societyId"), async (req, res, next) => {
     const calFilter = { date: dateFilter };
     const eventFilter = { date: dateFilter };
 
-    if (societyId) {
-      calFilter.societyId = societyId;
-      eventFilter.societyId = societyId;
-    }
+    const scoped = await societyFilter(req.user, societyId);
+    Object.assign(calFilter, scoped);
+    Object.assign(eventFilter, scoped);
 
     const BoardCard = require("../models/BoardCard");
     const Task = require("../models/Task");
@@ -60,16 +66,24 @@ router.get("/unified", attachScope("societyId"), async (req, res, next) => {
     //     routes/channels.js and routes/boards.js).
     // Anything else (including messages with neither a channel nor a conversation) is left out.
     const resolved = await resolvePermissions(req.user._id);
-    const canReadHub = isGrantingLevel(resolved.permissions["community_hub:view"]);
+    const canReadHub = isGrantingLevel(
+      resolved.permissions["community_hub:view"],
+    );
 
     const myConversations = await Conversation.find({
       $or: [{ userOneId: req.user._id }, { userTwoId: req.user._id }],
     }).select("_id");
     let visibleChannelIds = [];
     if (canReadHub) {
-      const channels = await Channel.find(req.scopeFilter || {}).select("_id societyId");
+      const channels = await Channel.find(req.scopeFilter || {}).select(
+        "_id societyId",
+      );
       visibleChannelIds = channels
-        .filter((channel) => isSocietyInScope(req, channel.societyId) && (!societyId || String(channel.societyId) === String(societyId)))
+        .filter(
+          (channel) =>
+            isSocietyInScope(req, channel.societyId) &&
+            (!societyId || String(channel.societyId) === String(societyId)),
+        )
         .map((channel) => channel._id);
     }
 
@@ -80,19 +94,23 @@ router.get("/unified", attachScope("societyId"), async (req, res, next) => {
         { channelId: { $in: visibleChannelIds } },
       ],
     };
-    const boardCardFilter = { dueDate: dateFilter, channelId: { $in: visibleChannelIds } };
+    const boardCardFilter = {
+      dueDate: dateFilter,
+      channelId: { $in: visibleChannelIds },
+    };
     if (societyId) messageFilter.societyId = societyId;
 
     // Fetch in parallel across all sources
-    const [calendarEvents, events, messages, boardCards, userTasks] = await Promise.all([
-      CalendarEvent.find(calFilter).populate("societyId", "name shortName"),
-      Event.find(eventFilter).populate("societyId", "name shortName"),
-      Message.find(messageFilter)
-        .populate("societyId", "name shortName")
-        .populate("authorId", "name"),
-      BoardCard.find(boardCardFilter).populate("assignees", "name"),
-      Task.find(taskFilter),
-    ]);
+    const [calendarEvents, events, messages, boardCards, userTasks] =
+      await Promise.all([
+        CalendarEvent.find(calFilter).populate("societyId", "name shortName"),
+        Event.find(eventFilter).populate("societyId", "name shortName"),
+        Message.find(messageFilter)
+          .populate("societyId", "name shortName")
+          .populate("authorId", "name"),
+        BoardCard.find(boardCardFilter).populate("assignees", "name"),
+        Task.find(taskFilter),
+      ]);
 
     // Format and unify results
     const unified = [
@@ -178,8 +196,7 @@ router.get("/", async (req, res, next) => {
   try {
     const { societyId, status, month, year, limit } = req.query;
 
-    const filter = {};
-    if (societyId) filter.societyId = societyId;
+    const filter = await societyFilter(req.user, societyId);
     if (status) filter.status = status;
 
     // Filter by month/year if provided
@@ -220,7 +237,7 @@ router.get("/:id", async (req, res, next) => {
       "name shortName",
     );
 
-    if (!event) {
+    if (!event || !(await canSeeSociety(req.user, event.societyId))) {
       return res.status(404).json({
         success: false,
         message: "Calendar event not found",

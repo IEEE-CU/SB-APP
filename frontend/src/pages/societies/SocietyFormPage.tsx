@@ -1,14 +1,23 @@
 import { useEffect, useState } from "react";
-import { useParams, useNavigate, Navigate } from "react-router-dom";
+import { Navigate, useNavigate, useParams } from "react-router-dom";
+import { ArrowLeft } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import toast from "react-hot-toast";
 import { societyService } from "@/services/societies";
-import { Button, LoadingSpinner } from "@/components/ui";
+import {
+  Button,
+  Input,
+  LoadingSpinner,
+  PageHeader,
+  Select,
+  Textarea,
+} from "@/components/ui";
 import { usePermissions } from "@/hooks/usePermissions";
 import { slugify } from "@/utils/slug";
+import { extractServerError } from "@/lib/format";
 import type { SocietyType } from "@/types/models";
-import toast from "react-hot-toast";
 
 const SOCIETY_TYPES: { value: SocietyType; label: string }[] = [
   { value: "SOCIETY", label: "Society" },
@@ -19,10 +28,10 @@ const SOCIETY_TYPES: { value: SocietyType; label: string }[] = [
 ];
 
 const schema = z.object({
-  name: z.string().min(1, "Society name is required"),
+  name: z.string().trim().min(1, "Society name is required"),
   shortName: z.string().optional(),
   type: z.enum(["SOCIETY", "COUNCIL", "CHAPTER", "AFFINITY_GROUP", "BRANCH"]),
-  budget: z.coerce.number().min(0, "Budget must be a positive number"),
+  budget: z.coerce.number().min(0, "Budget must be 0 or greater"),
   description: z.string().optional(),
 });
 
@@ -36,6 +45,7 @@ export default function SocietyFormPage() {
 
   const [loading, setLoading] = useState(isEdit);
   const [submitting, setSubmitting] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
   const [societyId, setSocietyId] = useState<string | null>(null);
   const navigate = useNavigate();
 
@@ -46,7 +56,7 @@ export default function SocietyFormPage() {
     handleSubmit,
     reset,
     formState: { errors },
-  } = useForm<FormInput, any, Form>({
+  } = useForm<FormInput, unknown, Form>({
     resolver: zodResolver(schema),
     defaultValues: {
       type: "SOCIETY",
@@ -80,17 +90,17 @@ export default function SocietyFormPage() {
           });
         });
       })
-      .catch((err) => {
-        toast.error(
-          err?.response?.data?.message || "Failed to load society parameters",
-        );
-      })
+      .catch((err) =>
+        toast.error(extractServerError(err, "Failed to load society")),
+      )
       .finally(() => setLoading(false));
   }, [targetIdentifier, reset]);
 
   if (!isSuperAdmin) return <Navigate to="/societies" replace />;
+  if (loading) return <LoadingSpinner />;
 
   const onSubmit = async (data: Form) => {
+    setServerError(null);
     setSubmitting(true);
     try {
       const payload = {
@@ -103,126 +113,110 @@ export default function SocietyFormPage() {
 
       if (isEdit && societyId) {
         await societyService.updateSociety(societyId, payload);
-        toast.success("Society parameters updated successfully!");
+        toast.success("Society updated");
       } else {
         await societyService.createSociety(payload);
-        toast.success("New IEEE Society registered!");
+        toast.success("Society created");
       }
       window.dispatchEvent(new Event("societies-updated"));
       navigate("/societies");
-    } catch (err: any) {
-      toast.error(
-        err?.response?.data?.message ||
-          err?.response?.data?.error?.message ||
-          "Failed to save society details",
-      );
+    } catch (err) {
+      const msg = extractServerError(err, "Failed to save society");
+      setServerError(msg);
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
   };
 
-  if (loading) return <LoadingSpinner />;
-
   return (
-    <div className="max-w-2xl">
-      <h1 className="text-heading-1 font-bold text-ink mb-6">
-        {isEdit
-          ? "Edit Society Configuration"
-          : "Register New IEEE Society / Chapter"}
-      </h1>
-      <form
-        onSubmit={handleSubmit(onSubmit)}
-        className="bg-surface rounded-2xl border border-hairline p-6 shadow-sm space-y-4"
+    <div className="flex flex-col gap-5 max-w-3xl">
+      <button
+        type="button"
+        onClick={() => navigate("/societies")}
+        className="inline-flex items-center gap-1.5 text-body-sm text-ink-muted hover:text-ink w-fit"
       >
+        <ArrowLeft size={15} />
+        <span>Back to societies</span>
+      </button>
+
+      <PageHeader
+        title={isEdit ? "Edit society" : "New society"}
+        actions={
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => navigate("/societies")}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="society-form"
+              size="sm"
+              loading={submitting}
+            >
+              {isEdit ? "Save changes" : "Create society"}
+            </Button>
+          </div>
+        }
+      />
+
+      <form
+        id="society-form"
+        onSubmit={handleSubmit(onSubmit)}
+        className="border border-hairline rounded-md bg-surface p-5 flex flex-col gap-4"
+      >
+        {serverError && (
+          <div className="p-3 rounded-md bg-red-500/10 border border-red-500/30 text-body-sm text-red-600 dark:text-red-400">
+            {serverError}
+          </div>
+        )}
+
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="sm:col-span-2">
-            <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
-              Society Name *
-            </label>
-            <input
-              {...register("name")}
+            <Input
+              label="Society name *"
               placeholder="e.g. IEEE Computer Society"
-              className="w-full px-3.5 py-2.5 bg-surface border border-hairline rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 font-medium"
-            />
-            {errors.name && (
-              <p className="text-caption text-red-500 mt-1">
-                {errors.name.message}
-              </p>
-            )}
-          </div>
-
-          <div>
-            <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
-              Short Code / Abbr
-            </label>
-            <input
-              {...register("shortName")}
-              placeholder="e.g. CS"
-              disabled={isEdit}
-              className="w-full px-3.5 py-2.5 bg-surface border border-hairline rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 font-bold uppercase disabled:opacity-60"
+              error={errors.name?.message}
+              {...register("name")}
             />
           </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
-              Type
-            </label>
-            <select
-              {...register("type")}
-              className="w-full px-3.5 py-2.5 bg-surface border border-hairline rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30"
-            >
-              {SOCIETY_TYPES.map((t) => (
-                <option key={t.value} value={t.value}>
-                  {t.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
-              Allocated Annual Budget (₹)
-            </label>
-            <input
-              type="number"
-              {...register("budget")}
-              placeholder="0"
-              className="w-full px-3.5 py-2.5 bg-surface border border-hairline rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 font-semibold"
-            />
-            {errors.budget && (
-              <p className="text-caption text-red-500 mt-1">
-                {errors.budget.message}
-              </p>
-            )}
-          </div>
-        </div>
-
-        <div>
-          <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
-            Society Overview & Mission
-          </label>
-          <textarea
-            {...register("description")}
-            rows={5}
-            placeholder="Describe the goals, flagship activities, domain focus, and benefits of joining this chapter..."
-            className="w-full px-3.5 py-2.5 bg-surface border border-hairline rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 leading-relaxed"
+          <Input
+            label="Short code"
+            placeholder="e.g. CS"
+            disabled={isEdit}
+            className="uppercase"
+            {...register("shortName")}
           />
         </div>
 
-        <div className="flex gap-3 pt-2">
-          <Button type="submit" loading={submitting}>
-            {isEdit ? "Save Changes" : "Create Society"}
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => navigate("/societies")}
-          >
-            Cancel
-          </Button>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <Select label="Type" {...register("type")}>
+            {SOCIETY_TYPES.map((t) => (
+              <option key={t.value} value={t.value}>
+                {t.label}
+              </option>
+            ))}
+          </Select>
+
+          <Input
+            type="number"
+            min={0}
+            label="Allocated annual budget (₹)"
+            error={errors.budget?.message}
+            {...register("budget")}
+          />
         </div>
+
+        <Textarea
+          label="Description"
+          rows={5}
+          placeholder="Overview of the society's focus and activities..."
+          {...register("description")}
+        />
       </form>
     </div>
   );
