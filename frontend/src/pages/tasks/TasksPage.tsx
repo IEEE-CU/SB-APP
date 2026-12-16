@@ -1,13 +1,24 @@
 import { useState, useEffect, useCallback } from "react";
-import Portal from "@/components/ui/Portal";
-import { CheckSquare, Plus, Trash2, Clock } from "lucide-react";
+import { AlertCircle, CheckSquare, Plus, Trash2, Clock } from "lucide-react";
 import api from "@/lib/api";
 import { useSocietyStore } from "@/store/societyStore";
 import { useAuthStore } from "@/store/authStore";
 import { resolveTaskSociety, taskSocietyNotice } from "@/lib/taskSociety";
-import { Button } from "@/components/ui";
-import { PageTransition, AnimatedCard } from "@/components/ui/WatermelonMotion";
-import { motion, AnimatePresence } from "@/lib/motion";
+import {
+  Badge,
+  Button,
+  EmptyState,
+  Input,
+  LoadingSpinner,
+  Modal,
+  PageHeader,
+  Textarea,
+} from "@/components/ui";
+import {
+  extractServerError,
+  formatDate,
+  statusBadgeVariant,
+} from "@/lib/format";
 import toast from "react-hot-toast";
 
 export interface TaskItem {
@@ -25,16 +36,15 @@ export interface TaskItem {
 export default function TasksPage() {
   const { activeSocietyId, societies } = useSocietyStore();
   const user = useAuthStore((state) => state.user);
-  // The society tasks are listed under and created in. Non-admins always use
-  // their own society; administrators use the society they selected. Never the
-  // first society by default (see lib/taskSociety.ts).
   const taskSociety = resolveTaskSociety({ user, activeSocietyId, societies });
   const taskSocietyStatus = taskSociety.status;
   const taskSocietyId =
     taskSociety.status === "ready" ? taskSociety.societyId : null;
   const societyNotice = taskSocietyNotice(taskSociety, activeSocietyId);
+
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [title, setTitle] = useState("");
@@ -44,40 +54,21 @@ export default function TasksPage() {
 
   const fetchTasks = useCallback(async () => {
     if (!taskSocietyId) {
-      // No society to list under yet: wait while loading, otherwise show nothing.
       setTasks([]);
+      setError(null);
       setLoading(taskSocietyStatus === "loading");
       return;
     }
     try {
       setLoading(true);
+      setError(null);
       const res = await api.get("/tasks", {
         params: { societyId: taskSocietyId },
       });
       setTasks(res.data?.data || []);
-    } catch {
-      // Fallback demo tasks
-      setTasks([
-        {
-          id: "t1",
-          title: "Submit Monthly Financial Audit",
-          completed: false,
-          status: "IN_PROGRESS",
-          priority: "HIGH",
-          categoryName: "Finance",
-          categoryColor: "#ef4444",
-        },
-        {
-          id: "t2",
-          title: "Prepare Agenda for AGM",
-          completed: true,
-          status: "COMPLETED",
-          priority: "MEDIUM",
-          categoryName: "General",
-          categoryColor: "#3b82f6",
-        },
-      ]);
-      toast.error("Failed to load tasks. Showing demo data.");
+    } catch (err) {
+      setTasks([]);
+      setError(extractServerError(err, "Failed to load tasks."));
     } finally {
       setLoading(false);
     }
@@ -98,8 +89,7 @@ export default function TasksPage() {
     );
     try {
       await api.put(`/tasks/${task.id}`, { status: newStatus });
-    } catch {
-      // Revert if API fails
+    } catch (err) {
       setTasks((prev) =>
         prev.map((t) =>
           t.id === task.id
@@ -111,7 +101,7 @@ export default function TasksPage() {
             : t,
         ),
       );
-      toast.error("Failed to update task status");
+      toast.error(extractServerError(err, "Failed to update task status"));
     }
   };
 
@@ -120,10 +110,10 @@ export default function TasksPage() {
     setTasks((prev) => prev.filter((t) => t.id !== id));
     try {
       await api.delete(`/tasks/${id}`);
-      toast.success("Task deleted successfully");
-    } catch {
+      toast.success("Task deleted");
+    } catch (err) {
       setTasks(previousTasks);
-      toast.error("Failed to delete task");
+      toast.error(extractServerError(err, "Failed to delete task"));
     }
   };
 
@@ -134,227 +124,212 @@ export default function TasksPage() {
     try {
       setSubmitting(true);
       const res = await api.post("/tasks", {
-        title,
-        description,
+        title: title.trim(),
+        description: description.trim() || undefined,
         dueDate: dueDate || null,
-        categoryName: categoryName || "General",
+        categoryName: categoryName.trim() || "General",
         societyId: taskSocietyId,
       });
       if (res.data?.data) {
         setTasks((prev) => [res.data.data, ...prev]);
       } else {
-        // Optimistic UI for fallback
-        const newTask: TaskItem = {
-          id: `t${Date.now()}`,
-          title,
-          description,
-          dueDate: dueDate || undefined,
-          categoryName: categoryName || "General",
-          completed: false,
-          status: "NOT_STARTED",
-          priority: "MEDIUM",
-          categoryColor: "#8b5cf6",
-        };
-        setTasks((prev) => [newTask, ...prev]);
+        await fetchTasks();
       }
-      toast.success("Task created successfully");
+      toast.success("Task created");
       setTitle("");
       setDescription("");
       setDueDate("");
       setCategoryName("General");
       setIsAddModalOpen(false);
     } catch (err) {
-      console.error("Failed to create task", err);
-      toast.error("Failed to create task");
+      toast.error(extractServerError(err, "Failed to create task"));
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <PageTransition>
-      <AnimatedCard className="flex flex-col h-full bg-surface/60 backdrop-blur-xl border border-white/20 dark:border-white/5 rounded-xl p-6 space-y-6">
-        {/* Header */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <CheckSquare size={22} className="text-primary" />
-            <h1 className="text-heading-2 font-bold text-ink">
-              Personal & Team Tasks
-            </h1>
-          </div>
+    <div className="space-y-4">
+      <PageHeader
+        title="My Tasks"
+        count={tasks.length}
+        subtitle={societyNotice || undefined}
+        actions={
           <Button
+            size="sm"
             onClick={() => setIsAddModalOpen(true)}
             disabled={!taskSocietyId}
           >
-            <Plus size={16} /> New Task
+            <Plus size={14} />
+            New task
           </Button>
-        </div>
-        {societyNotice && (
-          <p className="text-body-sm text-ink-muted">{societyNotice}</p>
-        )}
+        }
+      />
 
-        {/* Task List */}
-        <div className="space-y-3">
-          {loading ? (
-            <p className="text-body-sm text-ink-muted text-center py-8">
-              Loading tasks...
-            </p>
-          ) : tasks.length === 0 ? (
-            <p className="text-body-sm text-ink-muted text-center py-12">
-              No tasks created yet.
-            </p>
-          ) : (
-            <AnimatePresence>
-              {tasks.map((t) => (
-                <motion.div
-                  key={t.id}
-                  initial={{ y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, height: 0, marginBottom: 0 }}
-                  className="flex items-center justify-between p-4 bg-canvas-soft/40 border border-hairline/60 rounded-xl group hover:border-primary/40 transition-colors"
-                >
-                  <div className="flex items-center gap-3">
-                    <input
-                      type="checkbox"
-                      checked={t.status === "COMPLETED" || t.completed}
-                      onChange={() => toggleTaskCompleted(t)}
-                      className="w-5 h-5 rounded border-hairline text-primary focus:ring-primary cursor-pointer"
-                    />
-                    <div className="flex flex-col">
-                      <span
-                        className={`text-body-sm font-semibold ${t.status === "COMPLETED" ? "line-through text-ink-muted" : "text-ink"}`}
+      {loading ? (
+        <LoadingSpinner />
+      ) : error ? (
+        <EmptyState
+          icon={<AlertCircle size={20} />}
+          title="Could not load tasks"
+          description={error}
+          action={
+            <Button size="sm" variant="secondary" onClick={fetchTasks}>
+              Retry
+            </Button>
+          }
+        />
+      ) : tasks.length === 0 ? (
+        <EmptyState
+          icon={<CheckSquare size={20} />}
+          title="No tasks yet"
+          description={
+            taskSocietyId
+              ? "Create your first task to track personal or team work."
+              : societyNotice || "Select a society workspace to view tasks."
+          }
+          action={
+            taskSocietyId ? (
+              <Button size="sm" onClick={() => setIsAddModalOpen(true)}>
+                <Plus size={14} />
+                New task
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <div className="bg-surface border border-hairline rounded-md divide-y divide-hairline">
+          {tasks.map((t) => {
+            const isDone = t.status === "COMPLETED" || t.completed;
+            return (
+              <div
+                key={t.id}
+                className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-surface-hover"
+              >
+                <div className="flex items-start gap-3 min-w-0">
+                  <input
+                    type="checkbox"
+                    checked={isDone}
+                    onChange={() => toggleTaskCompleted(t)}
+                    aria-label={`Mark ${t.title} as ${isDone ? "incomplete" : "complete"}`}
+                    className="mt-0.5 w-4 h-4 rounded border-hairline text-primary focus:ring-primary cursor-pointer"
+                  />
+                  <div className="min-w-0">
+                    <p
+                      className={`text-body-sm font-medium ${
+                        isDone ? "line-through text-ink-muted" : "text-ink"
+                      }`}
+                    >
+                      {t.title}
+                    </p>
+                    {t.description && (
+                      <p
+                        className={`text-caption mt-0.5 ${
+                          isDone
+                            ? "line-through text-ink-faint"
+                            : "text-ink-secondary"
+                        }`}
                       >
-                        {t.title}
-                      </span>
-                      {t.description && (
-                        <span
-                          className={`text-body-xs mt-0.5 ${t.status === "COMPLETED" ? "line-through text-ink-muted/70" : "text-ink-secondary"}`}
-                        >
-                          {t.description}
+                        {t.description}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                      <Badge variant="primary">
+                        {t.categoryName || "General"}
+                      </Badge>
+                      <Badge variant={statusBadgeVariant(t.priority)}>
+                        {t.priority.toLowerCase()}
+                      </Badge>
+                      {t.dueDate && (
+                        <span className="inline-flex items-center gap-1 text-caption text-ink-muted">
+                          <Clock size={12} />
+                          {formatDate(t.dueDate)}
                         </span>
                       )}
-                      <div className="flex items-center gap-2 text-[11px] text-ink-muted mt-1">
-                        <span className="px-2 py-0.5 rounded-full bg-surface border border-hairline text-primary font-medium">
-                          {t.categoryName}
-                        </span>
-                        {t.dueDate && (
-                          <span className="flex items-center gap-1">
-                            <Clock size={12} />{" "}
-                            {new Date(t.dueDate).toLocaleDateString()}
-                          </span>
-                        )}
-                      </div>
                     </div>
                   </div>
+                </div>
 
-                  <button
-                    onClick={() => handleDeleteTask(t.id)}
-                    className="p-1.5 rounded-lg text-ink-muted hover:text-red-500 hover:bg-surface transition-colors opacity-0 group-hover:opacity-100"
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                </motion.div>
-              ))}
-            </AnimatePresence>
-          )}
-        </div>
-
-        {/* Create Task Modal */}
-        <Portal>
-          <AnimatePresence>
-            {isAddModalOpen && (
-              <motion.div
-                initial={false}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4"
-              >
-                <motion.div
-                  initial={{ scale: 0.95 }}
-                  animate={{ scale: 1, opacity: 1 }}
-                  exit={{ scale: 0.95, opacity: 0 }}
-                  className="bg-canvas-soft border border-hairline rounded-xl shadow-2xl w-full max-w-md p-6 space-y-4"
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => handleDeleteTask(t.id)}
+                  aria-label={`Delete ${t.title}`}
+                  className="text-ink-muted hover:text-red-600"
                 >
-                  <h3 className="text-title font-semibold text-ink">
-                    Create New Task
-                  </h3>
-                  <form onSubmit={handleCreateTask} className="space-y-4">
-                    <div>
-                      <label className="text-eyebrow text-ink-muted uppercase block mb-1">
-                        Title
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={title}
-                        onChange={(e) => setTitle(e.target.value)}
-                        className="w-full px-4 py-2 rounded-lg bg-canvas-soft border border-hairline/60 text-ink text-body-sm focus:outline-none focus:border-primary"
-                        placeholder="Task title..."
-                      />
-                    </div>
+                  <Trash2 size={14} />
+                </Button>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
-                    <div>
-                      <label className="text-eyebrow text-ink-muted uppercase block mb-1">
-                        Description (Optional)
-                      </label>
-                      <textarea
-                        value={description}
-                        onChange={(e) => setDescription(e.target.value)}
-                        className="w-full px-4 py-2 rounded-lg bg-canvas-soft border border-hairline/60 text-ink text-body-sm focus:outline-none focus:border-primary resize-none"
-                        placeholder="Task description..."
-                        rows={3}
-                      />
-                    </div>
+      <Modal
+        isOpen={isAddModalOpen}
+        onClose={() => setIsAddModalOpen(false)}
+        title="New task"
+      >
+        <form onSubmit={handleCreateTask} className="space-y-3">
+          <Input
+            id="task-title"
+            label="Title *"
+            type="text"
+            required
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Task title..."
+          />
 
-                    <div>
-                      <label className="text-eyebrow text-ink-muted uppercase block mb-1">
-                        Category
-                      </label>
-                      <input
-                        type="text"
-                        value={categoryName}
-                        onChange={(e) => setCategoryName(e.target.value)}
-                        className="w-full px-4 py-2 rounded-lg bg-canvas-soft border border-hairline/60 text-ink text-body-sm focus:outline-none focus:border-primary"
-                        placeholder="Finance, General, Event..."
-                      />
-                    </div>
+          <Textarea
+            id="task-description"
+            label="Description (optional)"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Task description..."
+            rows={3}
+          />
 
-                    <div>
-                      <label className="text-eyebrow text-ink-muted uppercase block mb-1">
-                        Due Date
-                      </label>
-                      <input
-                        type="date"
-                        value={dueDate}
-                        onChange={(e) => setDueDate(e.target.value)}
-                        className="w-full px-4 py-2 rounded-lg bg-canvas-soft border border-hairline/60 text-ink text-body-sm focus:outline-none focus:border-primary"
-                      />
-                    </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Input
+              id="task-category"
+              label="Category"
+              type="text"
+              value={categoryName}
+              onChange={(e) => setCategoryName(e.target.value)}
+              placeholder="General, Finance, Event..."
+            />
+            <Input
+              id="task-due-date"
+              label="Due date"
+              type="date"
+              value={dueDate}
+              onChange={(e) => setDueDate(e.target.value)}
+            />
+          </div>
 
-                    <div className="flex justify-end gap-3 pt-4 border-t border-hairline">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        onClick={() => setIsAddModalOpen(false)}
-                        disabled={submitting}
-                      >
-                        Cancel
-                      </Button>
-                      <Button
-                        type="submit"
-                        loading={submitting}
-                        disabled={submitting}
-                      >
-                        Create Task
-                      </Button>
-                    </div>
-                  </form>
-                </motion.div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </Portal>
-      </AnimatedCard>
-    </PageTransition>
+          <div className="flex justify-end gap-2 pt-2 border-t border-hairline">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => setIsAddModalOpen(false)}
+              disabled={submitting}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              loading={submitting}
+              disabled={submitting}
+            >
+              Create task
+            </Button>
+          </div>
+        </form>
+      </Modal>
+    </div>
   );
 }

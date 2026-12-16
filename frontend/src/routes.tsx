@@ -3,7 +3,6 @@ import Layout from "@/components/layout/Layout";
 import AuthLayout from "@/components/layout/AuthLayout";
 import ProtectedRoute from "@/components/auth/ProtectedRoute";
 import LoginPage from "@/pages/auth/LoginPage";
-import RegisterPage from "@/pages/auth/RegisterPage";
 import ChangePasswordPage from "@/pages/auth/ChangePasswordPage";
 import DashboardPage from "@/pages/DashboardPage";
 import ProfilePage from "@/pages/ProfilePage";
@@ -27,6 +26,7 @@ import CommunityPage from "@/pages/community/CommunityPage";
 import CalendarPage from "@/pages/calendar/CalendarPage";
 import OpportunitiesPage from "@/pages/opportunities/OpportunitiesPage";
 import ChannelDetailPage from "@/pages/channels/ChannelDetailPage";
+import BoardsPage from "@/pages/boards/BoardsPage";
 import BoardDetailPage from "@/pages/boards/BoardDetailPage";
 import TasksPage from "@/pages/tasks/TasksPage";
 import UserManagementPage from "@/pages/admin/UserManagementPage";
@@ -42,10 +42,7 @@ export const router = createBrowserRouter(
     },
     {
       element: <AuthLayout />,
-      children: [
-        { path: "/login", element: <LoginPage /> },
-        { path: "/register", element: <RegisterPage /> },
-      ],
+      children: [{ path: "/login", element: <LoginPage /> }],
     },
     {
       element: <Layout />,
@@ -83,6 +80,7 @@ export const router = createBrowserRouter(
             },
             { path: "/community", element: <CommunityPage /> },
             { path: "/channels/:slug", element: <ChannelDetailPage /> },
+            { path: "/boards", element: <BoardsPage /> },
             { path: "/boards/:slug", element: <BoardDetailPage /> },
             { path: "/tasks", element: <TasksPage /> },
             { path: "/calendar", element: <CalendarPage /> },

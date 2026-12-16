@@ -1,74 +1,134 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { useAuthStore } from '@/store/authStore';
-import { userService } from '@/services/users';
-import { Button } from '@/components/ui';
-import toast from 'react-hot-toast';
-import { PageTransition, AnimatedCard, AnimatedBadge } from '@/components/ui/WatermelonMotion';
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useAuthStore } from "@/store/authStore";
+import { useSocietyStore } from "@/store/societyStore";
+import { userService } from "@/services/users";
+import { Badge, Button, Input, PageHeader } from "@/components/ui";
+import { extractServerError, formatRoleKey } from "@/lib/format";
+import toast from "react-hot-toast";
 
 export default function ProfilePage() {
-  const { user, updateUserProfile } = useAuthStore();
+  const { user, userRole, userScope, updateUserProfile } = useAuthStore();
+  const { societies, activeSociety } = useSocietyStore();
   const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
-  const [name, setName] = useState(user?.name || '');
+  const [name, setName] = useState(user?.name || "");
   const [saving, setSaving] = useState(false);
 
-  const handleSave = async () => {
+  const userSociety =
+    societies.find((s) => s.id === userScope?.societyId) || activeSociety;
+  const roleKey = formatRoleKey(userRole, userSociety?.shortName);
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
     if (!user?.id || !name.trim()) return;
     setSaving(true);
     try {
       const res = await userService.updateUser(user.id, { name: name.trim() });
       updateUserProfile(res.data.data);
-      toast.success('Profile updated');
+      toast.success("Profile updated");
       setEditing(false);
-    } catch {
-      toast.error('Failed to update profile');
+    } catch (err) {
+      toast.error(extractServerError(err, "Failed to update profile"));
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <PageTransition>
-      <h1 className="text-3xl font-extrabold text-ink tracking-tight mb-8">My Profile</h1>
-      <AnimatedCard className="bg-surface/60 backdrop-blur-xl rounded-3xl border border-white/20 dark:border-white/5 p-8 max-w-lg shadow-sm space-y-6">
-        <div>
-          <label className="text-xs text-ink-muted uppercase font-bold tracking-widest block mb-2">Name</label>
-          {editing ? (
-            <input
+    <div className="space-y-4 max-w-xl">
+      <PageHeader
+        title="Profile"
+        actions={
+          !editing ? (
+            <div className="flex items-center gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setName(user?.name || "");
+                  setEditing(true);
+                }}
+              >
+                Edit profile
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => navigate("/change-password")}
+              >
+                Change password
+              </Button>
+            </div>
+          ) : undefined
+        }
+      />
+
+      <div className="bg-surface border border-hairline rounded-md p-5 space-y-4">
+        {editing ? (
+          <form onSubmit={handleSave} className="space-y-3">
+            <Input
+              id="profile-name"
+              label="Full name"
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full px-4 py-2.5 bg-black/5 dark:bg-white/5 border border-white/10 rounded-xl text-sm font-medium text-ink focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all"
+              required
             />
-          ) : (
-            <p className="text-lg font-bold text-ink">{user?.name || '—'}</p>
-          )}
-        </div>
-        <div>
-          <label className="text-xs text-ink-muted uppercase font-bold tracking-widest block mb-2">Email</label>
-          <p className="text-base font-medium text-ink">{user?.email || '—'}</p>
-        </div>
-        <div>
-          <label className="text-xs text-ink-muted uppercase font-bold tracking-widest block mb-2">Status</label>
-          <AnimatedBadge className="inline-flex px-3 py-1 bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 rounded-full text-xs font-bold uppercase tracking-widest">
-            Active
-          </AnimatedBadge>
-        </div>
-        <div className="flex gap-3 pt-4 border-t border-white/10 dark:border-white/5">
-          {editing ? (
-            <>
-              <Button onClick={handleSave} loading={saving}>Save Changes</Button>
-              <Button variant="ghost" onClick={() => { setEditing(false); setName(user?.name || ''); }}>Cancel</Button>
-            </>
-          ) : (
-            <>
-              <Button variant="secondary" onClick={() => setEditing(true)}>Edit Profile</Button>
-              <Button variant="ghost" onClick={() => navigate('/change-password')}>Change Password</Button>
-            </>
-          )}
-        </div>
-      </AnimatedCard>
-    </PageTransition>
+            <div className="flex items-center gap-2 pt-2 border-t border-hairline">
+              <Button type="submit" loading={saving} size="sm">
+                Save changes
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setEditing(false);
+                  setName(user?.name || "");
+                }}
+              >
+                Cancel
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-body-sm">
+            <div>
+              <dt className="text-caption font-medium text-ink-muted">Name</dt>
+              <dd className="text-ink font-medium mt-0.5">
+                {user?.name || "—"}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-caption font-medium text-ink-muted">Email</dt>
+              <dd className="text-ink mt-0.5">{user?.email || "—"}</dd>
+            </div>
+            <div>
+              <dt className="text-caption font-medium text-ink-muted">Role</dt>
+              <dd className="mt-1">
+                <Badge variant="primary">{roleKey}</Badge>
+              </dd>
+            </div>
+            <div>
+              <dt className="text-caption font-medium text-ink-muted">
+                Society
+              </dt>
+              <dd className="text-ink mt-0.5">
+                {userSociety?.name || "Branch-wide"}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-caption font-medium text-ink-muted">
+                Status
+              </dt>
+              <dd className="mt-1">
+                <Badge variant="success">Active</Badge>
+              </dd>
+            </div>
+          </dl>
+        )}
+      </div>
+    </div>
   );
 }

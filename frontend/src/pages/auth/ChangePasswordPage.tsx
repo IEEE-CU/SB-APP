@@ -3,13 +3,13 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useNavigate } from "react-router-dom";
+import { ArrowLeft } from "lucide-react";
 import { authService } from "@/services/auth";
 import { useAuthStore } from "@/store/authStore";
 import { acceptReplacementToken } from "@/lib/replacementToken";
-import { Button } from "@/components/ui";
-import { ArrowLeft } from "lucide-react";
+import { Button, Input, PageHeader } from "@/components/ui";
+import { extractServerError } from "@/lib/format";
 import toast from "react-hot-toast";
-import { PageTransition, AnimatedCard } from "@/components/ui/WatermelonMotion";
 
 const schema = z
   .object({
@@ -28,6 +28,7 @@ type Form = z.infer<typeof schema>;
 
 export default function ChangePasswordPage() {
   const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const navigate = useNavigate();
   const replaceToken = useAuthStore((state) => state.replaceToken);
   const {
@@ -40,98 +41,91 @@ export default function ChangePasswordPage() {
 
   const onSubmit = async (data: Form) => {
     setSubmitting(true);
+    setFormError(null);
     try {
-      const res = await authService.changePassword(data.currentPassword, data.newPassword);
+      const res = await authService.changePassword(
+        data.currentPassword,
+        data.newPassword,
+      );
       // The server ended every earlier session, including this one; keep the user signed in
       // with the replacement token - and never overwrite the stored token with anything else.
       const replacement = acceptReplacementToken(res.data?.data);
       if (replacement) replaceToken(replacement);
       toast.success("Password changed successfully");
       navigate("/profile");
-    } catch {
-      toast.error("Failed to change password");
+    } catch (err) {
+      const msg = extractServerError(err, "Failed to change password");
+      setFormError(msg);
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <PageTransition>
-      <div className="max-w-lg mx-auto">
-        <button
-          onClick={() => navigate(-1)}
-          className="flex items-center gap-2 text-body-sm text-ink-muted hover:text-ink mb-4 transition-colors"
-        >
-          <ArrowLeft size={16} /> Back
-        </button>
-        <h1 className="text-heading-1 font-bold text-ink mb-6">
-          Change Password
-        </h1>
+    <div className="space-y-4 max-w-lg">
+      <PageHeader
+        title="Change Password"
+        actions={
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => navigate("/profile")}
+          >
+            <ArrowLeft size={14} />
+            Back
+          </Button>
+        }
+      />
 
-        <AnimatedCard className="bg-surface/60 backdrop-blur-xl border border-white/20 dark:border-white/5 rounded-2xl p-6 space-y-4 shadow-sm">
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-            <div>
-              <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
-                Current Password
-              </label>
-              <input
-                type="password"
-                {...register("currentPassword")}
-                className="w-full px-4 py-2.5 bg-surface/50 border border-white/10 dark:border-white/5 rounded-xl text-body-sm text-ink placeholder:text-ink-faint focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
-              />
-              {errors.currentPassword && (
-                <p className="text-caption text-red-500 mt-1">
-                  {errors.currentPassword.message}
-                </p>
-              )}
+      <div className="bg-surface border border-hairline rounded-md p-5">
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-3">
+          {formError && (
+            <div className="p-2.5 rounded-md border border-red-200 dark:border-red-800/60 bg-red-50 dark:bg-red-950/30 text-caption text-red-700 dark:text-red-300">
+              {formError}
             </div>
-            <div>
-              <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
-                New Password
-              </label>
-              <input
-                type="password"
-                {...register("newPassword")}
-                className="w-full px-4 py-2.5 bg-surface/50 border border-white/10 dark:border-white/5 rounded-xl text-body-sm text-ink placeholder:text-ink-faint focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
-                placeholder="Min 15 characters"
-              />
-              {errors.newPassword && (
-                <p className="text-caption text-red-500 mt-1">
-                  {errors.newPassword.message}
-                </p>
-              )}
-            </div>
-            <div>
-              <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
-                Confirm New Password
-              </label>
-              <input
-                type="password"
-                {...register("confirmPassword")}
-                className="w-full px-4 py-2.5 bg-surface/50 border border-white/10 dark:border-white/5 rounded-xl text-body-sm text-ink placeholder:text-ink-faint focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
-                placeholder="Repeat new password"
-              />
-              {errors.confirmPassword && (
-                <p className="text-caption text-red-500 mt-1">
-                  {errors.confirmPassword.message}
-                </p>
-              )}
-            </div>
-            <div className="flex gap-3 pt-4">
-              <Button type="submit" loading={submitting}>
-                Change Password
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => navigate("/profile")}
-              >
-                Cancel
-              </Button>
-            </div>
-          </form>
-        </AnimatedCard>
+          )}
+
+          <Input
+            id="current-password"
+            label="Current password"
+            type="password"
+            error={errors.currentPassword?.message}
+            {...register("currentPassword")}
+          />
+
+          <Input
+            id="new-password"
+            label="New password"
+            type="password"
+            placeholder="Min 15 characters"
+            error={errors.newPassword?.message}
+            {...register("newPassword")}
+          />
+
+          <Input
+            id="confirm-password"
+            label="Confirm new password"
+            type="password"
+            placeholder="Repeat new password"
+            error={errors.confirmPassword?.message}
+            {...register("confirmPassword")}
+          />
+
+          <div className="flex items-center gap-2 pt-2 border-t border-hairline">
+            <Button type="submit" loading={submitting}>
+              Change password
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => navigate("/profile")}
+            >
+              Cancel
+            </Button>
+          </div>
+        </form>
       </div>
-    </PageTransition>
+    </div>
   );
 }

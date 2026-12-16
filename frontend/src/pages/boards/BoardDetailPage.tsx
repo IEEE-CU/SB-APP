@@ -1,11 +1,16 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { ArrowLeft } from "lucide-react";
+import { AlertCircle, ArrowLeft } from "lucide-react";
 import { channelsService } from "@/services/channels";
 import { useSocietyStore } from "@/store/societyStore";
-import { LoadingSpinner } from "@/components/ui";
-import { PageTransition } from "@/components/ui/WatermelonMotion";
+import {
+  Button,
+  EmptyState,
+  LoadingSpinner,
+  PageHeader,
+} from "@/components/ui";
 import KanbanBoardView from "@/components/board/KanbanBoardView";
+import { extractServerError } from "@/lib/format";
 import type { Channel } from "@/types/models";
 
 export default function BoardDetailPage() {
@@ -14,10 +19,12 @@ export default function BoardDetailPage() {
   const navigate = useNavigate();
   const [channel, setChannel] = useState<Channel | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!slug) return;
     setLoading(true);
+    setError(null);
     channelsService
       .getChannels(activeSocietyId || undefined)
       .then((res) => {
@@ -26,25 +33,65 @@ export default function BoardDetailPage() {
         );
         setChannel(match || null);
       })
-      .catch(() => setChannel(null))
+      .catch((err) => {
+        setChannel(null);
+        setError(extractServerError(err, "Failed to load board."));
+      })
       .finally(() => setLoading(false));
   }, [slug, activeSocietyId]);
 
   if (loading) return <LoadingSpinner />;
-  if (!channel)
-    return <div className="text-body-sm text-ink-muted">Board not found</div>;
+
+  if (error || !channel) {
+    return (
+      <div className="space-y-4">
+        <PageHeader
+          title="Board"
+          actions={
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => navigate("/boards")}
+            >
+              <ArrowLeft size={14} />
+              All boards
+            </Button>
+          }
+        />
+        <EmptyState
+          icon={<AlertCircle size={20} />}
+          title={error ? "Could not load board" : "Board not found"}
+          description={
+            error || "This board does not exist in the selected workspace."
+          }
+          action={
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => navigate("/boards")}
+            >
+              Back to boards
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
 
   return (
-    <PageTransition className="h-[calc(100vh-8rem)] flex flex-col bg-surface/60 backdrop-blur-xl border border-white/20 dark:border-white/5 rounded-3xl p-6 shadow-2xl">
-      <button
-        onClick={() => navigate(-1)}
-        className="flex items-center gap-2 text-body-sm text-ink-muted hover:text-ink mb-4 w-fit transition-colors"
-      >
-        <ArrowLeft size={16} /> Back
-      </button>
+    <div className="h-[calc(100vh-7rem)] flex flex-col gap-4">
+      <PageHeader
+        title={channel.name}
+        actions={
+          <Button variant="ghost" size="sm" onClick={() => navigate("/boards")}>
+            <ArrowLeft size={14} />
+            All boards
+          </Button>
+        }
+      />
       <div className="flex-1 min-h-0">
         <KanbanBoardView channelId={channel.id} />
       </div>
-    </PageTransition>
+    </div>
   );
 }

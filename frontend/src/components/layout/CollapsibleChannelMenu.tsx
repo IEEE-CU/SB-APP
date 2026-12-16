@@ -13,6 +13,9 @@ export default function CollapsibleChannelMenu() {
   const [isBoardOpen, setIsBoardOpen] = useState(true);
   const [loading, setLoading] = useState(false);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [createDefaultType, setCreateDefaultType] = useState<"chat" | "board">(
+    "chat",
+  );
 
   const fetchChannels = useCallback(async () => {
     try {
@@ -61,7 +64,10 @@ export default function CollapsibleChannelMenu() {
           </button>
           <button
             type="button"
-            onClick={() => setIsCreateModalOpen(true)}
+            onClick={() => {
+              setCreateDefaultType("chat");
+              setIsCreateModalOpen(true);
+            }}
             className="p-0.5 rounded-sm hover:bg-surface-hover text-ink-muted hover:text-ink"
             title="Create channel"
             aria-label="Create channel"
@@ -77,9 +83,17 @@ export default function CollapsibleChannelMenu() {
                 Loading...
               </p>
             ) : chatChannels.length === 0 ? (
-              <p className="px-2.5 py-1 text-caption text-ink-faint">
-                No channels
-              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setCreateDefaultType("chat");
+                  setIsCreateModalOpen(true);
+                }}
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-caption text-primary hover:bg-surface-hover text-left"
+              >
+                <Plus size={12} />
+                <span>Create first channel</span>
+              </button>
             ) : (
               chatChannels.map((c) => (
                 <NavLink
@@ -97,24 +111,47 @@ export default function CollapsibleChannelMenu() {
 
       {/* Board Channels Group */}
       <div>
-        <button
-          type="button"
-          onClick={() => setIsBoardOpen(!isBoardOpen)}
-          className="w-full flex items-center justify-between px-2 py-1 text-caption font-medium text-ink-muted hover:text-ink"
-        >
-          <span className="flex items-center gap-1.5">
+        <div className="flex items-center justify-between px-2 py-1">
+          <button
+            type="button"
+            onClick={() => setIsBoardOpen(!isBoardOpen)}
+            className="flex items-center gap-1.5 text-caption font-medium text-ink-muted hover:text-ink"
+          >
             <LayoutGrid size={13} />
             <span>Boards</span>
-          </span>
-          <ChevronDown size={12} className={isBoardOpen ? "" : "-rotate-90"} />
-        </button>
+            <ChevronDown
+              size={12}
+              className={isBoardOpen ? "" : "-rotate-90"}
+            />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setCreateDefaultType("board");
+              setIsCreateModalOpen(true);
+            }}
+            className="p-0.5 rounded-sm hover:bg-surface-hover text-ink-muted hover:text-ink"
+            title="Create board"
+            aria-label="Create board"
+          >
+            <Plus size={13} />
+          </button>
+        </div>
 
         {isBoardOpen && (
           <div className="mt-0.5 flex flex-col gap-0.5 pl-2">
             {boardChannels.length === 0 ? (
-              <p className="px-2.5 py-1 text-caption text-ink-faint">
-                No boards
-              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setCreateDefaultType("board");
+                  setIsCreateModalOpen(true);
+                }}
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-caption text-primary hover:bg-surface-hover text-left"
+              >
+                <Plus size={12} />
+                <span>Create first board</span>
+              </button>
             ) : (
               boardChannels.map((c) => (
                 <NavLink
@@ -132,6 +169,7 @@ export default function CollapsibleChannelMenu() {
 
       <CreateChannelModal
         isOpen={isCreateModalOpen}
+        defaultType={createDefaultType}
         onClose={() => setIsCreateModalOpen(false)}
         onSuccess={() => {
           window.dispatchEvent(new Event("channel-created"));
