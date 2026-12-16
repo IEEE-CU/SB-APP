@@ -10,7 +10,7 @@
 //     a non-string role or permission also failed with a 500.
 //
 // Policy under test (from the existing code and seed): the privileged tier - system
-// roles, the super_admin and faculty_advisor levels, and the name sb_faculty_advisor
+// roles, the super_admin and faculty_advisor levels, and the name sb_branch_counselor
 // that the resolver and requireSuperAdmin recognise - is created only by the SB
 // Faculty Advisor; other holders of roles_access:create create ordinary roles. The
 // role-permission matrix stays editable by super_admin and faculty_advisor levels
@@ -170,7 +170,7 @@ const roleBody = (extra = {}) => ({
   scope: "society",
   ...extra,
 });
-const SUPER = { userRole: "sb_faculty_advisor" };
+const SUPER = { userRole: "sb_branch_counselor" };
 
 async function updateRolePermission(body) {
   const { updateRolePermission: handler } = freshLoad(
@@ -201,13 +201,13 @@ test("create: a delegated holder cannot create a faculty_advisor-level role (the
   assert.deepEqual(saved, []);
 });
 
-test("create: super_admin level, system roles and the super admin's name stay reserved to the SB Faculty Advisor", async () => {
+test("create: super_admin level, system roles and the super admin's name stay reserved to the SB Branch Counselor", async () => {
   for (const extra of [
     { level: "super_admin" },
     { isSystemRole: true },
     { isSystemRole: "false" }, // truthy: fail closed
-    { name: "sb_faculty_advisor" },
-    { name: "  SB_Faculty_Advisor  " },
+    { name: "sb_branch_counselor" },
+    { name: "  SB_Branch_Counselor  " },
     { level: "faculty_advisor", isSystemRole: true },
   ]) {
     const { res } = await createRole(roleBody(extra));
@@ -218,9 +218,9 @@ test("create: super_admin level, system roles and the super admin's name stay re
 });
 
 test("create: the gate is checked before the duplicate lookup, so it discloses nothing", async () => {
-  existingRoleNames.add("sb_faculty_advisor");
+  existingRoleNames.add("sb_branch_counselor");
 
-  const { res } = await createRole(roleBody({ name: "sb_faculty_advisor" }));
+  const { res } = await createRole(roleBody({ name: "sb_branch_counselor" }));
 
   assert.equal(res.statusCode, 403);
   assert.deepEqual(roleLookups, []);
@@ -241,7 +241,7 @@ test("create: a delegated holder can still create ordinary roles", async () => {
   assert.ok(saved.every((r) => r.isSystemRole === false));
 });
 
-test("create: the SB Faculty Advisor can create every kind of role (existing administrative workflow)", async () => {
+test("create: the SB Branch Counselor can create every kind of role (existing administrative workflow)", async () => {
   for (const extra of [
     { name: "advisor_level", level: "faculty_advisor", scope: "society" },
     { name: "super_level", level: "super_admin", scope: "global" },
@@ -260,7 +260,7 @@ test("create: non-string inputs are a 400, never reach the checks, and create no
     { level: ["faculty_advisor"] },
     { level: { $ne: "x" } },
     { level: 1 },
-    { name: ["sb_faculty_advisor"] },
+    { name: ["sb_branch_counselor"] },
     { name: { toLowerCase: "x" } },
     { displayName: ["x"] },
     { scope: ["society"] },

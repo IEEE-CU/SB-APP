@@ -409,7 +409,7 @@ const systemRoles = [
     description: "Assists the SB webmaster",
   },
   {
-    name: "sb_faculty_advisor",
+    name: "sb_branch_counselor",
     displayName: "SB Branch Counselor",
     level: "super_admin",
     scope: "global",
@@ -542,7 +542,7 @@ const rbacActions = [
 ];
 
 const defaultMatrixMapping = {
-  sb_faculty_advisor: { "*": "full" },
+  sb_branch_counselor: { "*": "full" },
   society_faculty_advisor: {
     "finance:*": "limited_own_scope",
     "events:*": "limited_own_scope",
@@ -904,7 +904,7 @@ async function seed({ env = process.env } = {}) {
     console.log(`   ✅ Created ${ADMIN_USERS.length} admin users`);
 
     // Assign Super Admin roles
-    const sbAdvisorRole = await Role.findOne({ name: "sb_faculty_advisor" });
+    const sbAdvisorRole = await Role.findOne({ name: "sb_branch_counselor" });
     const committeeRole = await Role.findOne({
       name: "local_advisory_committee",
     });
@@ -920,7 +920,7 @@ async function seed({ env = process.env } = {}) {
           assignedBy: admin._id,
         });
       }
-      console.log(`   ✅ Assigned SB Faculty Advisor role to all admin users`);
+      console.log(`   ✅ Assigned SB Branch Counselor role to all admin users`);
     }
 
     // Create office bearer users for each society

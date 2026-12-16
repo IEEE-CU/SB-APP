@@ -71,8 +71,8 @@ async function resolvePermissions(userId, bypassCache = false) {
     permissions: {},
   };
 
-  // 2. SB Faculty Advisor bypass (super_admin)
-  if (role.name === "sb_faculty_advisor" || role.level === "super_admin") {
+  // 2. SB Branch Counselor bypass (super_admin)
+  if (role.name === "sb_branch_counselor" || role.level === "super_admin") {
     const allPermissions = await Permission.find({});
 
     // Super admin gets 'full' access for every permission

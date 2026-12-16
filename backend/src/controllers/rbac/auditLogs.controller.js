@@ -44,7 +44,7 @@ const getAuditLogs = async (req, res, next) => {
         success: false,
         error: {
           code: "PERMISSION_DENIED",
-          message: "Only Super Admin (SB Faculty Advisor) can view audit logs",
+          message: "Only Super Admin (SB Branch Counselor) can view audit logs",
         },
       });
     }

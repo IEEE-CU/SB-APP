@@ -15,7 +15,7 @@ export const ACCESS_LEVELS: Record<string, number> = {
 };
 
 export const SUPER_ADMIN_ROLES = [
-  "sb_faculty_advisor",
+  "sb_branch_counselor",
   "local_advisory_committee",
 ];
 

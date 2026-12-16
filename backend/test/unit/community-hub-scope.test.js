@@ -70,7 +70,7 @@ test("isSocietyInScope denies access when the resource belongs to a different so
   assert.equal(isSocietyInScope(req, "society-B"), false);
 });
 
-test("isSocietyInScope allows access for globally-scoped roles (empty scopeFilter, e.g. sb_faculty_advisor)", () => {
+test("isSocietyInScope allows access for globally-scoped roles (empty scopeFilter, e.g. sb_branch_counselor)", () => {
   const req = { scopeFilter: {} };
   assert.equal(isSocietyInScope(req, "society-B"), true);
 });

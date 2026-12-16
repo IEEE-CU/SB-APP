@@ -780,7 +780,7 @@ router.patch("/:id/restore", adminOnly, async (req, res, next) => {
  * @desc    Update society name/description/type (budget: administrators only)
  * @access  Society scope (admin, or a user of this society) AND the existing
  *          RBAC permission settings:edit, which the permission matrix grants to
- *          sb_faculty_advisor, society_faculty_advisor, society_chair and
+ *          sb_branch_counselor, society_faculty_advisor, society_chair and
  *          sb_chair. Budget stays administrator-only (PATCH /:id/budget).
  */
 router.patch(
@@ -1000,7 +1000,7 @@ function adminOrPermission(module, action) {
  * @desc    Update term handover checklist and status
  * @access  Society scope (admin, or a user of this society) AND, for non-administrators, the
  *          existing RBAC permission settings:edit - the same rule as PATCH /societies/:id,
- *          granted by the matrix to sb_faculty_advisor, society_faculty_advisor, society_chair
+ *          granted by the matrix to sb_branch_counselor, society_faculty_advisor, society_chair
  *          and sb_chair. Ordinary members and other societies' users are refused. The term is
  *          looked up within the society in the URL, so a term id cannot cross societies.
  */

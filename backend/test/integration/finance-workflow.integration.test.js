@@ -24,11 +24,11 @@
  * defines: the five finance permissions; society_chair holds finance:* at
  * limited_own_scope; society_treasurer holds finance:* at limited_own_scope with
  * finance:approve at "approval"; vice chair, secretary and webmaster hold
- * finance:view only; ieee_member holds nothing; sb_faculty_advisor (the fixture
+ * finance:view only; ieee_member holds nothing; sb_branch_counselor (the fixture
  * administrator) holds everything. Disposable users are inserted directly (bcrypt
  * hash) in the harness's disposable database and removed afterwards.
  *
- * Fixtures: admin (sb_faculty_advisor), chairA (society_chair, society A), chairB,
+ * Fixtures: admin (sb_branch_counselor), chairA (society_chair, society A), chairB,
  * memberA (ieee_member, society A), loner (no society, no role).
  *
  * Every claim is checked against the stored documents. Needs a running harness:
@@ -39,7 +39,11 @@ const { test, describe, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const bcrypt = require("bcryptjs");
 
-const { requireHarnessTarget, deleteDisposableUser, withDatabase } = require("./helpers/target");
+const {
+  requireHarnessTarget,
+  deleteDisposableUser,
+  withDatabase,
+} = require("./helpers/target");
 const { TEST_PASSWORD, USERS } = require("./helpers/fixtures");
 
 const target = requireHarnessTarget();
@@ -53,17 +57,44 @@ const FINANCE_ACTIONS = ["view", "create", "edit", "delete", "approve"];
 
 // Disposable users: key -> { role (legacy User.role), society, roleName (RBAC role) }.
 const DISPOSABLE = {
-  treasurerA: { role: "OFFICE_BEARER", society: A, roleName: "society_treasurer" },
-  treasurer2A: { role: "OFFICE_BEARER", society: A, roleName: "society_treasurer" },
-  treasurerB: { role: "OFFICE_BEARER", society: B, roleName: "society_treasurer" },
-  viceChairA: { role: "OFFICE_BEARER", society: A, roleName: "society_vice_chair" },
-  secretaryA: { role: "OFFICE_BEARER", society: A, roleName: "society_secretary" },
-  webmasterA: { role: "OFFICE_BEARER", society: A, roleName: "society_webmaster" },
+  treasurerA: {
+    role: "OFFICE_BEARER",
+    society: A,
+    roleName: "society_treasurer",
+  },
+  treasurer2A: {
+    role: "OFFICE_BEARER",
+    society: A,
+    roleName: "society_treasurer",
+  },
+  treasurerB: {
+    role: "OFFICE_BEARER",
+    society: B,
+    roleName: "society_treasurer",
+  },
+  viceChairA: {
+    role: "OFFICE_BEARER",
+    society: A,
+    roleName: "society_vice_chair",
+  },
+  secretaryA: {
+    role: "OFFICE_BEARER",
+    society: A,
+    roleName: "society_secretary",
+  },
+  webmasterA: {
+    role: "OFFICE_BEARER",
+    society: A,
+    roleName: "society_webmaster",
+  },
   adminNoRole: { role: "ADMIN", society: null, roleName: null },
   adminMemberRole: { role: "ADMIN", society: null, roleName: "ieee_member" },
 };
 // The login lowercases e-mail addresses, so disposable users are stored lowercase.
-const emailOf = (key) => (USERS[key] ? USERS[key].email : `finance-${key.toLowerCase()}-${RUN}@integration.test`);
+const emailOf = (key) =>
+  USERS[key]
+    ? USERS[key].email
+    : `finance-${key.toLowerCase()}-${RUN}@integration.test`;
 const ids = {}; // disposable key -> user id
 const tokens = {};
 let legacy; // { approved, pending, rejected } raw seeded records
@@ -103,11 +134,19 @@ async function call(key, method, route, body) {
 }
 
 const stored = (id) =>
-  withDatabase(target, (db, ObjectId) => db.collection("transactions").findOne({ _id: new ObjectId(String(id)) }));
-const transactionCount = () => withDatabase(target, (db) => db.collection("transactions").countDocuments({}));
+  withDatabase(target, (db, ObjectId) =>
+    db.collection("transactions").findOne({ _id: new ObjectId(String(id)) }),
+  );
+const transactionCount = () =>
+  withDatabase(target, (db) =>
+    db.collection("transactions").countDocuments({}),
+  );
 const reversalsOf = (id) =>
   withDatabase(target, (db, ObjectId) =>
-    db.collection("transactions").find({ reversalOf: new ObjectId(String(id)) }).toArray(),
+    db
+      .collection("transactions")
+      .find({ reversalOf: new ObjectId(String(id)) })
+      .toArray(),
   );
 
 /** Everything about a record that must never change once approved. */
@@ -139,29 +178,49 @@ const draft = (extra = {}) => ({
 /** Creates a PENDING transaction through the API and returns its id. */
 async function createPending(key, extra = {}) {
   const res = await call(key, "POST", "/transactions", draft(extra));
-  assert.equal(res.status, 201, `could not create a pending transaction as ${key}: ${res.text.slice(0, 200)}`);
+  assert.equal(
+    res.status,
+    201,
+    `could not create a pending transaction as ${key}: ${res.text.slice(0, 200)}`,
+  );
   return res.body.data.id;
 }
 /** Creates and approves (by someone else) and returns the id. */
-async function createApproved(creator = "chairA", approver = "treasurerA", extra = {}) {
+async function createApproved(
+  creator = "chairA",
+  approver = "treasurerA",
+  extra = {},
+) {
   const id = await createPending(creator, extra);
   const res = await call(approver, "PATCH", `/transactions/${id}/approve`);
-  assert.equal(res.status, 200, `could not approve as ${approver}: ${res.text.slice(0, 200)}`);
+  assert.equal(
+    res.status,
+    200,
+    `could not approve as ${approver}: ${res.text.slice(0, 200)}`,
+  );
   return id;
 }
 
 /** budget + approved income - approved expense, computed from the database. */
 async function expectedBalance(societyId) {
   return withDatabase(target, async (db, ObjectId) => {
-    const society = await db.collection("societies").findOne({ _id: new ObjectId(societyId) });
+    const society = await db
+      .collection("societies")
+      .findOne({ _id: new ObjectId(societyId) });
     const rows = await db
       .collection("transactions")
       .aggregate([
-        { $match: { societyId: new ObjectId(societyId), approvalStatus: "APPROVED" } },
+        {
+          $match: {
+            societyId: new ObjectId(societyId),
+            approvalStatus: "APPROVED",
+          },
+        },
         { $group: { _id: "$type", total: { $sum: "$amount" } } },
       ])
       .toArray();
-    const sum = (type) => (rows.find((r) => r._id === type) || { total: 0 }).total;
+    const sum = (type) =>
+      (rows.find((r) => r._id === type) || { total: 0 }).total;
     return society.budget + sum("INCOME") - sum("EXPENSE");
   });
 }
@@ -189,7 +248,9 @@ before(async () => {
         },
         { upsert: true },
       );
-      perm[action] = await db.collection("permissions").findOne({ key: `finance:${action}` });
+      perm[action] = await db
+        .collection("permissions")
+        .findOne({ key: `finance:${action}` });
     }
     const role = async (name, displayName) => {
       await db.collection("roles").updateOne(
@@ -211,16 +272,26 @@ before(async () => {
       return db.collection("roles").findOne({ name });
     };
     const grant = (roleDoc, action, accessLevel) =>
-      db.collection("rolepermissions").updateOne(
-        { role: roleDoc._id, permission: perm[action]._id },
-        { $set: { accessLevel } },
-        { upsert: true },
-      );
+      db
+        .collection("rolepermissions")
+        .updateOne(
+          { role: roleDoc._id, permission: perm[action]._id },
+          { $set: { accessLevel } },
+          { upsert: true },
+        );
 
-    const chair = await db.collection("roles").findOne({ name: "society_chair" });
-    for (const action of FINANCE_ACTIONS) await grant(chair, action, "limited_own_scope");
+    const chair = await db
+      .collection("roles")
+      .findOne({ name: "society_chair" });
+    for (const action of FINANCE_ACTIONS)
+      await grant(chair, action, "limited_own_scope");
     const treasurer = await role("society_treasurer", "Society Treasurer");
-    for (const action of FINANCE_ACTIONS) await grant(treasurer, action, action === "approve" ? "approval" : "limited_own_scope");
+    for (const action of FINANCE_ACTIONS)
+      await grant(
+        treasurer,
+        action,
+        action === "approve" ? "approval" : "limited_own_scope",
+      );
     for (const [name, label] of [
       ["society_vice_chair", "Society Vice Chair"],
       ["society_secretary", "Society Secretary"],
@@ -243,7 +314,9 @@ before(async () => {
       });
       ids[key] = String(inserted.insertedId);
       if (spec.roleName) {
-        const roleDoc = await db.collection("roles").findOne({ name: spec.roleName });
+        const roleDoc = await db
+          .collection("roles")
+          .findOne({ name: spec.roleName });
         await db.collection("userroles").insertOne({
           user: inserted.insertedId,
           role: roleDoc._id,
@@ -268,18 +341,35 @@ before(async () => {
       updatedAt: new Date("2025-01-01T00:00:00Z"),
       ...extra,
     });
-    const approved = await db.collection("transactions").insertOne(legacyDoc("APPROVED", { approvedBy: new ObjectId(users.chairA.id) }));
-    const pending = await db.collection("transactions").insertOne(legacyDoc("PENDING"));
-    const rejected = await db.collection("transactions").insertOne(legacyDoc("REJECTED"));
-    legacy = { approved: String(approved.insertedId), pending: String(pending.insertedId), rejected: String(rejected.insertedId) };
+    const approved = await db
+      .collection("transactions")
+      .insertOne(
+        legacyDoc("APPROVED", { approvedBy: new ObjectId(users.chairA.id) }),
+      );
+    const pending = await db
+      .collection("transactions")
+      .insertOne(legacyDoc("PENDING"));
+    const rejected = await db
+      .collection("transactions")
+      .insertOne(legacyDoc("REJECTED"));
+    legacy = {
+      approved: String(approved.insertedId),
+      pending: String(pending.insertedId),
+      rejected: String(rejected.insertedId),
+    };
   });
 });
 
 after(async () => {
   await withDatabase(target, (db, ObjectId) =>
-    db.collection("userroles").deleteMany({ user: { $in: Object.values(ids).map((id) => new ObjectId(id)) } }),
+    db
+      .collection("userroles")
+      .deleteMany({
+        user: { $in: Object.values(ids).map((id) => new ObjectId(id)) },
+      }),
   );
-  for (const key of Object.keys(ids)) await deleteDisposableUser(target, ids[key], emailOf(key));
+  for (const key of Object.keys(ids))
+    await deleteDisposableUser(target, ids[key], emailOf(key));
 });
 
 // ---- existing data is untouched ------------------------------------------------
@@ -430,7 +520,12 @@ describe("authorization: no finance permission", () => {
         openingBalance: 0,
         closingBalance: 0,
         status: "OPEN",
-        handoverChecklist: { reportsSubmitted: false, balanceReconciled: false, assetsTransferred: false, notes: "" },
+        handoverChecklist: {
+          reportsSubmitted: false,
+          balanceReconciled: false,
+          assetsTransferred: false,
+          notes: "",
+        },
         createdAt: new Date(),
         updatedAt: new Date(),
       });
@@ -442,24 +537,53 @@ describe("authorization: no finance permission", () => {
 
       const list = await call("adminNoRole", "GET", "/transactions");
       assert.equal(list.status, 200, list.text.slice(0, 200));
-      assert.ok(list.body.data.every((t) => String(t.societyId?.id ?? t.societyId) === A), "only society A's transactions");
-      assert.ok(list.body.data.some((t) => String(t.id) === String(idA)), "society A's own transaction is included");
+      assert.ok(
+        list.body.data.every(
+          (t) => String(t.societyId?.id ?? t.societyId) === A,
+        ),
+        "only society A's transactions",
+      );
+      assert.ok(
+        list.body.data.some((t) => String(t.id) === String(idA)),
+        "society A's own transaction is included",
+      );
 
-      const ownSociety = await call("adminNoRole", "GET", `/transactions/society/${A}`);
+      const ownSociety = await call(
+        "adminNoRole",
+        "GET",
+        `/transactions/society/${A}`,
+      );
       assert.equal(ownSociety.status, 200);
-      const foreignSociety = await call("adminNoRole", "GET", `/transactions/society/${B}`);
+      const foreignSociety = await call(
+        "adminNoRole",
+        "GET",
+        `/transactions/society/${B}`,
+      );
       assert.equal(foreignSociety.status, 403);
 
       const ownTx = await call("adminNoRole", "GET", `/transactions/${idA}`);
       assert.equal(ownTx.status, 200);
-      const foreignTx = await call("adminNoRole", "GET", `/transactions/${idB}`);
+      const foreignTx = await call(
+        "adminNoRole",
+        "GET",
+        `/transactions/${idB}`,
+      );
       assert.equal(foreignTx.status, 403);
 
       // The exception is view-only (D-36): mutating still needs the real permission.
-      const create = await call("adminNoRole", "POST", "/transactions", draft({ societyId: A }));
+      const create = await call(
+        "adminNoRole",
+        "POST",
+        "/transactions",
+        draft({ societyId: A }),
+      );
       assert.equal(create.status, 403);
     } finally {
-      await withDatabase(target, (db, ObjectId) => db.collection("societyterms").deleteOne({ _id: new ObjectId(String(termId)) }));
+      await withDatabase(target, (db, ObjectId) =>
+        db
+          .collection("societyterms")
+          .deleteOne({ _id: new ObjectId(String(termId)) }),
+      );
     }
   });
 
@@ -493,14 +617,23 @@ describe("authorization: society isolation", () => {
     ]) {
       const res = await call("treasurerB", method, route, body);
 
-      assert.equal(res.status, 403, `${method} ${route}: ${res.text.slice(0, 160)}`);
+      assert.equal(
+        res.status,
+        403,
+        `${method} ${route}: ${res.text.slice(0, 160)}`,
+      );
     }
     assert.equal(await transactionCount(), count);
     assert.deepEqual(await stored(id), before);
   });
 
   test("a society-less user holding no role cannot reach any society", async () => {
-    const res = await call("loner", "POST", "/transactions", draft({ societyId: A }));
+    const res = await call(
+      "loner",
+      "POST",
+      "/transactions",
+      draft({ societyId: A }),
+    );
 
     assert.equal(res.status, 403);
   });
@@ -510,7 +643,12 @@ describe("authorization: society isolation", () => {
 
 describe("creation", () => {
   test("a new transaction is PENDING, created by the caller, with no approver", async () => {
-    const res = await call("chairA", "POST", "/transactions", draft({ societyId: A }));
+    const res = await call(
+      "chairA",
+      "POST",
+      "/transactions",
+      draft({ societyId: A }),
+    );
 
     assert.equal(res.status, 201, res.text.slice(0, 300));
     assert.equal(res.body.success, true);
@@ -563,7 +701,12 @@ describe("creation", () => {
   test("the society defaults to the caller's; an administrator must name one", async () => {
     const own = await call("chairA", "POST", "/transactions", draft());
     const adminNone = await call("admin", "POST", "/transactions", draft());
-    const adminNamed = await call("admin", "POST", "/transactions", draft({ societyId: B }));
+    const adminNamed = await call(
+      "admin",
+      "POST",
+      "/transactions",
+      draft({ societyId: B }),
+    );
 
     assert.equal(own.status, 201, own.text.slice(0, 200));
     assert.equal(String((await stored(own.body.data.id)).societyId), A);
@@ -576,10 +719,30 @@ describe("creation", () => {
   test("invalid and unauthorized societies create nothing", async () => {
     const count = await transactionCount();
 
-    const foreign = await call("chairA", "POST", "/transactions", draft({ societyId: B }));
-    const malformed = await call("admin", "POST", "/transactions", draft({ societyId: "not-an-object-id" }));
-    const arrayId = await call("admin", "POST", "/transactions", draft({ societyId: [A] }));
-    const missing = await call("admin", "POST", "/transactions", draft({ societyId: MISSING }));
+    const foreign = await call(
+      "chairA",
+      "POST",
+      "/transactions",
+      draft({ societyId: B }),
+    );
+    const malformed = await call(
+      "admin",
+      "POST",
+      "/transactions",
+      draft({ societyId: "not-an-object-id" }),
+    );
+    const arrayId = await call(
+      "admin",
+      "POST",
+      "/transactions",
+      draft({ societyId: [A] }),
+    );
+    const missing = await call(
+      "admin",
+      "POST",
+      "/transactions",
+      draft({ societyId: MISSING }),
+    );
 
     assert.equal(foreign.status, 403);
     assert.equal(malformed.status, 400);
@@ -591,8 +754,17 @@ describe("creation", () => {
   test("invalid amounts and missing fields are still rejected", async () => {
     const count = await transactionCount();
 
-    const negative = await call("chairA", "POST", "/transactions", draft({ amount: -5 }));
-    const noCategory = await call("chairA", "POST", "/transactions", { type: "INCOME", amount: 1, description: "x" });
+    const negative = await call(
+      "chairA",
+      "POST",
+      "/transactions",
+      draft({ amount: -5 }),
+    );
+    const noCategory = await call("chairA", "POST", "/transactions", {
+      type: "INCOME",
+      amount: 1,
+      description: "x",
+    });
 
     assert.equal(negative.status, 400);
     assert.equal(noCategory.status, 400);
@@ -607,7 +779,11 @@ describe("approval", () => {
     const id = await createPending("chairA", { type: "INCOME", amount: 40 });
     const before = await reportedBalance(A);
 
-    const res = await call("treasurerA", "PATCH", `/transactions/${id}/approve`);
+    const res = await call(
+      "treasurerA",
+      "PATCH",
+      `/transactions/${id}/approve`,
+    );
 
     assert.equal(res.status, 200, res.text.slice(0, 300));
     assert.equal(res.body.data.approvalStatus, "APPROVED");
@@ -646,7 +822,13 @@ describe("approval", () => {
     const id = await createPending("chairA");
     const before = await stored(id);
 
-    for (const key of ["memberA", "viceChairA", "secretaryA", "webmasterA", "adminNoRole"]) {
+    for (const key of [
+      "memberA",
+      "viceChairA",
+      "secretaryA",
+      "webmasterA",
+      "adminNoRole",
+    ]) {
       const approve = await call(key, "PATCH", `/transactions/${id}/approve`);
       const reject = await call(key, "PATCH", `/transactions/${id}/reject`);
 
@@ -664,7 +846,10 @@ describe("approval", () => {
       const res = await call(key, "PATCH", `/transactions/${id}/approve`);
 
       assert.equal(res.status, 403, key);
-      assert.equal(res.body.message, "You cannot approve a transaction you created");
+      assert.equal(
+        res.body.message,
+        "You cannot approve a transaction you created",
+      );
       assert.deepEqual(await stored(id), before);
     }
   });
@@ -686,7 +871,11 @@ describe("approval", () => {
     const id = await createPending("admin", { societyId: A });
     const before = await stored(id);
 
-    const res = await call("adminNoRole", "PATCH", `/transactions/${id}/approve`);
+    const res = await call(
+      "adminNoRole",
+      "PATCH",
+      `/transactions/${id}/approve`,
+    );
 
     assert.equal(res.status, 403);
     assert.deepEqual(await stored(id), before);
@@ -697,9 +886,21 @@ describe("approval", () => {
     const before = await stored(id);
     const count = await transactionCount();
 
-    const foreign = await call("treasurerB", "PATCH", `/transactions/${id}/approve`);
-    const malformed = await call("treasurerA", "PATCH", "/transactions/not-an-object-id/approve");
-    const missing = await call("treasurerA", "PATCH", `/transactions/${MISSING}/approve`);
+    const foreign = await call(
+      "treasurerB",
+      "PATCH",
+      `/transactions/${id}/approve`,
+    );
+    const malformed = await call(
+      "treasurerA",
+      "PATCH",
+      "/transactions/not-an-object-id/approve",
+    );
+    const missing = await call(
+      "treasurerA",
+      "PATCH",
+      `/transactions/${MISSING}/approve`,
+    );
 
     assert.equal(foreign.status, 403);
     assert.equal(malformed.status, 400);
@@ -710,7 +911,11 @@ describe("approval", () => {
   });
 
   test("a legacy pending record without a creator can be decided by an approver", async () => {
-    const res = await call("treasurerA", "PATCH", `/transactions/${legacy.pending}/approve`);
+    const res = await call(
+      "treasurerA",
+      "PATCH",
+      `/transactions/${legacy.pending}/approve`,
+    );
 
     assert.equal(res.status, 200, res.text.slice(0, 200));
     assert.equal((await stored(legacy.pending)).approvalStatus, "APPROVED");
@@ -742,12 +947,29 @@ describe("state transitions and concurrency", () => {
     const beforeApproved = await stored(approved);
     const beforeRejected = await stored(rejected);
 
-    const again = await call("treasurer2A", "PATCH", `/transactions/${approved}/approve`);
-    const flip = await call("treasurer2A", "PATCH", `/transactions/${approved}/reject`);
-    const revive = await call("treasurer2A", "PATCH", `/transactions/${rejected}/approve`);
-    const rereject = await call("treasurer2A", "PATCH", `/transactions/${rejected}/reject`);
+    const again = await call(
+      "treasurer2A",
+      "PATCH",
+      `/transactions/${approved}/approve`,
+    );
+    const flip = await call(
+      "treasurer2A",
+      "PATCH",
+      `/transactions/${approved}/reject`,
+    );
+    const revive = await call(
+      "treasurer2A",
+      "PATCH",
+      `/transactions/${rejected}/approve`,
+    );
+    const rereject = await call(
+      "treasurer2A",
+      "PATCH",
+      `/transactions/${rejected}/reject`,
+    );
 
-    for (const res of [again, flip, revive, rereject]) assert.equal(res.status, 409, res.text.slice(0, 160));
+    for (const res of [again, flip, revive, rereject])
+      assert.equal(res.status, 409, res.text.slice(0, 160));
     assert.deepEqual(await stored(approved), beforeApproved);
     assert.deepEqual(await stored(rejected), beforeRejected);
   });
@@ -766,7 +988,13 @@ describe("state transitions and concurrency", () => {
     assert.equal(results.filter((r) => r.status === 409).length, 2);
     const doc = await stored(id);
     assert.equal(doc.approvalStatus, "APPROVED");
-    assert.equal(String(doc.decidedBy), String(winners[0].body.data.approvedBy._id ?? winners[0].body.data.approvedBy.id));
+    assert.equal(
+      String(doc.decidedBy),
+      String(
+        winners[0].body.data.approvedBy._id ??
+          winners[0].body.data.approvedBy.id,
+      ),
+    );
     assert.equal(String(doc.approvedBy), String(doc.decidedBy));
   });
 
@@ -783,8 +1011,14 @@ describe("state transitions and concurrency", () => {
     const doc = await stored(id);
     const winnerApproved = approve.status === 200;
     assert.equal(doc.approvalStatus, winnerApproved ? "APPROVED" : "REJECTED");
-    assert.equal(String(doc.decidedBy), idOf(winnerApproved ? "treasurerA" : "treasurer2A"));
-    assert.equal(await reportedBalance(A), winnerApproved ? before + 321 : before);
+    assert.equal(
+      String(doc.decidedBy),
+      idOf(winnerApproved ? "treasurerA" : "treasurer2A"),
+    );
+    assert.equal(
+      await reportedBalance(A),
+      winnerApproved ? before + 321 : before,
+    );
   });
 
   test("an edit racing an approval cannot change an approved record", async () => {
@@ -845,10 +1079,22 @@ describe("pending records: edit and delete", () => {
     const id = await createPending("chairA");
     const before = await stored(id);
 
-    const negative = await call("chairA", "PUT", `/transactions/${id}`, { amount: -1 });
-    const badType = await call("chairA", "PUT", `/transactions/${id}`, { type: "TRANSFER", amount: 5 });
-    const malformed = await call("chairA", "PUT", "/transactions/not-an-object-id", { amount: 1 });
-    const missing = await call("chairA", "PUT", `/transactions/${MISSING}`, { amount: 1 });
+    const negative = await call("chairA", "PUT", `/transactions/${id}`, {
+      amount: -1,
+    });
+    const badType = await call("chairA", "PUT", `/transactions/${id}`, {
+      type: "TRANSFER",
+      amount: 5,
+    });
+    const malformed = await call(
+      "chairA",
+      "PUT",
+      "/transactions/not-an-object-id",
+      { amount: 1 },
+    );
+    const missing = await call("chairA", "PUT", `/transactions/${MISSING}`, {
+      amount: 1,
+    });
 
     assert.equal(negative.status, 400);
     assert.equal(badType.status, 400);
@@ -860,7 +1106,10 @@ describe("pending records: edit and delete", () => {
 
 describe("approved and rejected records are immutable", () => {
   test("an approved transaction cannot be edited or hard-deleted, by anyone", async () => {
-    const id = await createApproved("chairA", "treasurerA", { type: "INCOME", amount: 60 });
+    const id = await createApproved("chairA", "treasurerA", {
+      type: "INCOME",
+      amount: 60,
+    });
     const before = approvedSnapshot(await stored(id));
     const balance = await reportedBalance(A);
 
@@ -888,7 +1137,9 @@ describe("approved and rejected records are immutable", () => {
     await call("treasurerA", "PATCH", `/transactions/${id}/reject`);
     const before = await stored(id);
 
-    const edit = await call("chairA", "PUT", `/transactions/${id}`, { amount: 1 });
+    const edit = await call("chairA", "PUT", `/transactions/${id}`, {
+      amount: 1,
+    });
     const remove = await call("admin", "DELETE", `/transactions/${id}`);
 
     assert.equal(edit.status, 409);
@@ -899,8 +1150,17 @@ describe("approved and rejected records are immutable", () => {
   test("a legacy approved record is protected the same way", async () => {
     const before = await stored(legacy.approved);
 
-    const edit = await call("chairA", "PUT", `/transactions/${legacy.approved}`, { amount: 1 });
-    const remove = await call("admin", "DELETE", `/transactions/${legacy.approved}`);
+    const edit = await call(
+      "chairA",
+      "PUT",
+      `/transactions/${legacy.approved}`,
+      { amount: 1 },
+    );
+    const remove = await call(
+      "admin",
+      "DELETE",
+      `/transactions/${legacy.approved}`,
+    );
 
     assert.equal(edit.status, 409);
     assert.equal(remove.status, 409);
@@ -912,11 +1172,16 @@ describe("approved and rejected records are immutable", () => {
 
 describe("reversals", () => {
   test("a reversal is a separate pending record linked to the original, which stays untouched", async () => {
-    const id = await createApproved("chairA", "treasurerA", { type: "EXPENSE", amount: 90 });
+    const id = await createApproved("chairA", "treasurerA", {
+      type: "EXPENSE",
+      amount: 90,
+    });
     const original = approvedSnapshot(await stored(id));
     const balance = await reportedBalance(A);
 
-    const res = await call("chairA", "POST", `/transactions/${id}/reverse`, { reason: "entered twice" });
+    const res = await call("chairA", "POST", `/transactions/${id}/reverse`, {
+      reason: "entered twice",
+    });
 
     assert.equal(res.status, 201, res.text.slice(0, 300));
     const reversal = await stored(res.body.data.id);
@@ -928,17 +1193,34 @@ describe("reversals", () => {
     assert.equal(String(reversal.createdBy), users.chairA.id);
     assert.equal(reversal.approvedBy, null);
     assert.equal(reversal.notes, "entered twice");
-    assert.equal(approvedSnapshot(await stored(id)), original, "the original was modified");
-    assert.equal(await reportedBalance(A), balance, "a pending reversal changed the balance");
+    assert.equal(
+      approvedSnapshot(await stored(id)),
+      original,
+      "the original was modified",
+    );
+    assert.equal(
+      await reportedBalance(A),
+      balance,
+      "a pending reversal changed the balance",
+    );
   });
 
   test("an approved reversal cancels the original's effect on the balance", async () => {
     const start = await reportedBalance(A);
-    const id = await createApproved("chairA", "treasurerA", { type: "EXPENSE", amount: 55 });
+    const id = await createApproved("chairA", "treasurerA", {
+      type: "EXPENSE",
+      amount: 55,
+    });
     assert.equal(await reportedBalance(A), start - 55);
-    const reversal = (await call("chairA", "POST", `/transactions/${id}/reverse`, {})).body.data.id;
+    const reversal = (
+      await call("chairA", "POST", `/transactions/${id}/reverse`, {})
+    ).body.data.id;
 
-    const approved = await call("treasurerA", "PATCH", `/transactions/${reversal}/approve`);
+    const approved = await call(
+      "treasurerA",
+      "PATCH",
+      `/transactions/${reversal}/approve`,
+    );
 
     assert.equal(approved.status, 200, approved.text.slice(0, 200));
     assert.equal(await reportedBalance(A), start);
@@ -947,28 +1229,59 @@ describe("reversals", () => {
 
   test("a reversal follows the approval rules: a non-admin creator cannot approve their own, an administrator can", async () => {
     const id = await createApproved();
-    const mine = (await call("chairA", "POST", `/transactions/${id}/reverse`, {})).body.data.id;
+    const mine = (
+      await call("chairA", "POST", `/transactions/${id}/reverse`, {})
+    ).body.data.id;
     const own = await call("chairA", "PATCH", `/transactions/${mine}/approve`);
     assert.equal(own.status, 403);
     assert.equal((await stored(mine)).approvalStatus, "PENDING");
 
-    const rejected = await call("treasurerA", "PATCH", `/transactions/${mine}/reject`);
+    const rejected = await call(
+      "treasurerA",
+      "PATCH",
+      `/transactions/${mine}/reject`,
+    );
     assert.equal(rejected.status, 200);
 
-    const second = (await call("admin", "POST", `/transactions/${id}/reverse`, {})).body.data.id;
-    const adminOwn = await call("admin", "PATCH", `/transactions/${second}/approve`);
+    const second = (
+      await call("admin", "POST", `/transactions/${id}/reverse`, {})
+    ).body.data.id;
+    const adminOwn = await call(
+      "admin",
+      "PATCH",
+      `/transactions/${second}/approve`,
+    );
     assert.equal(adminOwn.status, 200, adminOwn.text.slice(0, 200));
   });
 
   test("an original can be reversed only once, sequentially", async () => {
     const id = await createApproved();
-    const first = await call("chairA", "POST", `/transactions/${id}/reverse`, {});
+    const first = await call(
+      "chairA",
+      "POST",
+      `/transactions/${id}/reverse`,
+      {},
+    );
     assert.equal(first.status, 201);
 
-    const pendingDuplicate = await call("treasurerA", "POST", `/transactions/${id}/reverse`, {});
+    const pendingDuplicate = await call(
+      "treasurerA",
+      "POST",
+      `/transactions/${id}/reverse`,
+      {},
+    );
     assert.equal(pendingDuplicate.status, 409);
-    await call("treasurerA", "PATCH", `/transactions/${first.body.data.id}/approve`);
-    const approvedDuplicate = await call("treasurerA", "POST", `/transactions/${id}/reverse`, {});
+    await call(
+      "treasurerA",
+      "PATCH",
+      `/transactions/${first.body.data.id}/approve`,
+    );
+    const approvedDuplicate = await call(
+      "treasurerA",
+      "POST",
+      `/transactions/${id}/reverse`,
+      {},
+    );
     assert.equal(approvedDuplicate.status, 409);
 
     assert.equal((await reversalsOf(id)).length, 1);
@@ -984,24 +1297,48 @@ describe("reversals", () => {
       call("treasurer2A", "POST", `/transactions/${id}/reverse`, {}),
     ]);
 
-    assert.equal(results.filter((r) => r.status === 201).length, 1, results.map((r) => r.status).join(","));
+    assert.equal(
+      results.filter((r) => r.status === 201).length,
+      1,
+      results.map((r) => r.status).join(","),
+    );
     assert.equal(results.filter((r) => r.status === 409).length, 3);
     assert.equal((await reversalsOf(id)).length, 1);
   });
 
   test("a rejected or deleted reversal frees the original for another attempt", async () => {
     const id = await createApproved();
-    const first = (await call("chairA", "POST", `/transactions/${id}/reverse`, {})).body.data.id;
+    const first = (
+      await call("chairA", "POST", `/transactions/${id}/reverse`, {})
+    ).body.data.id;
     await call("treasurerA", "PATCH", `/transactions/${first}/reject`);
 
-    const retry = await call("chairA", "POST", `/transactions/${id}/reverse`, {});
+    const retry = await call(
+      "chairA",
+      "POST",
+      `/transactions/${id}/reverse`,
+      {},
+    );
     assert.equal(retry.status, 201, retry.text.slice(0, 200));
-    const removed = await call("chairA", "DELETE", `/transactions/${retry.body.data.id}`);
+    const removed = await call(
+      "chairA",
+      "DELETE",
+      `/transactions/${retry.body.data.id}`,
+    );
     assert.equal(removed.status, 200);
-    const again = await call("chairA", "POST", `/transactions/${id}/reverse`, {});
+    const again = await call(
+      "chairA",
+      "POST",
+      `/transactions/${id}/reverse`,
+      {},
+    );
     assert.equal(again.status, 201, again.text.slice(0, 200));
 
-    assert.equal((await stored(first)).approvalStatus, "REJECTED", "the rejected reversal was not kept");
+    assert.equal(
+      (await stored(first)).approvalStatus,
+      "REJECTED",
+      "the rejected reversal was not kept",
+    );
   });
 
   test("only approved, non-reversal transactions can be reversed", async () => {
@@ -1009,12 +1346,19 @@ describe("reversals", () => {
     const rejected = await createPending("chairA");
     await call("treasurerA", "PATCH", `/transactions/${rejected}/reject`);
     const approved = await createApproved();
-    const reversal = (await call("chairA", "POST", `/transactions/${approved}/reverse`, {})).body.data.id;
+    const reversal = (
+      await call("chairA", "POST", `/transactions/${approved}/reverse`, {})
+    ).body.data.id;
     await call("treasurerA", "PATCH", `/transactions/${reversal}/approve`);
     const count = await transactionCount();
 
     for (const target of [pending, rejected, reversal]) {
-      const res = await call("chairA", "POST", `/transactions/${target}/reverse`, {});
+      const res = await call(
+        "chairA",
+        "POST",
+        `/transactions/${target}/reverse`,
+        {},
+      );
 
       assert.equal(res.status, 409, target);
     }
@@ -1022,7 +1366,10 @@ describe("reversals", () => {
   });
 
   test("a reversal's amount, type and society cannot be chosen by the client", async () => {
-    const id = await createApproved("chairA", "treasurerA", { type: "INCOME", amount: 12 });
+    const id = await createApproved("chairA", "treasurerA", {
+      type: "INCOME",
+      amount: 12,
+    });
 
     const res = await call("chairA", "POST", `/transactions/${id}/reverse`, {
       amount: 1,
@@ -1047,12 +1394,42 @@ describe("reversals", () => {
     const id = await createApproved();
     const count = await transactionCount();
 
-    const malformed = await call("chairA", "POST", "/transactions/not-an-object-id/reverse", {});
-    const missing = await call("chairA", "POST", `/transactions/${MISSING}/reverse`, {});
-    const foreign = await call("treasurerB", "POST", `/transactions/${id}/reverse`, {});
-    const noPermission = await call("viceChairA", "POST", `/transactions/${id}/reverse`, {});
-    const noRole = await call("memberA", "POST", `/transactions/${id}/reverse`, {});
-    const badReason = await call("chairA", "POST", `/transactions/${id}/reverse`, { reason: { a: 1 } });
+    const malformed = await call(
+      "chairA",
+      "POST",
+      "/transactions/not-an-object-id/reverse",
+      {},
+    );
+    const missing = await call(
+      "chairA",
+      "POST",
+      `/transactions/${MISSING}/reverse`,
+      {},
+    );
+    const foreign = await call(
+      "treasurerB",
+      "POST",
+      `/transactions/${id}/reverse`,
+      {},
+    );
+    const noPermission = await call(
+      "viceChairA",
+      "POST",
+      `/transactions/${id}/reverse`,
+      {},
+    );
+    const noRole = await call(
+      "memberA",
+      "POST",
+      `/transactions/${id}/reverse`,
+      {},
+    );
+    const badReason = await call(
+      "chairA",
+      "POST",
+      `/transactions/${id}/reverse`,
+      { reason: { a: 1 } },
+    );
 
     assert.equal(malformed.status, 400);
     assert.equal(missing.status, 404);
@@ -1064,7 +1441,12 @@ describe("reversals", () => {
   });
 
   test("a legacy approved record can be reversed", async () => {
-    const res = await call("chairA", "POST", `/transactions/${legacy.approved}/reverse`, {});
+    const res = await call(
+      "chairA",
+      "POST",
+      `/transactions/${legacy.approved}/reverse`,
+      {},
+    );
 
     assert.equal(res.status, 201, res.text.slice(0, 300));
     assert.equal((await stored(legacy.approved)).approvalStatus, "APPROVED");
@@ -1073,10 +1455,14 @@ describe("reversals", () => {
 
   test("a reversal itself cannot be edited", async () => {
     const id = await createApproved();
-    const reversal = (await call("chairA", "POST", `/transactions/${id}/reverse`, {})).body.data.id;
+    const reversal = (
+      await call("chairA", "POST", `/transactions/${id}/reverse`, {})
+    ).body.data.id;
     const before = await stored(reversal);
 
-    const res = await call("chairA", "PUT", `/transactions/${reversal}`, { amount: 1 });
+    const res = await call("chairA", "PUT", `/transactions/${reversal}`, {
+      amount: 1,
+    });
 
     assert.equal(res.status, 409);
     assert.deepEqual(await stored(reversal), before);
@@ -1089,11 +1475,23 @@ describe("balances and dashboards count approved transactions only", () => {
   test("every path agrees with the approved-only figure computed from the database", async () => {
     // A mix of statuses across both societies.
     await createPending("chairA", { type: "INCOME", amount: 1000 });
-    const rejected = await createPending("chairA", { type: "INCOME", amount: 2000 });
+    const rejected = await createPending("chairA", {
+      type: "INCOME",
+      amount: 2000,
+    });
     await call("treasurerA", "PATCH", `/transactions/${rejected}/reject`);
-    await createApproved("chairA", "treasurerA", { type: "INCOME", amount: 300 });
-    await createApproved("chairA", "treasurerA", { type: "EXPENSE", amount: 120 });
-    await createApproved("chairB", "treasurerB", { type: "INCOME", amount: 70 });
+    await createApproved("chairA", "treasurerA", {
+      type: "INCOME",
+      amount: 300,
+    });
+    await createApproved("chairA", "treasurerA", {
+      type: "EXPENSE",
+      amount: 120,
+    });
+    await createApproved("chairB", "treasurerB", {
+      type: "INCOME",
+      amount: 70,
+    });
 
     const expectedA = await expectedBalance(A);
     const expectedB = await expectedBalance(B);
@@ -1103,22 +1501,51 @@ describe("balances and dashboards count approved transactions only", () => {
 
     const society = await call("chairA", "GET", `/dashboard/society/${A}`);
     assert.equal(society.status, 200, society.text.slice(0, 200));
-    assert.equal(society.body.data.summary.balance, expectedA, "society dashboard summary");
-    assert.equal(society.body.data.society.balance, expectedA, "society dashboard society");
+    assert.equal(
+      society.body.data.summary.balance,
+      expectedA,
+      "society dashboard summary",
+    );
+    assert.equal(
+      society.body.data.society.balance,
+      expectedA,
+      "society dashboard society",
+    );
 
     const overall = await call("admin", "GET", "/dashboard");
     assert.equal(overall.status, 200, overall.text.slice(0, 200));
     const totals = await withDatabase(target, async (db) => {
       const rows = await db
         .collection("transactions")
-        .aggregate([{ $match: { approvalStatus: "APPROVED" } }, { $group: { _id: "$type", total: { $sum: "$amount" }, count: { $sum: 1 } } }])
+        .aggregate([
+          { $match: { approvalStatus: "APPROVED" } },
+          {
+            $group: {
+              _id: "$type",
+              total: { $sum: "$amount" },
+              count: { $sum: 1 },
+            },
+          },
+        ])
         .toArray();
-      const get = (type) => rows.find((r) => r._id === type) || { total: 0, count: 0 };
+      const get = (type) =>
+        rows.find((r) => r._id === type) || { total: 0, count: 0 };
       return { income: get("INCOME"), expense: get("EXPENSE") };
     });
-    assert.equal(overall.body.data.summary.totalIncome, totals.income.total, "dashboard income");
-    assert.equal(overall.body.data.summary.totalExpense, totals.expense.total, "dashboard expense");
-    assert.equal(overall.body.data.summary.transactionCount, totals.income.count + totals.expense.count);
+    assert.equal(
+      overall.body.data.summary.totalIncome,
+      totals.income.total,
+      "dashboard income",
+    );
+    assert.equal(
+      overall.body.data.summary.totalExpense,
+      totals.expense.total,
+      "dashboard expense",
+    );
+    assert.equal(
+      overall.body.data.summary.transactionCount,
+      totals.income.count + totals.expense.count,
+    );
   });
 
   test("pending and rejected transactions stay visible to authorized users for workflow management", async () => {
@@ -1126,13 +1553,28 @@ describe("balances and dashboards count approved transactions only", () => {
     const rejected = await createPending("chairA");
     await call("treasurerA", "PATCH", `/transactions/${rejected}/reject`);
 
-    const all = await call("viceChairA", "GET", `/transactions/society/${A}?limit=1000`);
-    const onlyPending = await call("viceChairA", "GET", `/transactions/society/${A}?approvalStatus=PENDING&limit=1000`);
-    const invalid = await call("viceChairA", "GET", `/transactions/society/${A}?approvalStatus=BOGUS`);
+    const all = await call(
+      "viceChairA",
+      "GET",
+      `/transactions/society/${A}?limit=1000`,
+    );
+    const onlyPending = await call(
+      "viceChairA",
+      "GET",
+      `/transactions/society/${A}?approvalStatus=PENDING&limit=1000`,
+    );
+    const invalid = await call(
+      "viceChairA",
+      "GET",
+      `/transactions/society/${A}?approvalStatus=BOGUS`,
+    );
 
     const idsOfAll = all.body.data.map((t) => t.id);
     assert.ok(idsOfAll.includes(pending) && idsOfAll.includes(rejected));
-    assert.ok(onlyPending.body.data.length >= 1 && onlyPending.body.data.every((t) => t.approvalStatus === "PENDING"));
+    assert.ok(
+      onlyPending.body.data.length >= 1 &&
+        onlyPending.body.data.every((t) => t.approvalStatus === "PENDING"),
+    );
     assert.ok(onlyPending.body.data.some((t) => t.id === pending));
     assert.equal(invalid.status, 400);
   });
@@ -1145,7 +1587,11 @@ describe("regression: the existing response contracts", () => {
     const list = await call("chairA", "GET", `/transactions/society/${A}`);
     const item = await call("chairA", "GET", `/transactions/${id}`);
 
-    assert.deepEqual(Object.keys(list.body).sort(), ["count", "data", "success"]);
+    assert.deepEqual(Object.keys(list.body).sort(), [
+      "count",
+      "data",
+      "success",
+    ]);
     assert.equal(list.body.count, list.body.data.length);
     assert.deepEqual(Object.keys(item.body).sort(), ["data", "success"]);
     assert.equal(item.body.data.id, id);
@@ -1153,7 +1599,11 @@ describe("regression: the existing response contracts", () => {
   });
 
   test("a malformed or unknown id on the item route is a clean 400 / 404", async () => {
-    const malformed = await call("chairA", "GET", "/transactions/not-an-object-id");
+    const malformed = await call(
+      "chairA",
+      "GET",
+      "/transactions/not-an-object-id",
+    );
     const missing = await call("chairA", "GET", `/transactions/${MISSING}`);
 
     assert.equal(malformed.status, 400);

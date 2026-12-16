@@ -72,7 +72,7 @@ const requirePermission = (module, action) => {
       if (
         resolved.scope.type === "society" &&
         !resolved.scope.societyId &&
-        resolved.role !== "sb_faculty_advisor"
+        resolved.role !== "sb_branch_counselor"
       ) {
         await logAudit({
           user: userId,
@@ -185,10 +185,10 @@ const requireRole = (...roleNames) => {
 };
 
 /**
- * Shortcut middleware to require Super Admin (SB Faculty Advisor) role.
+ * Shortcut middleware to require Super Admin (SB Branch Counselor) role.
  */
 const requireSuperAdmin = async (req, res, next) => {
-  return requireRole("sb_faculty_advisor", "local_advisory_committee")(
+  return requireRole("sb_branch_counselor", "local_advisory_committee")(
     req,
     res,
     next,
@@ -216,7 +216,7 @@ const attachScope = (fieldName = "society") => {
         req.userRole || (await resolvePermissions(req.user._id)).role;
 
       if (
-        userRole === "sb_faculty_advisor" ||
+        userRole === "sb_branch_counselor" ||
         userScope.type === "global" ||
         // Branch officers read every unit but change only their own.
         (userScope.type === "student_branch" &&
@@ -240,7 +240,7 @@ const attachScope = (fieldName = "society") => {
  * Checks whether a given societyId is permitted under the scope previously
  * computed by `attachScope` (available as `req.scopeFilter`). An empty
  * scopeFilter means the caller's role has global/unrestricted access
- * (e.g. sb_faculty_advisor). Use this to authorize access to a specific
+ * (e.g. sb_branch_counselor). Use this to authorize access to a specific
  * resource once its owning societyId is known (from a query/body param
  * for list/create, or from the fetched resource itself for detail/edit/
  * delete), rather than trusting a client-supplied societyId directly.

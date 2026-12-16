@@ -38,7 +38,8 @@ const typingTarget = (payload) => {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     return null;
   }
-  const hasChannel = payload.channelId !== undefined && payload.channelId !== null;
+  const hasChannel =
+    payload.channelId !== undefined && payload.channelId !== null;
   const hasConversation =
     payload.conversationId !== undefined && payload.conversationId !== null;
   if (hasChannel === hasConversation) return null;
@@ -61,10 +62,16 @@ const idFromPayload = (payload, key) => {
   let value;
   if (typeof payload === "string") {
     value = payload;
-  } else if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+  } else if (
+    payload &&
+    typeof payload === "object" &&
+    !Array.isArray(payload)
+  ) {
     value = payload[key];
   }
-  return typeof value === "string" && OBJECT_ID_PATTERN.test(value) ? value : null;
+  return typeof value === "string" && OBJECT_ID_PATTERN.test(value)
+    ? value
+    : null;
 };
 
 const safeAck = (ack, result) => {
@@ -84,11 +91,12 @@ const safeAck = (ack, result) => {
 async function canAccessChannel(userId, channelId) {
   const resolved = await resolvePermissions(userId);
   if (!resolved || !resolved.permissions) return false;
-  if (!isGrantingLevel(resolved.permissions["community_hub:view"])) return false;
+  if (!isGrantingLevel(resolved.permissions["community_hub:view"]))
+    return false;
   if (
     resolved.scope?.type === "society" &&
     !resolved.scope.societyId &&
-    resolved.role !== "sb_faculty_advisor"
+    resolved.role !== "sb_branch_counselor"
   ) {
     return false;
   }
@@ -102,7 +110,10 @@ async function canAccessChannel(userId, channelId) {
     userScope: resolved.scope || {},
     userRole: resolved.role,
   };
-  const inertResponse = { status: () => inertResponse, json: () => inertResponse };
+  const inertResponse = {
+    status: () => inertResponse,
+    json: () => inertResponse,
+  };
   let failure = null;
   await attachScope("societyId")(scopeRequest, inertResponse, (err) => {
     failure = err || null;
@@ -417,7 +428,12 @@ function setupPresenceHandlers(io) {
 
     // Heartbeat for status updates (online / idle / dnd)
 
-    const beat = { status: null, emittedAt: 0, tokens: HEARTBEAT_BURST, refilledAt: Date.now() };
+    const beat = {
+      status: null,
+      emittedAt: 0,
+      tokens: HEARTBEAT_BURST,
+      refilledAt: Date.now(),
+    };
     onEvent("presence:heartbeat", (payload) => {
       const info = socketUserMap.get(socket.id);
       if (info) {
@@ -425,16 +441,26 @@ function setupPresenceHandlers(io) {
       }
 
       const requested =
-        payload && typeof payload === "object" && !Array.isArray(payload) ? payload.status : undefined;
+        payload && typeof payload === "object" && !Array.isArray(payload)
+          ? payload.status
+          : undefined;
       let status;
       if (requested === undefined || requested === null) status = "online";
-      else if (typeof requested === "string" && HEARTBEAT_STATUSES.has(requested)) status = requested;
+      else if (
+        typeof requested === "string" &&
+        HEARTBEAT_STATUSES.has(requested)
+      )
+        status = requested;
       else return; // not a status this server relays
 
       const now = Date.now();
-      beat.tokens = Math.min(HEARTBEAT_BURST, beat.tokens + (now - beat.refilledAt) / HEARTBEAT_REFILL_MS);
+      beat.tokens = Math.min(
+        HEARTBEAT_BURST,
+        beat.tokens + (now - beat.refilledAt) / HEARTBEAT_REFILL_MS,
+      );
       beat.refilledAt = now;
-      if (status === beat.status && now - beat.emittedAt < HEARTBEAT_REFRESH_MS) return;
+      if (status === beat.status && now - beat.emittedAt < HEARTBEAT_REFRESH_MS)
+        return;
       if (beat.tokens < 1) return;
       beat.tokens -= 1;
       beat.status = status;
@@ -452,7 +478,9 @@ function setupPresenceHandlers(io) {
         for (const [typerId, entry] of [...active]) {
           if (entry.socketId !== socket.id) continue;
           const isChannel = room.startsWith("channel_");
-          const id = room.slice(isChannel ? "channel_".length : "conversation_".length);
+          const id = room.slice(
+            isChannel ? "channel_".length : "conversation_".length,
+          );
           clearTyper(
             { key: isChannel ? "channelId" : "conversationId", id, room },
             typerId,
@@ -555,7 +583,8 @@ async function reauthorizeLiveSockets(io) {
 function disconnectUserSockets(io, userId) {
   const summary = { matched: 0, disconnected: 0, failed: 0 };
   const sockets = io && io.sockets && io.sockets.sockets;
-  if (!sockets || typeof sockets.values !== "function" || !userId) return summary;
+  if (!sockets || typeof sockets.values !== "function" || !userId)
+    return summary;
 
   const target = String(userId);
   for (const socket of [...sockets.values()]) {
@@ -567,7 +596,9 @@ function disconnectUserSockets(io, userId) {
       summary.disconnected += 1;
     } catch (error) {
       summary.failed += 1;
-      console.error(`Could not disconnect socket ${socket.id} after a password change: ${error.message}`);
+      console.error(
+        `Could not disconnect socket ${socket.id} after a password change: ${error.message}`,
+      );
     }
   }
   return summary;

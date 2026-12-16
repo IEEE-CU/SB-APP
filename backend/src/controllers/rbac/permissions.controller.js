@@ -48,14 +48,16 @@ const createPermission = async (req, res, next) => {
     }
 
     if (
-      !["sb_faculty_advisor", "local_advisory_committee"].includes(req.userRole)
+      !["sb_branch_counselor", "local_advisory_committee"].includes(
+        req.userRole,
+      )
     ) {
       return res.status(403).json({
         success: false,
         error: {
           code: "PERMISSION_DENIED",
           message:
-            "Only the SB Faculty Advisor (Super Admin) can create permissions",
+            "Only the SB Branch Counselor (Super Admin) can create permissions",
         },
       });
     }

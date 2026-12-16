@@ -17,7 +17,8 @@ const HARNESS_DB_NAME = "sbapp_integration";
 const MONGOD_VERSION = "7.0.24";
 
 // Test-only values (not used by any other configuration).
-const TEST_JWT_SECRET = "sbapp-integration-harness-secret-not-for-any-other-use";
+const TEST_JWT_SECRET =
+  "sbapp-integration-harness-secret-not-for-any-other-use";
 const TEST_PASSWORD = "Integration-Test-Pw-2026!"; // >= 15 chars (registration rule)
 
 // Users created for later integration tests. `society` refers to SOCIETIES.
@@ -27,7 +28,7 @@ const USERS = {
     name: "Integration Admin",
     role: "ADMIN",
     society: null,
-    roleName: "sb_faculty_advisor",
+    roleName: "sb_branch_counselor",
   },
   chairA: {
     email: "chair.a@integration.test",
@@ -70,8 +71,8 @@ const SOCIETIES = {
 // modules; members get hub view/create only.
 const ROLES = [
   {
-    name: "sb_faculty_advisor",
-    displayName: "SB Faculty Advisor",
+    name: "sb_branch_counselor",
+    displayName: "SB Branch Counselor",
     level: "super_admin",
     scope: "global",
   },
@@ -256,7 +257,10 @@ async function createFixtures(models) {
   const id = (doc) => String(doc._id);
   return {
     societies: Object.fromEntries(
-      Object.entries(societies).map(([k, v]) => [k, { id: id(v), name: v.name }]),
+      Object.entries(societies).map(([k, v]) => [
+        k,
+        { id: id(v), name: v.name },
+      ]),
     ),
     users: Object.fromEntries(
       Object.entries(users).map(([k, v]) => [
@@ -265,7 +269,10 @@ async function createFixtures(models) {
       ]),
     ),
     channels: Object.fromEntries(
-      Object.entries(channels).map(([k, v]) => [k, { id: id(v), name: v.name }]),
+      Object.entries(channels).map(([k, v]) => [
+        k,
+        { id: id(v), name: v.name },
+      ]),
     ),
     reports: Object.fromEntries(
       Object.entries(reports).map(([k, v]) => [k, { id: id(v) }]),
