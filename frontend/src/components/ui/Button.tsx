@@ -1,6 +1,32 @@
 import { forwardRef, type ButtonHTMLAttributes } from "react";
 import { clsx, type ClassValue } from "clsx";
-import { twMerge } from "tailwind-merge";
+import { extendTailwindMerge } from "tailwind-merge";
+
+// Custom font sizes, so "text-caption" is not treated as a colour that replaces "text-white".
+const twMerge = extendTailwindMerge({
+  extend: {
+    classGroups: {
+      "font-size": [
+        {
+          text: [
+            "display-1",
+            "display-2",
+            "heading-1",
+            "heading-2",
+            "heading-3",
+            "title",
+            "section",
+            "body-md",
+            "body-sm",
+            "button",
+            "caption",
+            "eyebrow",
+          ],
+        },
+      ],
+    },
+  },
+});
 
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
