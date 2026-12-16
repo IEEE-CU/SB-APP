@@ -21,6 +21,7 @@ const ROUTE_LABELS: Record<string, string> = {
   announcements: "Announcements",
   societies: "Societies",
   opportunities: "Opportunities",
+  officers: "Officers",
   admin: "Admin",
   users: "Users & roles",
   profile: "Profile",

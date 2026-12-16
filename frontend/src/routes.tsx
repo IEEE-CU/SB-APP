@@ -31,6 +31,7 @@ import BoardDetailPage from "@/pages/boards/BoardDetailPage";
 import TasksPage from "@/pages/tasks/TasksPage";
 import UserManagementPage from "@/pages/admin/UserManagementPage";
 import UserDetailPage from "@/pages/admin/UserDetailPage";
+import OfficersPage from "@/pages/officers/OfficersPage";
 import LandingPage from "@/pages/LandingPage";
 import NotFoundPage from "@/pages/NotFoundPage";
 
@@ -87,6 +88,12 @@ export const router = createBrowserRouter(
             { path: "/opportunities", element: <OpportunitiesPage /> },
             { path: "*", element: <NotFoundPage /> },
           ],
+        },
+        {
+          element: (
+            <ProtectedRoute requiredModule="members" requiredAction="view" />
+          ),
+          children: [{ path: "/officers", element: <OfficersPage /> }],
         },
         {
           element: <ProtectedRoute requireSuperAdmin />,

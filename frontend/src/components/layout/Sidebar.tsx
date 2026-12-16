@@ -9,6 +9,7 @@ import {
   Megaphone,
   MessageCircle,
   Users,
+  UserCheck,
   CheckSquare,
   Award,
   LogOut,
@@ -28,6 +29,7 @@ interface NavItem {
   icon: typeof LayoutDashboard;
   label: string;
   module: string | null;
+  action?: string;
 }
 
 const homeItems: NavItem[] = [
@@ -56,6 +58,13 @@ const workspaceItems: NavItem[] = [
     icon: MessageCircle,
     label: "Chat",
     module: "community_hub",
+  },
+  {
+    to: "/officers",
+    icon: UserCheck,
+    label: "Officers",
+    module: "members",
+    action: "view",
   },
 ];
 
@@ -88,18 +97,23 @@ export default function Sidebar({
   onToggleCollapse,
 }: SidebarProps) {
   const { user, userRole, userScope, logout } = useAuthStore();
-  const { societies, activeSociety } = useSocietyStore();
+  const { societies, activeSociety, activeSocietyId, units } =
+    useSocietyStore();
   const { hasAccess, isSuperAdmin } = usePermissions();
   const navigate = useNavigate();
 
+  const selectedUnit = units.find(
+    (u) => (u.societyId ?? null) === (activeSocietyId ?? null),
+  );
   const userSocietyShortName =
-    societies.find((s) => s.id === userScope?.societyId)?.shortName ||
-    activeSociety?.shortName;
-  const formattedRole = formatRoleKey(userRole, userSocietyShortName);
+    societies.find((s) => s.id === (activeSocietyId ?? userScope?.societyId))
+      ?.shortName || activeSociety?.shortName;
+  const formattedRole =
+    selectedUnit?.roleKey || formatRoleKey(userRole, userSocietyShortName);
 
-  const canAccess = (module: string | null) => {
+  const canAccess = (module: string | null, action?: string) => {
     if (!module) return true;
-    return hasAccess(module, "read");
+    return hasAccess(module, action ?? "read");
   };
 
   const handleLogout = () => {
@@ -117,7 +131,7 @@ export default function Sidebar({
     }`;
 
   const renderGroup = (title: string, items: NavItem[]) => {
-    const visible = items.filter((item) => canAccess(item.module));
+    const visible = items.filter((item) => canAccess(item.module, item.action));
     if (visible.length === 0) return null;
 
     return (

@@ -23,6 +23,8 @@ const Role = require("../models/Role");
 const Permission = require("../models/Permission");
 const RolePermission = require("../models/RolePermission");
 const UserRole = require("../models/UserRole");
+const Appointment = require("../models/Appointment");
+const { adoptUserRole } = require("../services/appointments");
 
 // IEEE Societies data (from frontend constants)
 const IEEE_SOCIETIES = [
@@ -962,6 +964,12 @@ async function seed({ env = process.env } = {}) {
       );
       obCount++;
     }
+    // Every account starts with a dated appointment for its position.
+    await Appointment.deleteMany({});
+    for (const assignment of await UserRole.find({})) {
+      await adoptUserRole(assignment.user);
+    }
+
     console.log(`   ✅ Created ${obCount} office bearer users`);
 
     // Create sample projects
