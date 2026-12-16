@@ -44,3 +44,18 @@ Todo: per-position permission review with the owner; switcher shows only own soc
 Done: appointments with terms and approval, per-unit access (x-unit-id), position matrix, unit switcher, Officers page.
 Todo: permission review of every page per position; role-matrix editor for super admin.
 Phase B: done non-breaking dependency updates (uncommitted: hook blocks until Mongoose 9); forced password change; production bootstrap script.
+
+## Task list added 2026-12-17 (in order)
+- [ ] Finish removing the old role system (in progress).
+- [ ] Real account emails: super admin can change any account's email; bulk import from a sheet (name, email, unit, position); no invented addresses. NEEDS from user: the real list.
+- [ ] Rework every create/edit page and create dialog: event, project, report, announcement, society, channel, board, task, invite user, report officer. Fix their features, not only looks.
+- [ ] Force a password change on first login; email invites and password reset. NEEDS from user: a sending mailbox/SMTP credentials.
+- [ ] Hosted database with daily backups and tested restore; setup script that never deletes data. NEEDS from user: database account.
+- [ ] Run tests automatically on every pull request.
+- [ ] Officer handover at term end: open tasks move to the successor.
+- [ ] QR attendance that feeds certificates.
+- [ ] Automatic Drive folders per year, society and event. NEEDS from user: Workspace Shared Drive and service account.
+
+## Current order (user, 2026-12-17): frontend and features first, security after
+Spec: docs/tasks-spec.md. 1 create screens, 2 task model and lists, 3 notifications and My Work,
+4 list/board/calendar, 5 templates and recurring, 6 automations. Then security, then go-live.
