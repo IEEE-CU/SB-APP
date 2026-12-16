@@ -1,5 +1,4 @@
-import { forwardRef } from "react";
-import { motion, HTMLMotionProps } from "@/lib/motion";
+import { forwardRef, type ButtonHTMLAttributes } from "react";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 
@@ -10,7 +9,7 @@ function cn(...inputs: ClassValue[]) {
 type ButtonVariant = "primary" | "secondary" | "danger" | "ghost" | "glass";
 type ButtonSize = "sm" | "md" | "lg" | "icon";
 
-interface ButtonProps extends Omit<HTMLMotionProps<"button">, "ref"> {
+export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   size?: ButtonSize;
   loading?: boolean;
@@ -18,22 +17,20 @@ interface ButtonProps extends Omit<HTMLMotionProps<"button">, "ref"> {
 
 const variants: Record<ButtonVariant, string> = {
   primary:
-    "bg-primary text-white hover:bg-primary-active shadow-[0_4px_14px_0_rgba(0,122,255,0.39)] border border-primary/20",
+    "bg-primary text-on-primary hover:bg-primary-active border border-primary",
   secondary:
-    "bg-surface/80 backdrop-blur-md text-ink border border-hairline hover:bg-surface shadow-sm",
-  danger:
-    "bg-red-500 text-white hover:bg-red-600 shadow-[0_4px_14px_0_rgba(239,68,68,0.39)]",
+    "bg-surface text-ink border border-hairline hover:bg-surface-hover",
+  danger: "bg-red-600 text-white border border-red-600 hover:bg-red-700",
   ghost:
-    "bg-transparent text-ink-secondary hover:bg-black/5 dark:hover:bg-white/10",
-  glass:
-    "bg-white/30 dark:bg-black/30 backdrop-blur-xl border border-white/40 dark:border-white/10 text-ink shadow-[0_8px_32px_0_rgba(0,0,0,0.05)] hover:bg-white/40 dark:hover:bg-black/40",
+    "bg-transparent text-ink-secondary border border-transparent hover:bg-surface-hover hover:text-ink",
+  glass: "bg-surface text-ink border border-hairline hover:bg-surface-hover",
 };
 
 const sizes: Record<ButtonSize, string> = {
-  sm: "px-3 py-1.5 text-xs font-semibold rounded-lg",
-  md: "px-4 py-2 text-sm font-semibold rounded-xl",
-  lg: "px-6 py-3 text-base font-semibold rounded-2xl",
-  icon: "p-2 rounded-xl flex items-center justify-center",
+  sm: "h-7 px-2.5 text-caption font-medium rounded-md gap-1.5",
+  md: "h-8 px-3 text-body-sm font-medium rounded-md gap-1.5",
+  lg: "h-9 px-4 text-body-md font-medium rounded-md gap-2",
+  icon: "h-8 w-8 p-0 rounded-md flex items-center justify-center",
 };
 
 const Button = forwardRef<HTMLButtonElement, ButtonProps>(
@@ -49,15 +46,11 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     },
     ref,
   ) => (
-    <motion.button
+    <button
       ref={ref}
       disabled={disabled || loading}
-      whileTap={{
-        scale: disabled || loading ? 1 : 0.95,
-        transition: { type: "spring", stiffness: 400, damping: 25 },
-      }}
       className={cn(
-        "inline-flex items-center justify-center transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2",
+        "inline-flex items-center justify-center whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
         variants[variant],
         sizes[size],
         className,
@@ -66,7 +59,7 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     >
       {loading && (
         <svg
-          className="animate-spin -ml-1 mr-2 h-4 w-4"
+          className="animate-spin -ml-0.5 mr-1.5 h-3.5 w-3.5"
           fill="none"
           viewBox="0 0 24 24"
         >
@@ -85,8 +78,8 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(
           />
         </svg>
       )}
-      <>{children}</>
-    </motion.button>
+      {children}
+    </button>
   ),
 );
 Button.displayName = "Button";

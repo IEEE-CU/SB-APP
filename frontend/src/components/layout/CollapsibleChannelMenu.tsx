@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { NavLink } from "react-router-dom";
 import { ChevronDown, LayoutGrid, MessageSquare, Plus } from "lucide-react";
 import { useSocietyStore } from "@/store/societyStore";
@@ -14,71 +14,71 @@ export default function CollapsibleChannelMenu() {
   const [loading, setLoading] = useState(false);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
 
-  useEffect(() => {
-    const fetchChannels = async () => {
-      try {
-        setLoading(true);
-        // Uses the same service + active society as the channel/board detail
-        // pages, so sidebar links always resolve against the same list.
-        const res = await channelsService.getChannels(
-          activeSocietyId || undefined,
-        );
-        setChannels(res.data?.data || []);
-      } catch {
-        setChannels([]);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchChannels();
+  const fetchChannels = useCallback(async () => {
+    try {
+      setLoading(true);
+      const res = await channelsService.getChannels(
+        activeSocietyId || undefined,
+      );
+      setChannels(res.data?.data || []);
+    } catch {
+      setChannels([]);
+    } finally {
+      setLoading(false);
+    }
   }, [activeSocietyId]);
 
-  // Backend defaults Channel.type to "chat", so treat a missing type as chat.
+  useEffect(() => {
+    fetchChannels();
+    const onCreated = () => fetchChannels();
+    window.addEventListener("channel-created", onCreated);
+    return () => window.removeEventListener("channel-created", onCreated);
+  }, [fetchChannels]);
+
   const chatChannels = channels.filter((c) => (c.type ?? "chat") === "chat");
   const boardChannels = channels.filter((c) => c.type === "board");
 
   const channelLinkClass = ({ isActive }: { isActive: boolean }) =>
-    `flex items-center justify-between px-3 py-1.5 rounded-md text-body-sm transition-all duration-200 ${
+    `flex items-center gap-2 px-2.5 py-1.5 rounded-md text-body-sm ${
       isActive
-        ? "bg-primary/10 text-primary font-semibold"
-        : "text-ink-secondary hover:bg-canvas-soft hover:text-ink"
+        ? "bg-primary-soft text-primary font-medium"
+        : "text-ink-secondary hover:bg-surface-hover hover:text-ink"
     }`;
 
   return (
-    <div className="flex flex-col gap-3 py-2">
+    <div className="flex flex-col gap-2">
       {/* Chat Channels Group */}
       <div>
-        <div className="flex items-center justify-between px-3 py-1">
+        <div className="flex items-center justify-between px-2 py-1">
           <button
+            type="button"
             onClick={() => setIsChatOpen(!isChatOpen)}
-            className="flex items-center gap-1.5 text-[11px] font-bold tracking-wider text-ink-faint uppercase hover:text-ink-secondary transition-colors"
+            className="flex items-center gap-1.5 text-caption font-medium text-ink-muted hover:text-ink"
           >
             <MessageSquare size={13} />
-            <span>Chat Channels</span>
-            <ChevronDown
-              size={12}
-              className={`transition-transform ${isChatOpen ? "" : "-rotate-90"}`}
-            />
+            <span>Channels</span>
+            <ChevronDown size={12} className={isChatOpen ? "" : "-rotate-90"} />
           </button>
           <button
+            type="button"
             onClick={() => setIsCreateModalOpen(true)}
-            className="p-1 rounded hover:bg-canvas-soft text-ink-muted hover:text-ink transition-colors"
-            title="Create Channel"
+            className="p-0.5 rounded-sm hover:bg-surface-hover text-ink-muted hover:text-ink"
+            title="Create channel"
+            aria-label="Create channel"
           >
-            <Plus size={14} />
+            <Plus size={13} />
           </button>
         </div>
 
         {isChatOpen && (
-          <div className="mt-1 flex flex-col gap-0.5 pl-2">
+          <div className="mt-0.5 flex flex-col gap-0.5 pl-2">
             {loading ? (
-              <p className="px-3 py-1 text-caption text-ink-muted">
-                Loading channels...
+              <p className="px-2.5 py-1 text-caption text-ink-muted">
+                Loading...
               </p>
             ) : chatChannels.length === 0 ? (
-              <p className="px-3 py-1 text-caption text-ink-muted">
-                No chat channels
+              <p className="px-2.5 py-1 text-caption text-ink-faint">
+                No channels
               </p>
             ) : (
               chatChannels.map((c) => (
@@ -87,10 +87,7 @@ export default function CollapsibleChannelMenu() {
                   to={`/channels/${c.name}`}
                   className={channelLinkClass}
                 >
-                  <div className="flex items-center gap-2 truncate">
-                    <span className="text-caption">{c.icon || "💬"}</span>
-                    <span className="truncate"># {c.name}</span>
-                  </div>
+                  <span className="truncate"># {c.name}</span>
                 </NavLink>
               ))
             )}
@@ -101,24 +98,22 @@ export default function CollapsibleChannelMenu() {
       {/* Board Channels Group */}
       <div>
         <button
+          type="button"
           onClick={() => setIsBoardOpen(!isBoardOpen)}
-          className="w-full flex items-center justify-between px-3 py-1 text-[11px] font-bold tracking-wider text-ink-faint uppercase hover:text-ink-secondary transition-colors"
+          className="w-full flex items-center justify-between px-2 py-1 text-caption font-medium text-ink-muted hover:text-ink"
         >
-          <div className="flex items-center gap-1.5">
+          <span className="flex items-center gap-1.5">
             <LayoutGrid size={13} />
-            <span>Kanban Boards</span>
-          </div>
-          <ChevronDown
-            size={12}
-            className={`transition-transform ${isBoardOpen ? "" : "-rotate-90"}`}
-          />
+            <span>Boards</span>
+          </span>
+          <ChevronDown size={12} className={isBoardOpen ? "" : "-rotate-90"} />
         </button>
 
         {isBoardOpen && (
-          <div className="mt-1 flex flex-col gap-0.5 pl-2">
+          <div className="mt-0.5 flex flex-col gap-0.5 pl-2">
             {boardChannels.length === 0 ? (
-              <p className="px-3 py-1 text-caption text-ink-muted">
-                No board channels
+              <p className="px-2.5 py-1 text-caption text-ink-faint">
+                No boards
               </p>
             ) : (
               boardChannels.map((c) => (
@@ -127,10 +122,7 @@ export default function CollapsibleChannelMenu() {
                   to={`/boards/${c.name}`}
                   className={channelLinkClass}
                 >
-                  <div className="flex items-center gap-2 truncate">
-                    <span className="text-caption">{c.icon || "📋"}</span>
-                    <span className="truncate">{c.name}</span>
-                  </div>
+                  <span className="truncate">{c.name}</span>
                 </NavLink>
               ))
             )}
@@ -142,7 +134,6 @@ export default function CollapsibleChannelMenu() {
         isOpen={isCreateModalOpen}
         onClose={() => setIsCreateModalOpen(false)}
         onSuccess={() => {
-          // Re-trigger channel list fetch by toggling society state or refetching
           window.dispatchEvent(new Event("channel-created"));
         }}
       />
