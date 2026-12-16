@@ -4,19 +4,10 @@ const Role = require("../../models/Role");
 const Society = require("../../models/Society");
 const UserRole = require("../../models/UserRole");
 const { invalidateCache } = require("../../services/resolvePermissions");
+const Appointment = require("../../models/Appointment");
+const { adoptUserRole } = require("../../services/appointments");
+const { roleKey } = require("../../utils/roleKey");
 const { logAudit } = require("../../services/auditLogger");
-
-/** "cs-webmaster", "sb-chair-elect": how a person's position is written. */
-const roleKey = (roleName, shortName) => {
-  if (!roleName) return null;
-  const position = roleName.replace(/^(society|sb)_/, "").replace(/_/g, "-");
-  if (!roleName.startsWith("society_")) return roleName.replace(/_/g, "-");
-  const society = String(shortName || "society")
-    .toLowerCase()
-    .replace(/^ieee\s+/, "")
-    .replace(/\s+/g, "-");
-  return `${society}-${position}`;
-};
 
 const fail = (res, status, code, message) =>
   res.status(status).json({ success: false, error: { code, message } });
@@ -91,6 +82,19 @@ const assignUserRole = async (req, res, next) => {
       return fail(res, 400, "VALIDATION_ERROR", "This role needs a society");
     }
 
+    await adoptUserRole(userId);
+    await Appointment.updateMany(
+      { user: userId, status: { $ne: "ended" } },
+      { status: "ended", termEnd: new Date() },
+    );
+    await Appointment.create({
+      user: userId,
+      role: role._id,
+      society: societyId,
+      status: "approved",
+      proposedBy: req.user._id,
+      approvedBy: req.user._id,
+    });
     await UserRole.findOneAndUpdate(
       { user: userId },
       {

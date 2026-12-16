@@ -38,6 +38,7 @@ const DATABASE_NAME_PATTERN = /^[A-Za-z0-9_.-]{1,63}$/;
  */
 const RESTORABLE_COLLECTIONS = Object.freeze([
   "announcements",
+  "appointments",
   "auditlogs",
   "boardcards",
   "calendarevents",

@@ -27,6 +27,12 @@ class TtlCache {
     this.store.delete(key);
   }
 
+  /** Removes every entry whose key starts with `prefix`. */
+  invalidatePrefix(prefix) {
+    for (const key of this.store.keys())
+      if (key.startsWith(prefix)) this.store.delete(key);
+  }
+
   clear() {
     this.store.clear();
   }

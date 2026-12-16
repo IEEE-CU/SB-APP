@@ -218,10 +218,12 @@ const attachScope = (fieldName = "society") => {
       if (
         userRole === "sb_faculty_advisor" ||
         userScope.type === "global" ||
-        userScope.type === "student_branch"
+        // Branch officers read every unit but change only their own.
+        (userScope.type === "student_branch" &&
+          !["POST", "PUT", "PATCH", "DELETE"].includes(req.method))
       ) {
         req.scopeFilter = {};
-      } else if (userScope.type === "society" && userScope.societyId) {
+      } else if (userScope.societyId) {
         req.scopeFilter = { [fieldName]: userScope.societyId };
       } else {
         req.scopeFilter = { [fieldName]: "000000000000000000000000" };

@@ -18,7 +18,11 @@ async function visibleSocietyId(user) {
 /** Mongo filter for a list: the caller's scope always wins over a requested societyId. */
 async function societyFilter(user, requested) {
   const own = await visibleSocietyId(user);
-  if (own === null) return requested ? { societyId: requested } : {};
+  if (own === null) {
+    // Someone who sees everything still gets just the unit they picked.
+    const unit = requested || user.selectedUnitId;
+    return unit ? { societyId: unit } : {};
+  }
   // Asking for another society yields nothing, not that society's records.
   return {
     societyId: requested && String(requested) !== own ? NO_SOCIETY : own,
