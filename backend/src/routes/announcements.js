@@ -21,7 +21,8 @@ router.use(authenticate);
 const isAdmin = (user) => user.role === "ADMIN";
 
 const isOwner = (user, announcement) =>
-  Boolean(announcement.createdBy) && String(announcement.createdBy) === String(user._id);
+  Boolean(announcement.createdBy) &&
+  String(announcement.createdBy) === String(user._id);
 
 /*
  * Who may READ an announcement - one rule, used by both the list and the detail so
@@ -45,8 +46,10 @@ const visibilityFilter = (user) => {
   if (isAdmin(user)) return {};
   if (user.role !== "OFFICE_BEARER") return { _id: { $in: [] } };
   const userSocietyId = user.societyId?._id || user.societyId;
-  const clauses = [{ targetAudience: "ALL" }, { targetAudience: "LEADERSHIP" }];
-  if (userSocietyId) clauses.push({ targetAudience: "SOCIETY", societyId: userSocietyId });
+  const clauses = [{ targetAudience: "ALL" }];
+  if (!user.isUnitMember) clauses.push({ targetAudience: "LEADERSHIP" });
+  if (userSocietyId)
+    clauses.push({ targetAudience: "SOCIETY", societyId: userSocietyId });
   return { $or: clauses };
 };
 
@@ -56,9 +59,12 @@ const visibilityFilter = (user) => {
  * given, so a non-string value never equals the caller's society id.
  */
 const nonAdminAudienceError = (user, targetAudience, societyId) => {
-  if (targetAudience === "ALL") return "Only admins can send announcements to all members";
-  if (targetAudience === "LEADERSHIP") return "Only admins can send announcements to leadership";
-  const userSocietyId = user.societyId?._id?.toString() || user.societyId?.toString();
+  if (targetAudience === "ALL")
+    return "Only admins can send announcements to all members";
+  if (targetAudience === "LEADERSHIP")
+    return "Only admins can send announcements to leadership";
+  const userSocietyId =
+    user.societyId?._id?.toString() || user.societyId?.toString();
   if (!userSocietyId || societyId !== userSocietyId) {
     return "You can only send announcements to your own society";
   }
@@ -158,8 +164,13 @@ router.post(
       // D-A2: administrators may choose ALL, SOCIETY or LEADERSHIP; everyone else may
       // announce only to their own society.
       if (!isAdmin(req.user)) {
-        const denied = nonAdminAudienceError(req.user, targetAudience, societyId);
-        if (denied) return res.status(403).json({ success: false, message: denied });
+        const denied = nonAdminAudienceError(
+          req.user,
+          targetAudience,
+          societyId,
+        );
+        if (denied)
+          return res.status(403).json({ success: false, message: denied });
       }
 
       // createdBy is always the authenticated caller. A custom sender name (for an
@@ -169,7 +180,8 @@ router.post(
         title,
         message,
         date: date || Date.now(),
-        senderName: isAdmin(req.user) && senderName ? senderName : req.user.name,
+        senderName:
+          isAdmin(req.user) && senderName ? senderName : req.user.name,
         createdBy: req.user._id,
         targetAudience,
         societyId: targetAudience === "SOCIETY" ? societyId : null,
@@ -291,11 +303,17 @@ router.patch(
         // title/content edited while the audience stays LEADERSHIP. Changing the
         // audience TO LEADERSHIP (or ALL, or a foreign society) is always refused.
         const keepsLegacyLeadership =
-          previousAudience === "LEADERSHIP" && announcement.targetAudience === "LEADERSHIP";
+          previousAudience === "LEADERSHIP" &&
+          announcement.targetAudience === "LEADERSHIP";
         const denied = keepsLegacyLeadership
           ? null
-          : nonAdminAudienceError(req.user, announcement.targetAudience, targetSocietyId);
-        if (denied) return res.status(403).json({ success: false, message: denied });
+          : nonAdminAudienceError(
+              req.user,
+              announcement.targetAudience,
+              targetSocietyId,
+            );
+        if (denied)
+          return res.status(403).json({ success: false, message: denied });
       }
 
       await announcement.save();

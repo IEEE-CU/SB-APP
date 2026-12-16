@@ -11,6 +11,7 @@ const rolePermissionsController = require("../controllers/rbac/rolePermissions.c
 const auditLogsController = require("../controllers/rbac/auditLogs.controller");
 const accessCheckController = require("../controllers/rbac/accessCheck.controller");
 const userRolesController = require("../controllers/rbac/userRoles.controller");
+const appointmentsController = require("../controllers/rbac/appointments.controller");
 
 const router = express.Router();
 
@@ -83,6 +84,17 @@ router.put(
   requireSuperAdmin,
   userRolesController.assignUserRole,
 );
+
+// Units and officer appointments (each handler checks the caller's unit)
+router.get("/me/units", authenticate, appointmentsController.myUnits);
+router.get("/appointments", authenticate, appointmentsController.list);
+router.post("/appointments", authenticate, appointmentsController.propose);
+router.post(
+  "/appointments/:id/approve",
+  authenticate,
+  appointmentsController.approve,
+);
+router.post("/appointments/:id/end", authenticate, appointmentsController.end);
 
 // Resolved User Permissions Endpoint
 router.get(

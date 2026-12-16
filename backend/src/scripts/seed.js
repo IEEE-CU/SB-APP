@@ -689,13 +689,95 @@ const defaultMatrixMapping = {
   },
 };
 
-defaultMatrixMapping.local_advisory_committee = { "*": "full" };
+// Default access per position; the super admin can edit it in the app. The same
+// positions apply to a society and to the Student Branch.
+const own = (keys) =>
+  Object.fromEntries(keys.map((key) => [key, "limited_own_scope"]));
+const grant = (module, actions) =>
+  actions.map((action) => `${module}:${action}`);
+const ALL_MODULES = [
+  "finance",
+  "events",
+  "projects",
+  "reports",
+  "community_hub",
+  "members",
+  "announcements",
+  "dashboard",
+  "settings",
+];
+const EDIT = ["view", "create", "edit"];
+const everything = own([
+  ...ALL_MODULES.map((m) => `${m}:*`),
+  "roles_access:view",
+]);
+
+const secretary = [
+  ...["events", "projects", "announcements", "community_hub"].map(
+    (m) => `${m}:*`,
+  ),
+  ...grant("reports", EDIT),
+  "members:view",
+  "dashboard:view",
+];
+const webmaster = [
+  "announcements:*",
+  "community_hub:*",
+  ...grant("events", EDIT),
+  "projects:view",
+  "members:view",
+  "dashboard:view",
+];
+// Junior positions do the same work without deleting or approving.
+const junior = (keys) =>
+  keys.flatMap((key) =>
+    key.endsWith(":*") ? grant(key.slice(0, -2), EDIT) : [key],
+  );
+
+const positions = {
+  // Reports and NFAs are approved by the faculty advisor only.
+  chair: { ...everything, "reports:approve": "none" },
+  chair_elect: {
+    ...own([
+      ...["events", "projects", "announcements", "community_hub"].map(
+        (m) => `${m}:*`,
+      ),
+      ...grant("reports", EDIT),
+      "finance:view",
+      "members:view",
+      "dashboard:view",
+    ]),
+  },
+  secretary: own(secretary),
+  joint_secretary: own(junior(secretary)),
+  treasurer: own([
+    ...grant("finance", [
+      "view",
+      "create",
+      "edit",
+      "delete",
+      "approve",
+      "export",
+    ]),
+    "events:view",
+    "projects:view",
+    "reports:view",
+    "members:view",
+    "announcements:view",
+    "community_hub:view",
+    "community_hub:create",
+    "dashboard:view",
+  ]),
+  webmaster: own(webmaster),
+  junior_webmaster: own(junior(webmaster)),
+};
 for (const prefix of ["society", "sb"]) {
-  defaultMatrixMapping[`${prefix}_joint_secretary`] =
-    defaultMatrixMapping[`${prefix}_secretary`];
-  defaultMatrixMapping[`${prefix}_junior_webmaster`] =
-    defaultMatrixMapping[`${prefix}_webmaster`];
+  for (const [position, access] of Object.entries(positions)) {
+    defaultMatrixMapping[`${prefix}_${position}`] = access;
+  }
 }
+defaultMatrixMapping.society_faculty_advisor = everything;
+defaultMatrixMapping.local_advisory_committee = { "*": "full" };
 
 async function seed({ env = process.env } = {}) {
   // Seeding wipes users, societies, roles and permissions. Validate and
