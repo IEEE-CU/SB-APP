@@ -11,4 +11,8 @@ export { default as Input, Select, Textarea } from "./Input";
 export { default as EmptyState } from "./EmptyState";
 export { default as Badge } from "./Badge";
 export { default as StatTile } from "./StatTile";
+export { default as CreateLayout } from "./CreateLayout";
+export { default as PropertyChip, SelectChip } from "./PropertyChip";
+export { default as DatePicker } from "./DatePicker";
+export { default as RichTextEditor } from "./RichTextEditor";
 export * from "./WatermelonMotion";

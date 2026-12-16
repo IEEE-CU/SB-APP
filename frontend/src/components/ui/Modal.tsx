@@ -6,6 +6,7 @@ interface ModalProps {
   isOpen: boolean;
   onClose: () => void;
   title?: string;
+  size?: "md" | "lg";
   children: ReactNode;
 }
 
@@ -13,6 +14,7 @@ export default function Modal({
   isOpen,
   onClose,
   title,
+  size = "md",
   children,
 }: ModalProps) {
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -27,11 +29,13 @@ export default function Modal({
 
   if (!isOpen) return null;
 
+  const widthClass = size === "lg" ? "max-w-[760px]" : "max-w-md";
+
   return (
     <Portal>
       <div
         ref={overlayRef}
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4"
         onClick={(e: React.MouseEvent) => {
           if (e.target === overlayRef.current) onClose();
         }}
@@ -39,7 +43,7 @@ export default function Modal({
         <div
           role="dialog"
           aria-modal="true"
-          className="bg-surface border border-hairline rounded-md shadow-modal w-full max-w-md p-5"
+          className={`bg-surface border border-hairline rounded-md shadow-modal w-full ${widthClass} max-h-[90vh] overflow-y-auto p-4 sm:p-5`}
         >
           <div className="flex items-center justify-between gap-3 mb-4">
             {title ? (

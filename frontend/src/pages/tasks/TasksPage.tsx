@@ -3,10 +3,12 @@ import { AlertCircle, CheckSquare, Plus, Trash2, Clock } from "lucide-react";
 import api from "@/lib/api";
 import { useSocietyStore } from "@/store/societyStore";
 import { useAuthStore } from "@/store/authStore";
+import { usePermissions } from "@/hooks/usePermissions";
 import { resolveTaskSociety, taskSocietyNotice } from "@/lib/taskSociety";
 import {
   Badge,
   Button,
+  DatePicker,
   EmptyState,
   Input,
   LoadingSpinner,
@@ -36,7 +38,13 @@ export interface TaskItem {
 export default function TasksPage() {
   const { activeSocietyId, societies } = useSocietyStore();
   const user = useAuthStore((state) => state.user);
-  const taskSociety = resolveTaskSociety({ user, activeSocietyId, societies });
+  const { isSuperAdmin } = usePermissions();
+  const taskSociety = resolveTaskSociety({
+    user,
+    isSuperAdmin,
+    activeSocietyId,
+    societies,
+  });
   const taskSocietyStatus = taskSociety.status;
   const taskSocietyId =
     taskSociety.status === "ready" ? taskSociety.societyId : null;
@@ -300,12 +308,12 @@ export default function TasksPage() {
               onChange={(e) => setCategoryName(e.target.value)}
               placeholder="General, Finance, Event..."
             />
-            <Input
+            <DatePicker
               id="task-due-date"
               label="Due date"
-              type="date"
+              variant="field"
               value={dueDate}
-              onChange={(e) => setDueDate(e.target.value)}
+              onChange={setDueDate}
             />
           </div>
 

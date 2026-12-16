@@ -1,16 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { Building2, CircleDot, Tag } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import DOMPurify from "dompurify";
 import toast from "react-hot-toast";
 import { reportService } from "@/services/reports";
-import { Input, Select, Textarea } from "@/components/ui";
-import {
-  FormPageLayout,
-  classifyLoadError,
-} from "@/components/layout/PageLayouts";
+import { CreateLayout, RichTextEditor, SelectChip } from "@/components/ui";
+import { classifyLoadError } from "@/components/layout/PageLayouts";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useHeldSocieties } from "@/hooks/useHeldSocieties";
 import { useBreadcrumbLabel } from "@/store/breadcrumbStore";
@@ -20,7 +17,7 @@ import type { PopulatedSocietyRef } from "@/types/models";
 
 const reportSchema = z.object({
   title: z.string().trim().min(1, "Title is required"),
-  content: z.string().trim().min(1, "Report content is required"),
+  content: z.string().trim().min(1, "Report body is required"),
   type: z
     .union([z.enum(["financial", "activity", "general"]), z.literal("")])
     .optional(),
@@ -40,10 +37,13 @@ export default function ReportFormPage() {
   >("ready");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [reportId, setReportId] = useState<string | null>(null);
   const [reportTitle, setReportTitle] = useState<string | null>(null);
-  const [previewMode, setPreviewMode] = useState(false);
+  const [reportStatus, setReportStatus] = useState<"DRAFT" | "SUBMITTED">(
+    "SUBMITTED",
+  );
   const navigate = useNavigate();
 
   const { hasAccess } = usePermissions();
@@ -78,6 +78,7 @@ export default function ReportFormPage() {
 
   const contentValue = watch("content");
   const watchSocietyId = watch("societyId");
+  const watchType = watch("type");
 
   useEffect(() => {
     if (!isEdit && defaultSocietyId && !watchSocietyId) {
@@ -111,6 +112,8 @@ export default function ReportFormPage() {
         return;
       }
       setReportTitle(r.title);
+      const upperStatus = String(r.status || "").toUpperCase();
+      setReportStatus(upperStatus === "DRAFT" ? "DRAFT" : "SUBMITTED");
       reset({
         title: r.title,
         content:
@@ -135,22 +138,38 @@ export default function ReportFormPage() {
     loadReport();
   }, [loadReport]);
 
-  const onSubmit = async (data: ReportForm) => {
+  const saveWithStatus = async (
+    data: ReportForm,
+    targetStatus: "DRAFT" | "SUBMITTED",
+  ) => {
     setServerError(null);
-    setSubmitting(true);
+    const isDraft = targetStatus === "DRAFT";
+    if (isDraft) setSavingDraft(true);
+    else setSubmitting(true);
+
     const formattedData = {
       title: data.title,
       content: data.content,
       type: data.type === "" ? undefined : data.type,
       societyId: data.societyId,
+      status: targetStatus,
     };
+
     try {
       if (isEdit && reportId) {
-        await reportService.updateReport(reportId, formattedData as never);
-        toast.success("Report updated");
+        await reportService.updateReport(reportId, formattedData);
+        toast.success(isDraft ? "Draft saved" : "Report updated");
       } else {
-        await reportService.createReport(formattedData as never);
-        toast.success("Report created");
+        const res = await reportService.createReport(formattedData);
+        const created = res.data?.data;
+        if (
+          isDraft &&
+          created?.id &&
+          String(created.status || "").toUpperCase() !== "DRAFT"
+        ) {
+          await reportService.updateReport(created.id, { status: "DRAFT" });
+        }
+        toast.success(isDraft ? "Draft saved" : "Report submitted");
       }
       navigate("/reports");
     } catch (err) {
@@ -159,19 +178,41 @@ export default function ReportFormPage() {
       toast.error(msg);
     } finally {
       setSubmitting(false);
+      setSavingDraft(false);
     }
   };
 
+  const societyOptions = societies.map((s) => ({
+    value: s.id,
+    label: s.shortName || s.name,
+    description: s.name,
+  }));
+
+  const typeOptions = [
+    { value: "general", label: "General" },
+    { value: "financial", label: "Financial" },
+    { value: "activity", label: "Activity" },
+  ];
+
+  const statusOptions = [
+    { value: "DRAFT", label: "Draft" },
+    { value: "SUBMITTED", label: "Submitted" },
+  ];
+
   return (
-    <FormPageLayout
+    <CreateLayout
       backTo="/reports"
-      backLabel="Back to reports"
-      title={isEdit ? "Edit report" : "New report"}
+      backLabel="Reports"
+      contextLabel={isEdit ? "Edit report" : "New report"}
       fallbackTitle={isEdit ? "Edit report" : "New report"}
       formId="report-form"
-      onSubmit={handleSubmit(onSubmit)}
+      onSubmit={handleSubmit((data) =>
+        saveWithStatus(data, isEdit ? reportStatus : "SUBMITTED"),
+      )}
+      onSaveDraft={handleSubmit((data) => saveWithStatus(data, "DRAFT"))}
       submitLabel={isEdit ? "Save changes" : "Submit report"}
       submitting={submitting}
+      savingDraft={savingDraft}
       serverError={serverError}
       loading={loading}
       forbidden={!isAuthorized || loadStatus === "forbidden"}
@@ -181,91 +222,62 @@ export default function ReportFormPage() {
       notFoundMessage="The requested report could not be found."
       error={loadStatus === "error" ? loadError : null}
       onRetry={loadReport}
-      sidePanel={
-        <section className="border border-hairline rounded-md bg-surface p-5 flex flex-col gap-4">
-          <h2 className="text-section text-ink">Classification</h2>
-          <Select
-            id="report-society"
-            label="Society *"
+      titleInputProps={{
+        id: "report-title",
+        placeholder: "Report title",
+        "aria-label": "Report title",
+        ...register("title"),
+      }}
+      titleError={errors.title?.message}
+      chips={
+        <>
+          <SelectChip
+            label="Unit"
+            placeholder="Select unit"
+            icon={<Building2 size={13} />}
+            value={watchSocietyId || ""}
+            options={societyOptions}
             disabled={isEdit || (!seesAll && societies.length <= 1)}
             error={errors.societyId?.message}
-            {...register("societyId")}
-          >
-            {(seesAll || societies.length !== 1) && (
-              <option value="">Select a society</option>
-            )}
-            {societies.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name} ({s.shortName || s.name.substring(0, 4)})
-              </option>
-            ))}
-          </Select>
-
-          <Select
-            id="report-type"
+            onChange={(val) =>
+              setValue("societyId", val, { shouldValidate: true })
+            }
+          />
+          <SelectChip
             label="Category"
+            icon={<Tag size={13} />}
+            value={watchType || "general"}
+            options={typeOptions}
             error={errors.type?.message}
-            {...register("type")}
-          >
-            <option value="general">General</option>
-            <option value="financial">Financial</option>
-            <option value="activity">Activity</option>
-          </Select>
-        </section>
-      }
-    >
-      <section className="border border-hairline rounded-md bg-surface p-5 flex flex-col gap-4">
-        <h2 className="text-section text-ink">Report document</h2>
-        <Input
-          id="report-title"
-          label="Title *"
-          placeholder="e.g. Q3 Financial Audit & Expenditure Log"
-          error={errors.title?.message}
-          {...register("title")}
-        />
-
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between">
-            <span className="text-caption font-medium text-ink-secondary">
-              Document body (HTML or text) *
-            </span>
-            <button
-              type="button"
-              onClick={() => setPreviewMode((p) => !p)}
-              className="text-caption font-medium text-primary hover:underline"
-            >
-              {previewMode ? "Edit" : "Preview"}
-            </button>
-          </div>
-
-          {previewMode ? (
-            <div className="flex flex-col gap-1">
-              <div
-                className="p-4 bg-canvas-soft border border-hairline rounded-md text-body-sm text-ink min-h-[200px] prose prose-sm max-w-none dark:prose-invert"
-                dangerouslySetInnerHTML={{
-                  __html: DOMPurify.sanitize(
-                    contentValue || "<i>No preview content available</i>",
-                  ),
-                }}
-              />
-              {errors.content?.message && (
-                <span className="text-caption text-red-600">
-                  {errors.content.message}
-                </span>
-              )}
-            </div>
-          ) : (
-            <Textarea
-              id="report-content"
-              rows={12}
-              placeholder="Provide report details, financial line items, or executive summary..."
-              className="font-mono text-caption"
-              error={errors.content?.message}
-              {...register("content")}
+            onChange={(val) =>
+              setValue("type", val as "general" | "financial" | "activity", {
+                shouldValidate: true,
+              })
+            }
+          />
+          {isEdit && (
+            <SelectChip
+              label="Status"
+              icon={<CircleDot size={13} />}
+              value={reportStatus}
+              options={statusOptions}
+              onChange={(val) =>
+                setReportStatus(val === "DRAFT" ? "DRAFT" : "SUBMITTED")
+              }
             />
           )}
-        </div>
-      </section>
-    </FormPageLayout>
+        </>
+      }
+    >
+      <RichTextEditor
+        id="report-content"
+        label="Report body *"
+        value={contentValue || ""}
+        onChange={(html) => setValue("content", html, { shouldValidate: true })}
+        placeholder="Write report details, financial line items, or executive summary..."
+        error={errors.content?.message}
+        minHeight={260}
+      />
+    </CreateLayout>
   );
 }

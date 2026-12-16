@@ -1,16 +1,26 @@
 import { useEffect, useState } from "react";
-import { MessageSquare, LayoutGrid } from "lucide-react";
+import { Building2, LayoutGrid, MessageSquare, Smile } from "lucide-react";
 import { channelsService } from "@/services/channels";
 import { useSocietyStore } from "@/store/societyStore";
-import { Button, Input, Modal } from "@/components/ui";
+import { useHeldSocieties } from "@/hooks/useHeldSocieties";
+import {
+  CreateLayout,
+  Input,
+  Modal,
+  PropertyChip,
+  SelectChip,
+} from "@/components/ui";
 import { extractServerError } from "@/lib/format";
+import type { Channel } from "@/types/models";
 
 interface CreateChannelModalProps {
   isOpen: boolean;
   defaultType?: "chat" | "board";
   onClose: () => void;
-  onSuccess?: () => void;
+  onSuccess?: (channel?: Channel) => void;
 }
+
+const PRESET_ICONS = ["💬", "📢", "📋", "🚀", "🛠️", "📅", "💡", "🎯"];
 
 export default function CreateChannelModal({
   isOpen,
@@ -19,136 +29,203 @@ export default function CreateChannelModal({
   onSuccess,
 }: CreateChannelModalProps) {
   const { activeSocietyId } = useSocietyStore();
+  const { societies, defaultSocietyId, seesAll } = useHeldSocieties();
+
   const [name, setName] = useState("");
-  const [icon, setIcon] = useState("💬");
+  const [icon, setIcon] = useState(defaultType === "board" ? "📋" : "💬");
   const [type, setType] = useState<"chat" | "board">(defaultType);
+  const [categoryName, setCategoryName] = useState("");
+  const [societyId, setSocietyId] = useState(
+    activeSocietyId || defaultSocietyId || "",
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [nameError, setNameError] = useState("");
 
   useEffect(() => {
     if (isOpen) {
       setType(defaultType);
+      setIcon(defaultType === "board" ? "📋" : "💬");
+      setSocietyId(activeSocietyId || defaultSocietyId || "");
+      setCategoryName("");
       setError("");
+      setNameError("");
     }
-  }, [isOpen, defaultType]);
+  }, [isOpen, defaultType, activeSocietyId, defaultSocietyId]);
+
+  const kebabName = name
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, "-")
+    .replace(/[^a-z0-9-]/g, "");
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError("");
+    setNameError("");
+
     if (!name.trim()) {
-      setError("Channel name is required");
+      setNameError(
+        type === "board"
+          ? "Board name is required"
+          : "Channel name is required",
+      );
       return;
     }
-    const kebabName = name
-      .toLowerCase()
-      .trim()
-      .replace(/\s+/g, "-")
-      .replace(/[^a-z0-9-]/g, "");
-
     if (!kebabName) {
-      setError("Channel name must contain letters or numbers");
+      setNameError("Name must contain letters or numbers");
       return;
     }
 
     try {
       setLoading(true);
-      setError("");
-      await channelsService.createChannel({
+      const res = await channelsService.createChannel({
         name: kebabName,
-        icon,
+        icon: icon.trim() || "💬",
         type,
-        societyId: activeSocietyId || undefined,
-      } as any);
+        categoryName: categoryName.trim() || undefined,
+        societyId: societyId || activeSocietyId || undefined,
+      });
 
+      const created = res.data?.data;
       setName("");
-      setIcon("💬");
+      setIcon(defaultType === "board" ? "📋" : "💬");
       setType(defaultType);
-      onSuccess?.();
+      setCategoryName("");
+      onSuccess?.(created);
       onClose();
     } catch (err) {
-      setError(extractServerError(err, "Failed to create channel"));
+      setError(
+        extractServerError(
+          err,
+          type === "board"
+            ? "Failed to create board"
+            : "Failed to create channel",
+        ),
+      );
     } finally {
       setLoading(false);
     }
   };
 
+  const societyOptions = societies.map((s) => ({
+    value: s.id,
+    label: s.shortName || s.name,
+    description: s.name,
+  }));
+
+  const typeOptions = [
+    { value: "chat", label: "Chat", description: "Text messaging feed" },
+    { value: "board", label: "Board", description: "Kanban cards & columns" },
+  ];
+
+  const isBoard = type === "board";
+
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Create channel">
-      <form onSubmit={handleSubmit} className="space-y-3">
-        {error && (
-          <div className="p-2.5 rounded-md border border-red-200 dark:border-red-800/60 bg-red-50 dark:bg-red-950/30 text-caption text-red-700 dark:text-red-300">
-            {error}
-          </div>
-        )}
-
-        <Input
-          id="channel-name"
-          label="Channel name (kebab-case)"
-          type="text"
-          placeholder="e.g. general"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          required
-        />
-
-        <Input
-          id="channel-icon"
-          label="Icon"
-          type="text"
-          value={icon}
-          onChange={(e) => setIcon(e.target.value)}
-          className="w-20 text-center"
-        />
-
-        <div className="flex flex-col gap-1">
-          <span className="text-caption font-medium text-ink-secondary">
-            Type
-          </span>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setType("chat")}
-              className={`p-2.5 rounded-md border text-left flex flex-col gap-0.5 ${
-                type === "chat"
-                  ? "bg-primary-soft border-primary text-primary"
-                  : "bg-surface border-hairline text-ink-secondary hover:text-ink"
-              }`}
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={isBoard ? "New board" : "New channel"}
+      size="lg"
+    >
+      <CreateLayout
+        variant="dialog"
+        formId="create-channel-form"
+        onSubmit={handleSubmit}
+        onCancel={onClose}
+        submitLabel={isBoard ? "Create board" : "Create channel"}
+        submitting={loading}
+        serverError={error || null}
+        titleInputProps={{
+          id: "channel-name",
+          placeholder: isBoard
+            ? "Board name (e.g. sprint-planning)"
+            : "Channel name (e.g. general)",
+          "aria-label": isBoard ? "Board name" : "Channel name",
+          value: name,
+          onChange: (e) => {
+            setName(e.target.value);
+            if (nameError) setNameError("");
+          },
+        }}
+        titleError={nameError}
+        footerLeft={
+          kebabName ? (
+            <span className="font-mono text-caption text-ink-muted">
+              #{kebabName}
+            </span>
+          ) : undefined
+        }
+        chips={
+          <>
+            {societies.length > 0 && (
+              <SelectChip
+                label="Unit"
+                placeholder="Select unit"
+                icon={<Building2 size={13} />}
+                value={societyId}
+                options={societyOptions}
+                disabled={!seesAll && societies.length <= 1}
+                onChange={setSocietyId}
+              />
+            )}
+            <SelectChip
+              label="Type"
+              icon={
+                isBoard ? <LayoutGrid size={13} /> : <MessageSquare size={13} />
+              }
+              value={type}
+              options={typeOptions}
+              onChange={(val) => setType(val === "board" ? "board" : "chat")}
+            />
+            <PropertyChip
+              label="Icon"
+              value={icon || "💬"}
+              icon={<Smile size={13} />}
+              popoverWidth={220}
             >
-              <span className="flex items-center gap-1.5 text-body-sm font-medium">
-                <MessageSquare size={14} /> Chat
-              </span>
-              <span className="text-caption text-ink-muted">
-                Text messaging feed
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setType("board")}
-              className={`p-2.5 rounded-md border text-left flex flex-col gap-0.5 ${
-                type === "board"
-                  ? "bg-primary-soft border-primary text-primary"
-                  : "bg-surface border-hairline text-ink-secondary hover:text-ink"
-              }`}
-            >
-              <span className="flex items-center gap-1.5 text-body-sm font-medium">
-                <LayoutGrid size={14} /> Board
-              </span>
-              <span className="text-caption text-ink-muted">
-                Kanban cards & columns
-              </span>
-            </button>
-          </div>
-        </div>
-
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-hairline">
-          <Button type="button" variant="secondary" size="sm" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" size="sm" loading={loading}>
-            Create channel
-          </Button>
-        </div>
-      </form>
+              {(close) => (
+                <div className="p-1.5 flex flex-col gap-2">
+                  <div className="grid grid-cols-4 gap-1">
+                    {PRESET_ICONS.map((em) => (
+                      <button
+                        key={em}
+                        type="button"
+                        onClick={() => {
+                          setIcon(em);
+                          close();
+                        }}
+                        className={`h-8 rounded text-base flex items-center justify-center hover:bg-surface-hover ${
+                          icon === em
+                            ? "bg-primary-soft ring-1 ring-primary"
+                            : ""
+                        }`}
+                      >
+                        {em}
+                      </button>
+                    ))}
+                  </div>
+                  <Input
+                    id="channel-icon"
+                    value={icon}
+                    onChange={(e) => setIcon(e.target.value)}
+                    placeholder="Custom emoji"
+                  />
+                </div>
+              )}
+            </PropertyChip>
+          </>
+        }
+      >
+        <Input
+          id="channel-category"
+          label="Category"
+          type="text"
+          placeholder={isBoard ? "e.g. boards" : "e.g. text channels"}
+          value={categoryName}
+          onChange={(e) => setCategoryName(e.target.value)}
+        />
+      </CreateLayout>
     </Modal>
   );
 }

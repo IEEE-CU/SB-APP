@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Plus, Trash2 } from "lucide-react";
+import { Building2, Plus, Tag, Trash2 } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import toast from "react-hot-toast";
 import { eventService } from "@/services/events";
-import { Button, Input, Select, Textarea } from "@/components/ui";
 import {
-  FormPageLayout,
-  classifyLoadError,
-} from "@/components/layout/PageLayouts";
+  Button,
+  CreateLayout,
+  DatePicker,
+  Input,
+  SelectChip,
+  Textarea,
+} from "@/components/ui";
+import { classifyLoadError } from "@/components/layout/PageLayouts";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useHeldSocieties } from "@/hooks/useHeldSocieties";
 import { useBreadcrumbLabel } from "@/store/breadcrumbStore";
@@ -117,6 +121,8 @@ export default function EventFormPage() {
 
   const watchTitle = watch("title");
   const watchSocietyId = watch("societyId");
+  const watchEventType = watch("eventType");
+  const watchDate = watch("date");
   const generatedSlug = slugify(watchTitle || "new-ieee-event");
 
   // Preselect active unit from societyStore on create when units finish loading.
@@ -284,11 +290,22 @@ export default function EventFormPage() {
     }
   };
 
+  const societyOptions = societies.map((s) => ({
+    value: s.id,
+    label: s.shortName || s.name,
+    description: s.name,
+  }));
+
+  const eventTypeOptions = EVENT_TYPES.map((t) => ({
+    value: t,
+    label: t,
+  }));
+
   return (
-    <FormPageLayout
+    <CreateLayout
       backTo="/events"
-      backLabel="Back to events"
-      title={isEdit ? "Edit event" : "New event"}
+      backLabel="Events"
+      contextLabel={isEdit ? "Edit event" : "New event"}
       fallbackTitle={isEdit ? "Edit event" : "New event"}
       formId="event-form"
       onSubmit={handleSubmit(onSubmit)}
@@ -303,95 +320,64 @@ export default function EventFormPage() {
       notFoundMessage="The requested event could not be found."
       error={loadStatus === "error" ? loadError : null}
       onRetry={loadEvent}
-      sidePanel={
+      titleInputProps={{
+        id: "event-title",
+        placeholder: "Event title",
+        "aria-label": "Event title",
+        ...register("title"),
+      }}
+      titleError={errors.title?.message}
+      footerLeft={
+        <span className="hidden sm:inline font-mono text-ink-faint truncate">
+          /events/{generatedSlug}
+        </span>
+      }
+      chips={
         <>
-          <section className="border border-hairline rounded-md bg-surface p-5 flex flex-col gap-3">
-            <h2 className="text-section text-ink">Classification</h2>
-            <Select
-              id="event-society"
-              label="Society *"
-              disabled={isEdit || (!seesAll && societies.length <= 1)}
-              error={errors.societyId?.message}
-              {...register("societyId")}
-            >
-              {(seesAll || societies.length !== 1) && (
-                <option value="">Select a society</option>
-              )}
-              {societies.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({s.shortName || s.name.substring(0, 4)})
-                </option>
-              ))}
-            </Select>
-
-            <Select
-              id="event-type"
-              label="Event type *"
-              error={errors.eventType?.message}
-              {...register("eventType")}
-            >
-              {EVENT_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </Select>
-          </section>
-
-          <section className="border border-hairline rounded-md bg-surface p-5 flex flex-col gap-2">
-            <h2 className="text-section text-ink">URL preview</h2>
-            <div className="p-2.5 rounded-md bg-canvas-soft border border-hairline text-caption font-mono text-ink break-all">
-              <span className="text-ink-muted">/events/</span>
-              <span className="text-primary font-medium">{generatedSlug}</span>
-            </div>
-          </section>
+          <SelectChip
+            label="Unit"
+            placeholder="Select unit"
+            icon={<Building2 size={13} />}
+            value={watchSocietyId || ""}
+            options={societyOptions}
+            disabled={isEdit || (!seesAll && societies.length <= 1)}
+            error={errors.societyId?.message}
+            onChange={(val) =>
+              setValue("societyId", val, { shouldValidate: true })
+            }
+          />
+          <SelectChip
+            label="Type"
+            icon={<Tag size={13} />}
+            value={watchEventType || "Workshop"}
+            options={eventTypeOptions}
+            error={errors.eventType?.message}
+            onChange={(val) =>
+              setValue("eventType", val as EventType, { shouldValidate: true })
+            }
+          />
+          <DatePicker
+            id="event-date"
+            label="Date"
+            placeholder="Pick date"
+            value={watchDate || ""}
+            clearable={false}
+            error={errors.date?.message}
+            onChange={(val) => setValue("date", val, { shouldValidate: true })}
+          />
         </>
       }
     >
-      <section className="border border-hairline rounded-md bg-surface p-5 flex flex-col gap-4">
-        <h2 className="text-section text-ink">General information</h2>
-        <Input
-          id="event-title"
-          label="Title *"
-          placeholder="e.g. Annual IEEE Quantum Computing Summit"
-          error={errors.title?.message}
-          {...register("title")}
-        />
-        <Textarea
-          id="event-description"
-          label="Description *"
-          rows={5}
-          placeholder="Session goals, agenda, and prerequisites..."
-          error={errors.description?.message}
-          {...register("description")}
-        />
-      </section>
+      <Textarea
+        id="event-description"
+        label="Description *"
+        rows={5}
+        placeholder="Session goals, agenda, and prerequisites..."
+        error={errors.description?.message}
+        {...register("description")}
+      />
 
-      <section className="border border-hairline rounded-md bg-surface p-5 flex flex-col gap-4">
-        <h2 className="text-section text-ink">Schedule & venue</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <Input
-            id="event-date"
-            type="date"
-            label="Date *"
-            error={errors.date?.message}
-            {...register("date")}
-          />
-          <Input
-            id="event-time"
-            type="time"
-            label="Start time"
-            {...register("time")}
-          />
-          <Input
-            id="event-participants"
-            type="number"
-            min={0}
-            label="Expected participants *"
-            error={errors.participants?.message}
-            {...register("participants")}
-          />
-        </div>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <Input
           id="event-venue"
           label="Venue *"
@@ -399,11 +385,25 @@ export default function EventFormPage() {
           error={errors.venue?.message}
           {...register("venue")}
         />
-      </section>
+        <Input
+          id="event-time"
+          type="time"
+          label="Start time"
+          {...register("time")}
+        />
+        <Input
+          id="event-participants"
+          type="number"
+          min={0}
+          label="Expected participants *"
+          error={errors.participants?.message}
+          {...register("participants")}
+        />
+      </div>
 
-      <section className="border border-hairline rounded-md bg-surface p-5 flex flex-col gap-3">
+      <div className="flex flex-col gap-3 pt-2 border-t border-hairline">
         <div className="flex items-center justify-between">
-          <h2 className="text-section text-ink">Speakers</h2>
+          <span className="text-section text-ink">Speakers</span>
           <Button
             type="button"
             variant="secondary"
@@ -477,7 +477,7 @@ export default function EventFormPage() {
             ))}
           </div>
         )}
-      </section>
-    </FormPageLayout>
+      </div>
+    </CreateLayout>
   );
 }

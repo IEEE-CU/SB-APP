@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { Tag } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import toast from "react-hot-toast";
 import { societyService } from "@/services/societies";
-import { Input, Select, Textarea } from "@/components/ui";
-import {
-  FormPageLayout,
-  classifyLoadError,
-} from "@/components/layout/PageLayouts";
+import { CreateLayout, Input, SelectChip, Textarea } from "@/components/ui";
+import { classifyLoadError } from "@/components/layout/PageLayouts";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useBreadcrumbLabel } from "@/store/breadcrumbStore";
 import { slugify } from "@/utils/slug";
@@ -64,6 +62,7 @@ export default function SocietyFormPage() {
     handleSubmit,
     reset,
     watch,
+    setValue,
     formState: { errors },
   } = useForm<FormInput, unknown, Form>({
     resolver: zodResolver(schema),
@@ -159,10 +158,10 @@ export default function SocietyFormPage() {
   };
 
   return (
-    <FormPageLayout
+    <CreateLayout
       backTo="/societies"
-      backLabel="Back to societies"
-      title={isEdit ? "Edit society" : "New society"}
+      backLabel="Societies"
+      contextLabel={isEdit ? "Edit society" : "New society"}
       fallbackTitle={isEdit ? "Edit society" : "New society"}
       formId="society-form"
       onSubmit={handleSubmit(onSubmit)}
@@ -177,79 +176,59 @@ export default function SocietyFormPage() {
       notFoundMessage="The requested society could not be found."
       error={loadStatus === "error" ? loadError : null}
       onRetry={loadSociety}
-      sidePanel={
-        <section className="border border-hairline rounded-md bg-surface p-5 flex flex-col gap-4">
-          <h2 className="text-section text-ink">Classification & budget</h2>
-          <Select
-            label="Type"
-            error={errors.type?.message}
-            {...register("type")}
-          >
-            {SOCIETY_TYPES.map((t) => (
-              <option key={t.value} value={t.value}>
-                {t.label}
-              </option>
-            ))}
-          </Select>
-
-          <Input
-            type="number"
-            min={0}
-            label="Allocated annual budget (₹)"
-            error={errors.budget?.message}
-            {...register("budget")}
-          />
-
-          <div className="pt-2 border-t border-hairline text-caption text-ink-muted flex flex-col gap-1">
-            <span>
-              Type:{" "}
-              <strong className="text-ink font-medium">
-                {SOCIETY_TYPES.find((t) => t.value === watchedType)?.label ||
-                  watchedType}
-              </strong>
-            </span>
-            <span>
-              Annual allocation:{" "}
-              <strong className="text-ink font-medium tabular-nums">
-                ₹{Number(watchedBudget || 0).toLocaleString()}
-              </strong>
-            </span>
-          </div>
-        </section>
+      titleInputProps={{
+        id: "society-name",
+        placeholder: "Society name",
+        "aria-label": "Society name",
+        ...register("name"),
+      }}
+      titleError={errors.name?.message}
+      footerLeft={
+        <span className="text-caption text-ink-muted tabular-nums">
+          Annual allocation: ₹{Number(watchedBudget || 0).toLocaleString()}
+        </span>
+      }
+      chips={
+        <SelectChip
+          label="Type"
+          icon={<Tag size={13} />}
+          value={watchedType || "SOCIETY"}
+          options={SOCIETY_TYPES}
+          error={errors.type?.message}
+          onChange={(val) =>
+            setValue("type", val as SocietyType, { shouldValidate: true })
+          }
+        />
       }
     >
-      <section className="border border-hairline rounded-md bg-surface p-5 flex flex-col gap-4">
-        <h2 className="text-section text-ink">General information</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="sm:col-span-2">
-            <Input
-              id="society-name"
-              label="Society name *"
-              placeholder="e.g. IEEE Computer Society"
-              error={errors.name?.message}
-              {...register("name")}
-            />
-          </div>
-          <Input
-            id="society-short-name"
-            label="Short code"
-            placeholder="e.g. CS"
-            disabled={isEdit}
-            className="uppercase"
-            error={errors.shortName?.message}
-            {...register("shortName")}
-          />
-        </div>
-
-        <Textarea
-          id="society-description"
-          label="Description"
-          rows={6}
-          placeholder="Overview of the society's focus and activities..."
-          error={errors.description?.message}
-          {...register("description")}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <Input
+          id="society-short-name"
+          label="Short code"
+          placeholder="e.g. CS"
+          disabled={isEdit}
+          className="uppercase"
+          error={errors.shortName?.message}
+          {...register("shortName")}
         />
-      </section>
-    </FormPageLayout>
+        <Input
+          id="society-budget"
+          type="number"
+          min={0}
+          label="Allocated annual budget (₹)"
+          error={errors.budget?.message}
+          {...register("budget")}
+        />
+      </div>
+
+      <Textarea
+        id="society-description"
+        label="Description"
+        rows={6}
+        placeholder="Overview of the society's focus and activities..."
+        error={errors.description?.message}
+        {...register("description")}
+      />
+    </CreateLayout>
   );
 }

@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { Building2, CircleDot, FolderKanban } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import toast from "react-hot-toast";
 import { projectService } from "@/services/projects";
-import { Input, Select, Textarea } from "@/components/ui";
 import {
-  FormPageLayout,
-  classifyLoadError,
-} from "@/components/layout/PageLayouts";
+  CreateLayout,
+  DatePicker,
+  Input,
+  SelectChip,
+  Textarea,
+} from "@/components/ui";
+import { classifyLoadError } from "@/components/layout/PageLayouts";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useHeldSocieties } from "@/hooks/useHeldSocieties";
 import { useBreadcrumbLabel } from "@/store/breadcrumbStore";
@@ -120,6 +124,10 @@ export default function ProjectFormPage() {
   });
 
   const watchSocietyId = watch("societyId");
+  const watchCategory = watch("category");
+  const watchStatus = watch("status");
+  const watchStartDate = watch("startDate");
+
   useEffect(() => {
     if (!isEdit && defaultSocietyId && !watchSocietyId) {
       setValue("societyId", defaultSocietyId);
@@ -219,11 +227,33 @@ export default function ProjectFormPage() {
     }
   };
 
+  const societyOptions = societies.map((s) => ({
+    value: s.id,
+    label: s.shortName || s.name,
+    description: s.name,
+  }));
+
+  const categoryOptions = [
+    { value: "TECHNICAL_PROJECT", label: "Technical Project" },
+    { value: "TRAVEL_GRANT", label: "Travel Grant" },
+    { value: "SCHOLARSHIP", label: "Scholarship" },
+    { value: "AWARD", label: "Award" },
+  ];
+
+  const statusOptions = [
+    { value: "PROPOSED", label: "Proposed" },
+    { value: "ONGOING", label: "Ongoing" },
+    { value: "COMPLETED", label: "Completed" },
+    { value: "CANCELLED", label: "Cancelled" },
+    { value: "ANNOUNCED", label: "Announced" },
+    { value: "AWARDED", label: "Awarded" },
+  ];
+
   return (
-    <FormPageLayout
+    <CreateLayout
       backTo="/projects"
-      backLabel="Back to projects"
-      title={isEdit ? "Edit project" : "New project"}
+      backLabel="Projects"
+      contextLabel={isEdit ? "Edit project" : "New project"}
       fallbackTitle={isEdit ? "Edit project" : "New project"}
       formId="project-form"
       onSubmit={handleSubmit(onSubmit)}
@@ -238,99 +268,90 @@ export default function ProjectFormPage() {
       notFoundMessage="The requested project could not be found."
       error={loadStatus === "error" ? loadError : null}
       onRetry={loadProject}
-      sidePanel={
-        <section className="border border-hairline rounded-md bg-surface p-5 flex flex-col gap-4">
-          <h2 className="text-section text-ink">Classification & status</h2>
-          <Select
-            id="project-society"
-            label="Society *"
+      titleInputProps={{
+        id: "project-title",
+        placeholder: "Project title",
+        "aria-label": "Project title",
+        ...register("title"),
+      }}
+      titleError={errors.title?.message}
+      chips={
+        <>
+          <SelectChip
+            label="Unit"
+            placeholder="Select unit"
+            icon={<Building2 size={13} />}
+            value={watchSocietyId || ""}
+            options={societyOptions}
             disabled={isEdit || (!seesAll && societies.length <= 1)}
             error={errors.societyId?.message}
-            {...register("societyId")}
-          >
-            {(seesAll || societies.length !== 1) && (
-              <option value="">Select a society</option>
-            )}
-            {societies.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name} ({s.shortName || s.name.substring(0, 4)})
-              </option>
-            ))}
-          </Select>
-
-          <Select
-            id="project-category"
-            label="Category *"
+            onChange={(val) =>
+              setValue("societyId", val, { shouldValidate: true })
+            }
+          />
+          <SelectChip
+            label="Category"
+            icon={<FolderKanban size={13} />}
+            value={watchCategory || "TECHNICAL_PROJECT"}
+            options={categoryOptions}
             error={errors.category?.message}
-            {...register("category")}
-          >
-            <option value="TECHNICAL_PROJECT">Technical Project</option>
-            <option value="TRAVEL_GRANT">Travel Grant</option>
-            <option value="SCHOLARSHIP">Scholarship</option>
-            <option value="AWARD">Award</option>
-          </Select>
-
-          <Select
-            id="project-status"
-            label="Status *"
+            onChange={(val) =>
+              setValue("category", val as ProjectCategory, {
+                shouldValidate: true,
+              })
+            }
+          />
+          <DatePicker
+            id="project-start-date"
+            label="Start date"
+            placeholder="Start date"
+            value={watchStartDate || ""}
+            clearable={false}
+            error={errors.startDate?.message}
+            onChange={(val) =>
+              setValue("startDate", val, { shouldValidate: true })
+            }
+          />
+          <SelectChip
+            label="Status"
+            icon={<CircleDot size={13} />}
+            value={watchStatus || "PROPOSED"}
+            options={statusOptions}
             error={errors.status?.message}
-            {...register("status")}
-          >
-            <option value="PROPOSED">Proposed</option>
-            <option value="ONGOING">Ongoing</option>
-            <option value="COMPLETED">Completed</option>
-            <option value="CANCELLED">Cancelled</option>
-            <option value="ANNOUNCED">Announced</option>
-            <option value="AWARDED">Awarded</option>
-          </Select>
-        </section>
+            onChange={(val) =>
+              setValue("status", val as ProjectStatus, { shouldValidate: true })
+            }
+          />
+        </>
       }
     >
-      <section className="border border-hairline rounded-md bg-surface p-5 flex flex-col gap-4">
-        <h2 className="text-section text-ink">Project details</h2>
+      <Textarea
+        id="project-description"
+        label="Description *"
+        rows={6}
+        placeholder="Overview of project goals and outcomes..."
+        error={errors.description?.message}
+        {...register("description")}
+      />
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <Input
-          id="project-title"
-          label="Title *"
-          placeholder="e.g. Smart Campus Energy Monitor"
-          error={errors.title?.message}
-          {...register("title")}
+          id="project-sanctioning-body"
+          label="Sanctioning body *"
+          placeholder="e.g. IEEE Region 10"
+          error={errors.sanctioningBody?.message}
+          {...register("sanctioningBody")}
         />
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <Input
-            id="project-sanctioning-body"
-            label="Sanctioning body *"
-            placeholder="e.g. IEEE Region 10"
-            error={errors.sanctioningBody?.message}
-            {...register("sanctioningBody")}
-          />
-          <Input
-            id="project-amount"
-            type="number"
-            min={0}
-            step="any"
-            label="Amount sanctioned (₹) *"
-            error={errors.amountSanctioned?.message}
-            {...register("amountSanctioned")}
-          />
-          <Input
-            id="project-start-date"
-            type="date"
-            label="Start date *"
-            error={errors.startDate?.message}
-            {...register("startDate")}
-          />
-        </div>
-
-        <Textarea
-          id="project-description"
-          label="Description *"
-          rows={6}
-          placeholder="Overview of project goals and outcomes..."
-          error={errors.description?.message}
-          {...register("description")}
+        <Input
+          id="project-amount"
+          type="number"
+          min={0}
+          step="any"
+          label="Amount sanctioned (₹) *"
+          error={errors.amountSanctioned?.message}
+          {...register("amountSanctioned")}
         />
-      </section>
-    </FormPageLayout>
+      </div>
+    </CreateLayout>
   );
 }

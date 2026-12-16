@@ -33,11 +33,11 @@ import {
   LoadingSpinner,
   Modal,
   PageHeader,
-  Textarea,
 } from "@/components/ui";
 import { extractServerError } from "@/lib/format";
 import type { Channel, Conversation, Message, User } from "@/types/models";
 import toast from "react-hot-toast";
+import CreateChannelModal from "@/components/channels/CreateChannelModal";
 
 type MessageWithThread = Message & { replyCount?: number };
 
@@ -110,11 +110,6 @@ export default function CommunityPage() {
 
   // Create channel modal
   const [showCreateChannel, setShowCreateChannel] = useState(false);
-  const [newChannelName, setNewChannelName] = useState("");
-  const [newChannelDesc, setNewChannelDesc] = useState("");
-  const [newChannelPrivate, setNewChannelPrivate] = useState(false);
-  const [newChannelCategory, setNewChannelCategory] = useState("");
-  const [creatingChannel, setCreatingChannel] = useState(false);
 
   // Create DM modal
   const [showCreateDm, setShowCreateDm] = useState(false);
@@ -507,37 +502,6 @@ export default function CommunityPage() {
       await channelsService.toggleReaction(messageId, emoji);
     } catch {
       toast.error("Failed to update reaction");
-    }
-  };
-
-  const handleCreateChannel = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newChannelName.trim()) return;
-    setCreatingChannel(true);
-    try {
-      const res = await channelsService.createChannel({
-        name: newChannelName.trim().toLowerCase().replace(/\s+/g, "-"),
-        description: newChannelDesc.trim() || undefined,
-        isPrivate: newChannelPrivate,
-        societyId: activeSocietyId || user?.societyId || undefined,
-        categoryName: newChannelCategory.trim() || undefined,
-      } as any);
-      const created = res.data.data;
-      setChannels((prev) => [...prev, created]);
-      setSelectedChannel(created);
-      setSelectedConversation(null);
-      setMobileShowChat(true);
-      setShowCreateChannel(false);
-      setNewChannelName("");
-      setNewChannelDesc("");
-      setNewChannelCategory("");
-      setNewChannelPrivate(false);
-      window.dispatchEvent(new Event("channel-created"));
-      toast.success("Channel created");
-    } catch (err) {
-      toast.error(extractServerError(err, "Failed to create channel"));
-    } finally {
-      setCreatingChannel(false);
     }
   };
 
@@ -1201,64 +1165,21 @@ export default function CommunityPage() {
       </div>
 
       {/* Create Channel Modal */}
-      <Modal
+      <CreateChannelModal
         isOpen={showCreateChannel}
+        defaultType="chat"
         onClose={() => setShowCreateChannel(false)}
-        title="Create channel"
-      >
-        <form onSubmit={handleCreateChannel} className="space-y-3">
-          <Input
-            id="comm-chan-name"
-            label="Channel name *"
-            value={newChannelName}
-            onChange={(e) => setNewChannelName(e.target.value)}
-            placeholder="e.g. general"
-            required
-          />
-          <Input
-            id="comm-chan-cat"
-            label="Category"
-            value={newChannelCategory}
-            onChange={(e) => setNewChannelCategory(e.target.value)}
-            placeholder="e.g. text channels"
-          />
-          <Textarea
-            id="comm-chan-desc"
-            label="Description"
-            value={newChannelDesc}
-            onChange={(e) => setNewChannelDesc(e.target.value)}
-            placeholder="What is this channel about?"
-            rows={3}
-          />
-          <label className="flex items-center gap-2 text-body-sm text-ink-secondary">
-            <input
-              type="checkbox"
-              checked={newChannelPrivate}
-              onChange={(e) => setNewChannelPrivate(e.target.checked)}
-              className="rounded border-hairline text-primary focus:ring-primary"
-            />
-            Make private channel
-          </label>
-          <div className="flex justify-end gap-2 pt-2 border-t border-hairline">
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => setShowCreateChannel(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              size="sm"
-              loading={creatingChannel}
-              disabled={!newChannelName.trim()}
-            >
-              Create channel
-            </Button>
-          </div>
-        </form>
-      </Modal>
+        onSuccess={(created) => {
+          if (created) {
+            setChannels((prev) => [...prev, created]);
+            setSelectedChannel(created);
+            setSelectedConversation(null);
+            setMobileShowChat(true);
+          }
+          window.dispatchEvent(new Event("channel-created"));
+          toast.success("Channel created");
+        }}
+      />
 
       {/* Create Poll Modal */}
       <Modal
