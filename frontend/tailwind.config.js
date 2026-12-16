@@ -6,23 +6,27 @@ export default {
     extend: {
       colors: {
         primary: {
-          DEFAULT: "var(--color-primary, #0075de)",
-          active: "var(--color-primary-active, #005bab)",
+          DEFAULT: "var(--color-primary, #00629B)",
+          active: "var(--color-primary-active, #004f7d)",
+          soft: "var(--color-primary-soft, rgba(0, 98, 155, 0.08))",
         },
-        secondary: "var(--color-secondary, #213183)",
+        secondary: "var(--color-secondary, #4a4d52)",
         "on-primary": "#ffffff",
         canvas: {
           DEFAULT: "var(--color-canvas, #ffffff)",
-          soft: "var(--color-canvas-soft, #f6f5f4)",
+          soft: "var(--color-canvas-soft, #f7f8f9)",
         },
-        surface: "var(--color-surface, #ffffff)",
+        surface: {
+          DEFAULT: "var(--color-surface, #ffffff)",
+          hover: "var(--color-surface-hover, #f1f2f4)",
+        },
         ink: {
-          DEFAULT: "var(--color-ink, #000000)",
-          secondary: "var(--color-ink-secondary, #31302e)",
-          muted: "var(--color-ink-muted, #615d59)",
-          faint: "var(--color-ink-faint, #a39e98)",
+          DEFAULT: "var(--color-ink, #1e2022)",
+          secondary: "var(--color-ink-secondary, #4a4d52)",
+          muted: "var(--color-ink-muted, #6e737b)",
+          faint: "var(--color-ink-faint, #9ca1aa)",
         },
-        hairline: "var(--color-hairline, #e6e6e6)",
+        hairline: "var(--color-hairline, #e4e6e9)",
         accent: {
           sky: "#62aef0",
           purple: {
@@ -52,10 +56,10 @@ export default {
       },
       borderRadius: {
         xs: "4px",
-        sm: "5px",
+        sm: "6px",
         md: "8px",
-        lg: "12px",
-        xl: "16px",
+        lg: "8px",
+        xl: "12px",
         full: "9999px",
       },
       spacing: {
@@ -69,55 +73,61 @@ export default {
       },
       fontSize: {
         "display-1": [
-          "64px",
-          { lineHeight: "1.0", fontWeight: "700", letterSpacing: "-2.125px" },
+          "40px",
+          { lineHeight: "1.1", fontWeight: "700", letterSpacing: "-0.75px" },
         ],
         "display-2": [
-          "54px",
-          { lineHeight: "1.04", fontWeight: "700", letterSpacing: "-1.875px" },
+          "32px",
+          { lineHeight: "1.15", fontWeight: "700", letterSpacing: "-0.5px" },
         ],
         "heading-1": [
-          "40px",
-          { lineHeight: "1.1", fontWeight: "700", letterSpacing: "-1px" },
+          "24px",
+          { lineHeight: "1.25", fontWeight: "600", letterSpacing: "-0.25px" },
         ],
         "heading-2": [
-          "26px",
-          { lineHeight: "1.23", fontWeight: "700", letterSpacing: "-0.625px" },
+          "20px",
+          { lineHeight: "1.35", fontWeight: "600", letterSpacing: "-0.15px" },
         ],
         "heading-3": [
-          "22px",
-          { lineHeight: "1.27", fontWeight: "700", letterSpacing: "-0.25px" },
+          "16px",
+          { lineHeight: "1.4", fontWeight: "600", letterSpacing: "0" },
         ],
         title: [
           "20px",
-          { lineHeight: "1.4", fontWeight: "600", letterSpacing: "-0.125px" },
+          { lineHeight: "1.4", fontWeight: "600", letterSpacing: "-0.15px" },
+        ],
+        section: [
+          "14px",
+          { lineHeight: "1.4", fontWeight: "600", letterSpacing: "0" },
         ],
         "body-md": [
-          "16px",
+          "14px",
           { lineHeight: "1.5", fontWeight: "400", letterSpacing: "0" },
         ],
         "body-sm": [
-          "15px",
-          { lineHeight: "1.33", fontWeight: "400", letterSpacing: "0" },
+          "13px",
+          { lineHeight: "1.4", fontWeight: "400", letterSpacing: "0" },
         ],
         button: [
-          "16px",
-          { lineHeight: "1.5", fontWeight: "500", letterSpacing: "0" },
+          "13px",
+          { lineHeight: "1.4", fontWeight: "500", letterSpacing: "0" },
         ],
         caption: [
-          "14px",
-          { lineHeight: "1.43", fontWeight: "400", letterSpacing: "0" },
+          "12px",
+          { lineHeight: "1.35", fontWeight: "400", letterSpacing: "0" },
         ],
         eyebrow: [
           "12px",
-          { lineHeight: "1.33", fontWeight: "600", letterSpacing: "0.125px" },
+          { lineHeight: "1.35", fontWeight: "500", letterSpacing: "0" },
         ],
       },
       boxShadow: {
-        "soft-1":
-          "rgba(0,0,0,0.01) 0 0.175px 1.041px, rgba(0,0,0,0.02) 0 0.8px 2.925px, rgba(0,0,0,0.027) 0 2.025px 7.847px, rgba(0,0,0,0.04) 0 4px 18px",
-        elevated:
-          "rgba(0,0,0,0.01) 0 0.175px 1.041px, rgba(0,0,0,0.02) 0 0.8px 2.925px, rgba(0,0,0,0.027) 0 2.025px 7.847px, rgba(0,0,0,0.04) 0 4px 18px, rgba(0,0,0,0.05) 0 23px 52px",
+        popover:
+          "0 4px 16px -2px rgba(0, 0, 0, 0.08), 0 2px 6px -1px rgba(0, 0, 0, 0.04)",
+        modal:
+          "0 16px 40px -8px rgba(0, 0, 0, 0.16), 0 4px 12px -2px rgba(0, 0, 0, 0.06)",
+        "soft-1": "0 1px 3px 0 rgba(0, 0, 0, 0.06)",
+        elevated: "0 12px 32px -6px rgba(0, 0, 0, 0.12)",
       },
     },
   },

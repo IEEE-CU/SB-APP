@@ -1,8 +1,7 @@
 import { ReactNode } from "react";
 import { ChevronUp, ChevronDown } from "lucide-react";
-import { motion, AnimatePresence, Variants } from "@/lib/motion";
 
-interface Column {
+export interface Column {
   key: string;
   header: string;
   render?: (item: any) => ReactNode;
@@ -16,26 +15,9 @@ interface DataTableProps {
   sortKey?: string;
   sortDirection?: "asc" | "desc";
   onSort?: (key: string) => void;
+  loading?: boolean;
+  emptyState?: ReactNode;
 }
-
-const containerVariants: Variants = {
-  hidden: {},
-  visible: {
-    opacity: 1,
-    transition: {
-      staggerChildren: 0.05,
-    },
-  },
-};
-
-const rowVariants: Variants = {
-  hidden: { y: 10 },
-  visible: {
-    opacity: 1,
-    y: 0,
-    transition: { type: "spring", stiffness: 350, damping: 30 },
-  },
-};
 
 export default function DataTable({
   columns,
@@ -44,43 +26,37 @@ export default function DataTable({
   sortKey,
   sortDirection,
   onSort,
+  loading = false,
+  emptyState,
 }: DataTableProps) {
   return (
-    <div className="bg-surface/50 backdrop-blur-xl rounded-2xl border border-white/20 dark:border-white/5 overflow-hidden shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
+    <div className="bg-surface rounded-md border border-hairline overflow-hidden">
       <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse">
           <thead>
-            <tr className="border-b border-white/20 dark:border-white/5 bg-black/[0.02] dark:bg-white/[0.02]">
+            <tr className="border-b border-hairline bg-canvas-soft">
               {columns.map((col) => (
                 <th
                   key={col.key}
-                  className={`px-5 py-4 text-xs font-bold text-ink-muted uppercase tracking-widest whitespace-nowrap select-none ${
-                    col.sortable
-                      ? "cursor-pointer hover:text-ink transition-colors"
-                      : ""
+                  className={`px-3 py-2 text-caption font-medium text-ink-muted whitespace-nowrap select-none ${
+                    col.sortable ? "cursor-pointer hover:text-ink" : ""
                   }`}
                   onClick={() => {
                     if (col.sortable && onSort) onSort(col.key);
                   }}
                 >
-                  <div className="flex items-center gap-2">
-                    {col.header}
+                  <div className="flex items-center gap-1.5">
+                    <span>{col.header}</span>
                     {col.sortable && (
-                      <div className="flex flex-col opacity-50">
+                      <span className="flex flex-col text-ink-faint">
                         {sortKey === col.key ? (
                           sortDirection === "asc" ? (
-                            <ChevronUp
-                              size={14}
-                              className="opacity-100 text-primary"
-                            />
+                            <ChevronUp size={13} className="text-primary" />
                           ) : (
-                            <ChevronDown
-                              size={14}
-                              className="opacity-100 text-primary"
-                            />
+                            <ChevronDown size={13} className="text-primary" />
                           )
                         ) : (
-                          <div className="flex flex-col -gap-1 opacity-40">
+                          <span className="flex flex-col leading-none">
                             <ChevronUp
                               size={10}
                               className="translate-y-[2px]"
@@ -89,57 +65,57 @@ export default function DataTable({
                               size={10}
                               className="-translate-y-[2px]"
                             />
-                          </div>
+                          </span>
                         )}
-                      </div>
+                      </span>
                     )}
                   </div>
                 </th>
               ))}
             </tr>
           </thead>
-          <motion.tbody
-            variants={containerVariants}
-            initial="hidden"
-            animate="visible"
-          >
-            {data.length === 0 ? (
+          <tbody>
+            {loading ? (
               <tr>
                 <td
                   colSpan={columns.length}
-                  className="px-5 py-12 text-center text-sm font-medium text-ink-muted"
+                  className="px-3 py-8 text-center text-body-sm text-ink-muted"
                 >
-                  No data available
+                  Loading...
+                </td>
+              </tr>
+            ) : data.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={columns.length}
+                  className="px-3 py-8 text-center text-body-sm text-ink-muted"
+                >
+                  {emptyState ?? "No data available"}
                 </td>
               </tr>
             ) : (
-              <AnimatePresence>
-                {data.map((item, i) => (
-                  <motion.tr
-                    variants={rowVariants}
-                    key={item.id || i}
-                    onClick={() => onRowClick?.(item)}
-                    className={`border-b border-white/10 dark:border-white/5 last:border-0 transition-all duration-200 ${
-                      onRowClick
-                        ? "cursor-pointer hover:bg-black/5 dark:hover:bg-white/5"
-                        : ""
-                    }`}
-                  >
-                    {columns.map((col) => (
-                      <td
-                        key={col.key}
-                        className="px-5 py-4 text-sm font-medium text-ink whitespace-nowrap"
-                      >
-                        {col.render
-                          ? col.render(item)
-                          : String(item[col.key] ?? "")}
-                      </td>
-                    ))}
-                  </motion.tr>
-                ))}
-              </AnimatePresence>
+              data.map((item, i) => (
+                <tr
+                  key={item.id || i}
+                  onClick={() => onRowClick?.(item)}
+                  className={`border-b border-hairline last:border-b-0 ${
+                    onRowClick ? "cursor-pointer hover:bg-surface-hover" : ""
+                  }`}
+                >
+                  {columns.map((col) => (
+                    <td
+                      key={col.key}
+                      className="px-3 py-2.5 text-body-sm text-ink whitespace-nowrap"
+                    >
+                      {col.render
+                        ? col.render(item)
+                        : String(item[col.key] ?? "")}
+                    </td>
+                  ))}
+                </tr>
+              ))
             )}
-          </motion.tbody>
+          </tbody>
         </table>
       </div>
     </div>

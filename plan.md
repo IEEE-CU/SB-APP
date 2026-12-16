@@ -32,3 +32,6 @@ Unit tests, lint, typecheck and build pass; the fixed behaviour is demonstrated 
 
 ## Do not
 Push, deploy, commit, or change anything outside the "Owns" column.
+
+## UI rebuild (owner request: UI is cluttered)
+Brief: docs/ui-brief.md. Stage 1 doing (Gemini); stages 2 and 3 todo. After the rebuild: remaining Phase 1 items, job assigning with mail, then push and open the PR. AI document generation comes after that.
