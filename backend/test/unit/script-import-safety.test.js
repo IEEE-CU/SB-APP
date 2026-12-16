@@ -27,7 +27,6 @@ const REPO = path.join(BACKEND, "..");
 const CANARY_URI = "mongodb://127.0.0.1:1/script_import_canary";
 
 const SCRIPTS = {
-  seedUsersAndSocieties: path.join(BACKEND, "src/scripts/seedUsersAndSocieties.js"),
   scrapeOpportunities: path.join(BACKEND, "src/scripts/scrapeOpportunities.js"),
   testConnection: path.join(BACKEND, "src/scripts/testConnection.js"),
   runWithMemoryDb: path.join(BACKEND, "src/scripts/runWithMemoryDb.js"),
@@ -67,7 +66,14 @@ test.after(() => fs.rmSync(workDir, { recursive: true, force: true }));
 
 function childEnv(extra = {}) {
   const env = {};
-  for (const keep of ["PATH", "Path", "SystemRoot", "SYSTEMROOT", "TEMP", "TMP"]) {
+  for (const keep of [
+    "PATH",
+    "Path",
+    "SystemRoot",
+    "SYSTEMROOT",
+    "TEMP",
+    "TMP",
+  ]) {
     if (process.env[keep] !== undefined) env[keep] = process.env[keep];
   }
   return { ...env, SBAPP_BACKEND: BACKEND, ...extra };
@@ -75,19 +81,32 @@ function childEnv(extra = {}) {
 
 /** Runs `code` in a fresh node process with the blocking preload; returns output and recorded calls. */
 function runChild(code, { env = {}, args = [] } = {}) {
-  const run = spawnSync(process.execPath, ["-r", PRELOAD, "-e", code, "--", ...args], {
-    cwd: workDir,
-    env: childEnv(env),
-    encoding: "utf8",
-    timeout: 45000,
-  });
+  const run = spawnSync(
+    process.execPath,
+    ["-r", PRELOAD, "-e", code, "--", ...args],
+    {
+      cwd: workDir,
+      env: childEnv(env),
+      encoding: "utf8",
+      timeout: 45000,
+    },
+  );
   const output = `${run.stdout}${run.stderr}`;
   const match = /CALLS (\{.*\})/.exec(run.stdout);
-  return { status: run.status, output, calls: match ? JSON.parse(match[1]) : null, imported: run.stdout.includes("IMPORTED") };
+  return {
+    status: run.status,
+    output,
+    calls: match ? JSON.parse(match[1]) : null,
+    imported: run.stdout.includes("IMPORTED"),
+  };
 }
-const importOnly = (file) => `require(${JSON.stringify(file)}); process.stdout.write("IMPORTED\\n");`;
+const importOnly = (file) =>
+  `require(${JSON.stringify(file)}); process.stdout.write("IMPORTED\\n");`;
 const runScript = (file, env, args = []) =>
-  runChild(`process.argv.splice(1, 0, ${JSON.stringify(file)}); require("module")._load(${JSON.stringify(file)}, null, true);`, { env, args });
+  runChild(
+    `process.argv.splice(1, 0, ${JSON.stringify(file)}); require("module")._load(${JSON.stringify(file)}, null, true);`,
+    { env, args },
+  );
 
 // ---- importing does nothing ----------------------------------------------------------------------
 
@@ -101,73 +120,167 @@ test("importing any database script connects, writes and listens to nothing, and
   for (const [name, file] of Object.entries(SCRIPTS)) {
     const result = runChild(importOnly(file), { env });
 
-    assert.equal(result.imported, true, `${name}: the process exited during import\n${result.output.slice(0, 400)}`);
+    assert.equal(
+      result.imported,
+      true,
+      `${name}: the process exited during import\n${result.output.slice(0, 400)}`,
+    );
     assert.equal(result.status, 0, `${name}: exit ${result.status}`);
-    assert.deepEqual(result.calls, { connect: 0, memoryServer: 0, writes: 0, listen: 0 }, name);
+    assert.deepEqual(
+      result.calls,
+      { connect: 0, memoryServer: 0, writes: 0, listen: 0 },
+      name,
+    );
   }
 });
 
 test("a script that exports a function exposes it for callers and tests", () => {
-  assert.equal(typeof require(SCRIPTS.seedUsersAndSocieties), "function");
   assert.equal(typeof require(SCRIPTS.scrapeOpportunities), "function");
-  assert.equal(typeof require(SCRIPTS.testConnection).testConnection, "function");
+  assert.equal(
+    typeof require(SCRIPTS.testConnection).testConnection,
+    "function",
+  );
   assert.equal(typeof require(SCRIPTS.startTestServer).main, "function");
   assert.equal(typeof require(SCRIPTS.startDevServer).main, "function");
 });
 
 // ---- running directly follows the existing safety rules ----------------------------------------------
 
-test("seedUsersAndSocieties, run directly, refuses unsafe targets BEFORE connecting", () => {
+test("seed, run directly, refuses unsafe targets BEFORE connecting", () => {
   const refusals = [
     [{}, /explicit|configured|MONGODB_URI/i],
     [{ MONGODB_URI: CANARY_URI }, /authorization required/i], // no opt-in
-    [{ MONGODB_URI: CANARY_URI, ALLOW_DESTRUCTIVE_DB_OPS: "some_other_db" }, /does not match/i],
-    [{ MONGODB_URI: CANARY_URI, ALLOW_DESTRUCTIVE_DB_OPS: "script_import_canary", NODE_ENV: "production" }, /production/i],
-    [{ MONGODB_URI: "mongodb+srv://u:p@cluster0.example.mongodb.net/app", ALLOW_DESTRUCTIVE_DB_OPS: "app" }, /hosted|production/i],
-    [{ MONGODB_URI: "mongodb://127.0.0.1:27017", ALLOW_DESTRUCTIVE_DB_OPS: "x" }, /name a database|explicitly/i],
-    [{ MONGODB_URI: "mongodb://127.0.0.1:27017/prod_ieee", ALLOW_DESTRUCTIVE_DB_OPS: "prod_ieee" }, /production/i],
+    [
+      { MONGODB_URI: CANARY_URI, ALLOW_DESTRUCTIVE_DB_OPS: "some_other_db" },
+      /does not match/i,
+    ],
+    [
+      {
+        MONGODB_URI: CANARY_URI,
+        ALLOW_DESTRUCTIVE_DB_OPS: "script_import_canary",
+        NODE_ENV: "production",
+      },
+      /production/i,
+    ],
+    [
+      {
+        MONGODB_URI: "mongodb+srv://u:p@cluster0.example.mongodb.net/app",
+        ALLOW_DESTRUCTIVE_DB_OPS: "app",
+      },
+      /hosted|production/i,
+    ],
+    [
+      {
+        MONGODB_URI: "mongodb://127.0.0.1:27017",
+        ALLOW_DESTRUCTIVE_DB_OPS: "x",
+      },
+      /name a database|explicitly/i,
+    ],
+    [
+      {
+        MONGODB_URI: "mongodb://127.0.0.1:27017/prod_ieee",
+        ALLOW_DESTRUCTIVE_DB_OPS: "prod_ieee",
+      },
+      /production/i,
+    ],
   ];
   for (const [env, message] of refusals) {
-    const result = runScript(SCRIPTS.seedUsersAndSocieties, env);
+    const result = runScript(SCRIPTS.seed, env);
 
-    assert.equal(result.status, 1, JSON.stringify(Object.keys(env)) + "\n" + result.output.slice(0, 300));
+    assert.equal(
+      result.status,
+      1,
+      JSON.stringify(Object.keys(env)) + "\n" + result.output.slice(0, 300),
+    );
     assert.match(result.output, message);
-    assert.deepEqual(result.calls, { connect: 0, memoryServer: 0, writes: 0, listen: 0 }, "work happened before the refusal");
-    assert.equal(result.output.includes("script_import_canary") && /mongodb:\/\//.test(result.output), false, "the URI was printed");
+    assert.deepEqual(
+      result.calls,
+      { connect: 0, memoryServer: 0, writes: 0, listen: 0 },
+      "work happened before the refusal",
+    );
+    assert.equal(
+      result.output.includes("script_import_canary") &&
+        /mongodb:\/\//.test(result.output),
+      false,
+      "the URI was printed",
+    );
   }
 });
 
-test("seedUsersAndSocieties with an authorized isolated target proceeds to connect (and only then)", () => {
-  const result = runScript(SCRIPTS.seedUsersAndSocieties, { MONGODB_URI: CANARY_URI, ALLOW_DESTRUCTIVE_DB_OPS: "script_import_canary" });
+test("seed with an authorized isolated target proceeds to connect (and only then)", () => {
+  const result = runScript(SCRIPTS.seed, {
+    MONGODB_URI: CANARY_URI,
+    ALLOW_DESTRUCTIVE_DB_OPS: "script_import_canary",
+  });
 
   assert.equal(result.status, 1); // the blocked connect fails; the point is that it was attempted
-  assert.equal(result.calls.connect >= 1, true, "an authorized target never reached the connection step");
+  assert.equal(
+    result.calls.connect >= 1,
+    true,
+    "an authorized target never reached the connection step",
+  );
   assert.equal(result.calls.writes, 0);
 });
 
 test("scrapeOpportunities, run directly, needs an explicit parseable database target before connecting", () => {
-  for (const env of [{}, { MONGODB_URI: "" }, { MONGODB_URI: "not-a-mongodb-uri" }, { MONGODB_URI: "http://127.0.0.1/x" }]) {
+  for (const env of [
+    {},
+    { MONGODB_URI: "" },
+    { MONGODB_URI: "not-a-mongodb-uri" },
+    { MONGODB_URI: "http://127.0.0.1/x" },
+  ]) {
     const result = runScript(SCRIPTS.scrapeOpportunities, env);
 
-    assert.equal(result.status, 1, JSON.stringify(env) + "\n" + result.output.slice(0, 300));
-    assert.deepEqual(result.calls, { connect: 0, memoryServer: 0, writes: 0, listen: 0 }, JSON.stringify(env));
+    assert.equal(
+      result.status,
+      1,
+      JSON.stringify(env) + "\n" + result.output.slice(0, 300),
+    );
+    assert.deepEqual(
+      result.calls,
+      { connect: 0, memoryServer: 0, writes: 0, listen: 0 },
+      JSON.stringify(env),
+    );
   }
-  const explicit = runScript(SCRIPTS.scrapeOpportunities, { MONGODB_URI: CANARY_URI });
-  assert.equal(explicit.calls.connect >= 1, true, "an explicit target did not reach the connection step");
+  const explicit = runScript(SCRIPTS.scrapeOpportunities, {
+    MONGODB_URI: CANARY_URI,
+  });
+  assert.equal(
+    explicit.calls.connect >= 1,
+    true,
+    "an explicit target did not reach the connection step",
+  );
 });
 
 test("the root RBAC script, run with --baseUrl, refuses a missing, unauthorized or default database before connecting", () => {
   const cases = [
     { env: {}, message: /explicit|configured|MONGODB_URI/i },
-    { env: { MONGODB_URI: "mongodb://127.0.0.1:27017/ieee_finance_pro" }, message: /authorization required/i },
-    { env: { MONGODB_URI: "mongodb://127.0.0.1:27017/ieee_finance_pro", ALLOW_DESTRUCTIVE_DB_OPS: "other" }, message: /does not match/i },
+    {
+      env: { MONGODB_URI: "mongodb://127.0.0.1:27017/ieee_finance_pro" },
+      message: /authorization required/i,
+    },
+    {
+      env: {
+        MONGODB_URI: "mongodb://127.0.0.1:27017/ieee_finance_pro",
+        ALLOW_DESTRUCTIVE_DB_OPS: "other",
+      },
+      message: /does not match/i,
+    },
   ];
   for (const { env, message } of cases) {
-    const result = runScript(SCRIPTS.rootVerifyRbac, { ...env, JWT_SECRET: "import-safety-test-only-secret-0123456789abcdef" }, ["--baseUrl=http://127.0.0.1:1"]);
+    const result = runScript(
+      SCRIPTS.rootVerifyRbac,
+      { ...env, JWT_SECRET: "import-safety-test-only-secret-0123456789abcdef" },
+      ["--baseUrl=http://127.0.0.1:1"],
+    );
 
     assert.notEqual(result.status, 0, result.output.slice(0, 300));
     assert.match(result.output, message);
-    assert.deepEqual(result.calls, { connect: 0, memoryServer: 0, writes: 0, listen: 0 }, "it connected or wrote before refusing");
+    assert.deepEqual(
+      result.calls,
+      { connect: 0, memoryServer: 0, writes: 0, listen: 0 },
+      "it connected or wrote before refusing",
+    );
   }
 });
 
@@ -184,25 +297,43 @@ test("the destructive scripts still run only as entry points and call the guard 
   for (const name of ["seed", "clearData", "restore"]) {
     const text = fs.readFileSync(SCRIPTS[name], "utf8");
     const guard = text.indexOf("assertDestructiveTargetAllowed(");
-    const connect = Math.min(...["mongoose.connect(", "connectDB()"].map((token) => (text.indexOf(token) === -1 ? Infinity : text.indexOf(token))));
+    const connect = Math.min(
+      ...["mongoose.connect(", "connectDB()"].map((token) =>
+        text.indexOf(token) === -1 ? Infinity : text.indexOf(token),
+      ),
+    );
 
     assert.ok(guard !== -1, `${name}: no guard`);
     assert.ok(guard < connect, `${name}: connects before the guard`);
     assert.match(text, /require\.main === module/, name);
   }
-  const seedUsers = fs.readFileSync(SCRIPTS.seedUsersAndSocieties, "utf8");
-  assert.ok(seedUsers.indexOf("assertDestructiveTargetAllowed(") < seedUsers.indexOf("await connectDB()"));
 });
 
 test("dbSafety still refuses by default (behavior unchanged)", () => {
-  const { assertDestructiveTargetAllowed, DestructiveOperationRefused } = require("../../src/utils/dbSafety");
+  const {
+    assertDestructiveTargetAllowed,
+    DestructiveOperationRefused,
+  } = require("../../src/utils/dbSafety");
 
-  assert.throws(() => assertDestructiveTargetAllowed({ operation: "x", env: {} }), DestructiveOperationRefused);
   assert.throws(
-    () => assertDestructiveTargetAllowed({ operation: "x", env: { MONGODB_URI: CANARY_URI } }),
+    () => assertDestructiveTargetAllowed({ operation: "x", env: {} }),
+    DestructiveOperationRefused,
+  );
+  assert.throws(
+    () =>
+      assertDestructiveTargetAllowed({
+        operation: "x",
+        env: { MONGODB_URI: CANARY_URI },
+      }),
     (error) => error.code === "AUTHORIZATION_REQUIRED",
   );
   assert.doesNotThrow(() =>
-    assertDestructiveTargetAllowed({ operation: "x", env: { MONGODB_URI: CANARY_URI, ALLOW_DESTRUCTIVE_DB_OPS: "script_import_canary" } }),
+    assertDestructiveTargetAllowed({
+      operation: "x",
+      env: {
+        MONGODB_URI: CANARY_URI,
+        ALLOW_DESTRUCTIVE_DB_OPS: "script_import_canary",
+      },
+    }),
   );
 });

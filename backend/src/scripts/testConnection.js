@@ -12,7 +12,6 @@ require("../models/CalendarEvent");
 require("../models/Announcement");
 require("../models/Institution");
 require("../models/AuditLog");
-require("../models/Membership");
 require("../models/Notification");
 require("../models/Permission");
 require("../models/Role");
