@@ -184,10 +184,9 @@ async function patch(body, { user, id = SOCIETY_A }) {
 // chair() belongs to society A; chair(x) uses x as given, including null/undefined.
 const chair = (...args) => ({
   _id: "u1",
-  role: "OFFICE_BEARER",
   societyId: args.length ? args[0] : SOCIETY_A,
 });
-const admin = () => ({ _id: "u2", role: "ADMIN", societyId: null });
+const admin = () => ({ _id: "u2", isSuperAdmin: true, societyId: null });
 
 // ---- persistence ---------------------------------------------------------------
 

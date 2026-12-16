@@ -66,7 +66,6 @@ const RESTORABLE_COLLECTIONS = Object.freeze([
   "sprints",
   "tasks",
   "transactions",
-  "userroles",
   "users",
 ]);
 const RESTORABLE_SET = new Set(RESTORABLE_COLLECTIONS);

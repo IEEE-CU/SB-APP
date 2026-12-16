@@ -63,13 +63,12 @@ beforeEach(() => {
       audits.push(entry);
     },
   });
-  stubModule("../../src/models/UserRole.js", {
-    findOne: (query) => ({
-      populate: async () => {
-        const level = userRoles[String(query.user)];
-        return level ? { role: { level } } : null;
-      },
-    }),
+  stubModule("../../src/services/appointments.js", {
+    selectAppointment: async (userId) => {
+      const level = userRoles[String(userId)];
+      const chosen = level ? { role: { level } } : null;
+      return { active: chosen ? [chosen] : [], chosen };
+    },
   });
   stubModule("../../src/models/User.js", {
     exists: async (query) =>
@@ -95,7 +94,7 @@ async function check(body, { caller = CALLER, user } = {}) {
     "../../src/controllers/rbac/accessCheck.controller.js",
   );
   const req = {
-    user: user || { _id: caller, role: "OFFICE_BEARER" },
+    user: user || { _id: caller },
     body,
     method: "POST",
     originalUrl: "/api/v1/access/check",
@@ -161,7 +160,14 @@ test("a caller with no UserRole cannot check another user", async () => {
 });
 
 test("roles other than super_admin / faculty_advisor cannot check another user", async () => {
-  for (const level of ["society_chair", "office_bearer", "member", "admin", "", "SUPER_ADMIN"]) {
+  for (const level of [
+    "society_chair",
+    "office_bearer",
+    "member",
+    "admin",
+    "",
+    "SUPER_ADMIN",
+  ]) {
     userRoles = { [CALLER]: level };
     resolverCalls = [];
 
@@ -172,9 +178,9 @@ test("roles other than super_admin / faculty_advisor cannot check another user",
   }
 });
 
-test("User.role === 'ADMIN' without a super_admin / faculty_advisor UserRole is not privileged", async () => {
+test("isSuperAdmin flag without a super_admin / faculty_advisor active appointment is not privileged", async () => {
   const res = await check(request(OTHER), {
-    user: { _id: CALLER, role: "ADMIN" },
+    user: { _id: CALLER, isSuperAdmin: true },
   });
 
   assert.equal(res.statusCode, 403);
@@ -245,7 +251,11 @@ test("array, object and operator-style userId values are rejected, never resolve
     const res = await check(request(userId));
 
     assert.equal(res.statusCode, 400, JSON.stringify(userId));
-    assert.equal(res.body.error.code, "VALIDATION_ERROR", JSON.stringify(userId));
+    assert.equal(
+      res.body.error.code,
+      "VALIDATION_ERROR",
+      JSON.stringify(userId),
+    );
   }
   assert.deepEqual(resolverCalls, []);
   assert.deepEqual(audits, []);
@@ -270,7 +280,11 @@ test("cross-user audit: actor stays the privileged caller, the target is separat
   await check(request(OTHER));
 
   assert.equal(audits.length, 1);
-  assert.equal(String(audits[0].user), CALLER, "the target was recorded as the actor");
+  assert.equal(
+    String(audits[0].user),
+    CALLER,
+    "the target was recorded as the actor",
+  );
   assert.notEqual(String(audits[0].user), OTHER);
   assert.equal(audits[0].metadata.targetUserId, OTHER);
   assert.equal(audits[0].metadata.requestedAction, "edit");
@@ -347,9 +361,13 @@ async function getPermissions(query, caller = CALLER) {
     "../../src/controllers/rbac/accessCheck.controller.js",
   );
   const res = mockRes();
-  await controller.getUserPermissions({ user: { _id: caller }, query }, res, (err) => {
-    throw err;
-  });
+  await controller.getUserPermissions(
+    { user: { _id: caller }, query },
+    res,
+    (err) => {
+      throw err;
+    },
+  );
   return res;
 }
 

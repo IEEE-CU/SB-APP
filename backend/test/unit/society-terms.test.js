@@ -173,12 +173,12 @@ const create = (options) => call("post", "/:id/terms", options);
 const handover = (options) =>
   call("patch", "/:id/terms/:termId/handover", options);
 
-const userIn = (societyId, role = "OFFICE_BEARER") => ({
+const userIn = (societyId, isSuperAdmin = false) => ({
   _id: "caller",
-  role,
+  isSuperAdmin,
   societyId,
 });
-const admin = () => userIn(null, "ADMIN");
+const admin = () => userIn(null, true);
 const BUDGET_KEYS = ["allocatedBudget", "openingBalance", "closingBalance"];
 
 // ---- scope ----------------------------------------------------------------------------

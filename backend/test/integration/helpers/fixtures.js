@@ -26,35 +26,30 @@ const USERS = {
   admin: {
     email: "admin@integration.test",
     name: "Integration Admin",
-    role: "ADMIN",
     society: null,
     roleName: "sb_branch_counselor",
   },
   chairA: {
     email: "chair.a@integration.test",
     name: "Integration Chair A",
-    role: "OFFICE_BEARER",
     society: "A",
     roleName: "society_chair",
   },
   chairB: {
     email: "chair.b@integration.test",
     name: "Integration Chair B",
-    role: "OFFICE_BEARER",
     society: "B",
     roleName: "society_chair",
   },
   memberA: {
     email: "member.a@integration.test",
     name: "Integration Member A",
-    role: "OFFICE_BEARER",
     society: "A",
     roleName: "ieee_member",
   },
   loner: {
     email: "loner@integration.test",
     name: "Integration Loner",
-    role: "OFFICE_BEARER",
     society: null,
     roleName: null, // no society and no RBAC role
   },
@@ -155,7 +150,7 @@ async function createFixtures(models) {
     Role,
     Permission,
     RolePermission,
-    UserRole,
+    Appointment,
     Channel,
     Conversation,
     ProjectReport,
@@ -205,24 +200,25 @@ async function createFixtures(models) {
   await grant("society_chair", chairGrants());
   await grant("ieee_member", MEMBER_GRANTS);
 
-  // Users + their RBAC assignment
+  // Users + their RBAC appointment
   const users = {};
   for (const [key, def] of Object.entries(USERS)) {
     users[key] = await User.create({
       email: def.email,
       password: TEST_PASSWORD,
       name: def.name,
-      role: def.role,
       societyId: def.society ? societies[def.society]._id : null,
     });
   }
   for (const [key, def] of Object.entries(USERS)) {
     if (!def.roleName) continue;
-    await UserRole.create({
+    await Appointment.create({
       user: users[key]._id,
       role: roles[def.roleName]._id,
       society: def.society ? societies[def.society]._id : null,
-      assignedBy: users.admin._id,
+      status: "approved",
+      proposedBy: users.admin._id,
+      approvedBy: users.admin._id,
     });
   }
 
@@ -265,7 +261,7 @@ async function createFixtures(models) {
     users: Object.fromEntries(
       Object.entries(users).map(([k, v]) => [
         k,
-        { id: id(v), email: USERS[k].email, role: USERS[k].role },
+        { id: id(v), email: USERS[k].email },
       ]),
     ),
     channels: Object.fromEntries(

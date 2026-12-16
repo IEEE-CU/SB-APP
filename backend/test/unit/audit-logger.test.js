@@ -244,9 +244,10 @@ test("requireRole: allowed and denied checks are attributed to the caller", asyn
 });
 
 test("POST /access/check: the caller is the actor and the inspected user is separate metadata", async () => {
-  stubModule("../../src/models/UserRole.js", {
-    findOne: () => ({
-      populate: async () => ({ role: { level: "faculty_advisor" } }),
+  stubModule("../../src/services/appointments.js", {
+    selectAppointment: async () => ({
+      active: [{ role: { level: "faculty_advisor" } }],
+      chosen: { role: { level: "faculty_advisor" } },
     }),
   });
   stubModule("../../src/models/User.js", {

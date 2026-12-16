@@ -123,18 +123,16 @@ async function invoke(
   return { res, nextError };
 }
 
-const author = { _id: AUTHOR_ID, role: "OFFICE_BEARER", societyId: SOCIETY_A };
+const author = { _id: AUTHOR_ID, societyId: SOCIETY_A };
 const reviewer = {
   _id: REVIEWER_ID,
-  role: "OFFICE_BEARER",
   societyId: SOCIETY_A,
 };
 const outsider = {
   _id: REVIEWER_ID,
-  role: "OFFICE_BEARER",
   societyId: SOCIETY_B,
 };
-const admin = { _id: REVIEWER_ID, role: "ADMIN", societyId: null };
+const admin = { _id: REVIEWER_ID, isSuperAdmin: true, societyId: null };
 
 test("PATCH /:id rejects status APPROVED and REJECTED with 403 PERMISSION_DENIED", async () => {
   for (const status of ["APPROVED", "REJECTED"]) {

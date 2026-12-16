@@ -33,7 +33,12 @@ let created;
 
 function stubModule(relPath, exportsValue) {
   const file = require.resolve(path.join(__dirname, relPath));
-  require.cache[file] = { id: file, filename: file, loaded: true, exports: exportsValue };
+  require.cache[file] = {
+    id: file,
+    filename: file,
+    loaded: true,
+    exports: exportsValue,
+  };
 }
 
 function freshLoad(relPath) {
@@ -57,12 +62,16 @@ beforeEach(() => {
   stubModule("../../src/models/Society.js", {
     exists: async (query) => {
       existsQueries.push(query);
-      return societies.has(String(query._id).toLowerCase()) ? { _id: query._id } : null;
+      return societies.has(String(query._id).toLowerCase())
+        ? { _id: query._id }
+        : null;
     },
   });
   stubModule("../../src/models/Task.js", Task);
 
-  const authFile = require.resolve(path.join(__dirname, "../../src/middleware/auth.js"));
+  const authFile = require.resolve(
+    path.join(__dirname, "../../src/middleware/auth.js"),
+  );
   delete require.cache[authFile];
   const auth = require(authFile);
   require.cache[authFile] = {
@@ -93,22 +102,29 @@ function mockRes() {
 
 async function post(body, user) {
   const router = freshLoad("../../src/routes/tasks.js");
-  const layer = router.stack.find((l) => l.route && l.route.path === "/" && l.route.methods.post);
+  const layer = router.stack.find(
+    (l) => l.route && l.route.path === "/" && l.route.methods.post,
+  );
   const req = { user, body, query: {}, params: {} };
   const res = mockRes();
   let error = null;
   for (const handlerLayer of layer.route.stack) {
     if (res.sent || error) break;
     await new Promise((resolve) => {
-      Promise.resolve(handlerLayer.handle(req, res, (err) => {
-        if (err) error = err;
-        resolve();
-      })).then(() => {
-        if (res.sent) resolve();
-      }, (err) => {
-        error = err;
-        resolve();
-      });
+      Promise.resolve(
+        handlerLayer.handle(req, res, (err) => {
+          if (err) error = err;
+          resolve();
+        }),
+      ).then(
+        () => {
+          if (res.sent) resolve();
+        },
+        (err) => {
+          error = err;
+          resolve();
+        },
+      );
     });
   }
   return { res, error };
@@ -117,11 +133,14 @@ async function post(body, user) {
 // chair(): belongs to society A; chair(x) uses x as given, including null/undefined.
 const chair = (...args) => ({
   _id: CALLER,
-  role: "OFFICE_BEARER",
   societyId: args.length ? args[0] : SOCIETY_A,
 });
 const societyLess = () => chair(null);
-const admin = (societyId = null) => ({ _id: CALLER, role: "ADMIN", societyId });
+const admin = (societyId = null) => ({
+  _id: CALLER,
+  isSuperAdmin: true,
+  societyId,
+});
 
 const noTaskCreated = () => assert.deepEqual(created, []);
 
@@ -131,7 +150,10 @@ test("non-admin: defaults to their own society (bare id or populated document)",
   for (const societyId of [SOCIETY_A, { _id: SOCIETY_A, name: "A" }]) {
     created = [];
 
-    const { res, error } = await post({ title: "Default society" }, chair(societyId));
+    const { res, error } = await post(
+      { title: "Default society" },
+      chair(societyId),
+    );
 
     assert.equal(error, null);
     assert.equal(res.statusCode, 201);
@@ -149,14 +171,20 @@ test("non-admin: may name their own existing society", async () => {
 });
 
 test("non-admin: the same id in a different letter case is still their own society", async () => {
-  const { res } = await post({ title: "Case", societyId: SOCIETY_A.toUpperCase() }, chair());
+  const { res } = await post(
+    { title: "Case", societyId: SOCIETY_A.toUpperCase() },
+    chair(),
+  );
 
   assert.equal(res.statusCode, 201);
   assert.equal(String(created[0].societyId), SOCIETY_A);
 });
 
 test("non-admin: naming a different existing society is 403 and nothing is created", async () => {
-  const { res, error } = await post({ title: "Foreign", societyId: SOCIETY_B }, chair());
+  const { res, error } = await post(
+    { title: "Foreign", societyId: SOCIETY_B },
+    chair(),
+  );
 
   assert.equal(error, null);
   assert.equal(res.statusCode, 403);
@@ -166,7 +194,14 @@ test("non-admin: naming a different existing society is 403 and nothing is creat
 
 test("non-admin: a different society cannot be reached through the body's identity claims", async () => {
   const { res } = await post(
-    { title: "Claims", societyId: SOCIETY_B, role: "ADMIN", isAdmin: true, user: { role: "ADMIN" }, userId: OTHER_USER },
+    {
+      title: "Claims",
+      societyId: SOCIETY_B,
+      role: "ADMIN",
+      isAdmin: true,
+      user: { role: "ADMIN" },
+      userId: OTHER_USER,
+    },
     chair(),
   );
 
@@ -185,13 +220,29 @@ test("non-admin: an empty societyId falls back to their own society", async () =
 // ---- callers without a society --------------------------------------------------
 
 test("a caller with no society is 403 whether or not they name an existing society", async () => {
-  for (const user of [societyLess(), chair(undefined), chair(""), chair({ _id: null })]) {
-    for (const body of [{ title: "x" }, { title: "x", societyId: SOCIETY_A }, { title: "x", societyId: SOCIETY_B }]) {
+  for (const user of [
+    societyLess(),
+    chair(undefined),
+    chair(""),
+    chair({ _id: null }),
+  ]) {
+    for (const body of [
+      { title: "x" },
+      { title: "x", societyId: SOCIETY_A },
+      { title: "x", societyId: SOCIETY_B },
+    ]) {
       const { res, error } = await post(body, user);
 
       assert.equal(error, null);
-      assert.equal(res.statusCode, 403, `${JSON.stringify(user.societyId)} ${JSON.stringify(body)}`);
-      assert.equal(res.body.message, "You must belong to a society to create tasks");
+      assert.equal(
+        res.statusCode,
+        403,
+        `${JSON.stringify(user.societyId)} ${JSON.stringify(body)}`,
+      );
+      assert.equal(
+        res.body.message,
+        "You must belong to a society to create tasks",
+      );
     }
   }
   noTaskCreated();
@@ -212,7 +263,10 @@ test("admin: may create under any existing society", async () => {
 
     assert.equal(res.statusCode, 201, societyId);
   }
-  assert.deepEqual(created.map((t) => String(t.societyId)), [SOCIETY_A, SOCIETY_B]);
+  assert.deepEqual(
+    created.map((t) => String(t.societyId)),
+    [SOCIETY_A, SOCIETY_B],
+  );
   assert.ok(created.every((t) => String(t.userId) === CALLER));
 });
 
@@ -236,7 +290,10 @@ test("admin: an administrator who has a society of their own and names none uses
 
 test("a nonexistent society is 404 for every kind of caller, and nothing is created", async () => {
   for (const user of [chair(), societyLess(), admin()]) {
-    const { res, error } = await post({ title: "Dangling", societyId: MISSING_SOCIETY }, user);
+    const { res, error } = await post(
+      { title: "Dangling", societyId: MISSING_SOCIETY },
+      user,
+    );
 
     assert.equal(error, null);
     assert.equal(res.statusCode, 404);
@@ -260,7 +317,10 @@ test("malformed society ids are 400 for every kind of caller, never reach the da
   ];
   for (const user of [chair(), societyLess(), admin()]) {
     for (const societyId of malformed) {
-      const { res, error } = await post({ title: "Malformed", societyId }, user);
+      const { res, error } = await post(
+        { title: "Malformed", societyId },
+        user,
+      );
 
       assert.equal(error, null, JSON.stringify(societyId));
       assert.equal(res.statusCode, 400, JSON.stringify(societyId));
@@ -275,7 +335,12 @@ test("malformed society ids are 400 for every kind of caller, never reach the da
 
 test("the owner is always the authenticated caller, whatever the body says", async () => {
   const { res } = await post(
-    { title: "Owner", userId: OTHER_USER, owner: OTHER_USER, societyId: SOCIETY_A },
+    {
+      title: "Owner",
+      userId: OTHER_USER,
+      owner: OTHER_USER,
+      societyId: SOCIETY_A,
+    },
     chair(),
   );
 
@@ -292,7 +357,15 @@ test("the title is still required, and is checked before any society lookup", as
 });
 
 test("other fields keep their defaults and pass-through", async () => {
-  const { res } = await post({ title: "Fields", description: "d", priority: "HIGH", categoryName: "Research" }, chair());
+  const { res } = await post(
+    {
+      title: "Fields",
+      description: "d",
+      priority: "HIGH",
+      categoryName: "Research",
+    },
+    chair(),
+  );
 
   assert.equal(res.statusCode, 201);
   assert.equal(created[0].description, "d");
@@ -303,7 +376,10 @@ test("other fields keep their defaults and pass-through", async () => {
 });
 
 test("schema validation errors still flow to the error handler", async () => {
-  const { error } = await post({ title: "Bad status", status: "NOT_A_STATUS" }, chair());
+  const { error } = await post(
+    { title: "Bad status", status: "NOT_A_STATUS" },
+    chair(),
+  );
 
   assert.ok(error && error.name === "ValidationError");
   noTaskCreated();

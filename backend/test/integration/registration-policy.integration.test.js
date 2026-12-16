@@ -179,9 +179,9 @@ describe("the new account's privileges are fixed by the server", () => {
       assert.equal(field in stored, false, `${field} was stored`);
     }
     const roleAssignments = await withDatabase(target, (db) =>
-      db.collection("userroles").countDocuments({ user: stored._id }),
+      db.collection("appointments").countDocuments({ user: stored._id }),
     );
-    assert.equal(roleAssignments, 0, "an RBAC role was assigned");
+    assert.equal(roleAssignments, 0, "an appointment was assigned");
   });
 
   test("an ordinary user cannot escalate by forging the same fields", async () => {

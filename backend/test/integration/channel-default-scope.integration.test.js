@@ -32,7 +32,11 @@ const { test, describe, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const bcrypt = require("bcryptjs");
 
-const { requireHarnessTarget, deleteDisposableUser, withDatabase } = require("./helpers/target");
+const {
+  requireHarnessTarget,
+  deleteDisposableUser,
+  withDatabase,
+} = require("./helpers/target");
 const { createSocketTracker } = require("./helpers/socket-client");
 const { TEST_PASSWORD, USERS } = require("./helpers/fixtures");
 
@@ -52,7 +56,10 @@ const ids = {};
 const tokens = {};
 const tracker = createSocketTracker();
 
-const emailOf = (key) => (USERS[key] ? USERS[key].email : `channels-${key.toLowerCase()}-${RUN}@integration.test`);
+const emailOf = (key) =>
+  USERS[key]
+    ? USERS[key].email
+    : `channels-${key.toLowerCase()}-${RUN}@integration.test`;
 
 async function tokenFor(key) {
   if (tokens[key]) return tokens[key];
@@ -69,7 +76,11 @@ async function tokenFor(key) {
 async function call(key, method, route, body) {
   const headers = { "Content-Type": "application/json" };
   if (key) headers.Authorization = `Bearer ${await tokenFor(key)}`;
-  const res = await fetch(`${target.baseUrl}/api/v1${route}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const res = await fetch(`${target.baseUrl}/api/v1${route}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
   const text = await res.text();
   let parsed = null;
   try {
@@ -79,33 +90,71 @@ async function call(key, method, route, body) {
   }
   return { status: res.status, body: parsed, text };
 }
-const channelCount = () => withDatabase(target, (db) => db.collection("channels").countDocuments({}));
+const channelCount = () =>
+  withDatabase(target, (db) => db.collection("channels").countDocuments({}));
 const messageCount = (channelId) =>
-  withDatabase(target, (db, ObjectId) => db.collection("messages").countDocuments({ channelId: new ObjectId(channelId) }));
-const societiesOf = (res) => [...new Set(res.body.data.map((c) => String(c.societyId)))];
+  withDatabase(target, (db, ObjectId) =>
+    db
+      .collection("messages")
+      .countDocuments({ channelId: new ObjectId(channelId) }),
+  );
+const societiesOf = (res) => [
+  ...new Set(res.body.data.map((c) => String(c.societyId))),
+];
 
 before(async () => {
   await withDatabase(target, async (db, ObjectId) => {
     const now = new Date();
-    const view = await db.collection("permissions").findOne({ key: "community_hub:view" });
-    const create = await db.collection("permissions").findOne({ key: "community_hub:create" });
+    const view = await db
+      .collection("permissions")
+      .findOne({ key: "community_hub:view" });
+    const create = await db
+      .collection("permissions")
+      .findOne({ key: "community_hub:create" });
     const hash = await bcrypt.hash(TEST_PASSWORD, 4);
     for (const [key, spec] of Object.entries(DISPOSABLE)) {
       const role = await db.collection("roles").insertOne({
-        name: `it_channels_${key.toLowerCase()}`, displayName: key, level: "office_bearer", scope: spec.scope,
-        description: "Integration role", isSystemRole: false, createdAt: now, updatedAt: now,
+        name: `it_channels_${key.toLowerCase()}`,
+        displayName: key,
+        level: "office_bearer",
+        scope: spec.scope,
+        description: "Integration role",
+        isSystemRole: false,
+        createdAt: now,
+        updatedAt: now,
       });
       await db.collection("rolepermissions").insertMany([
-        { role: role.insertedId, permission: view._id, accessLevel: "limited_own_scope" },
-        { role: role.insertedId, permission: create._id, accessLevel: "limited_own_scope" },
+        {
+          role: role.insertedId,
+          permission: view._id,
+          accessLevel: "limited_own_scope",
+        },
+        {
+          role: role.insertedId,
+          permission: create._id,
+          accessLevel: "limited_own_scope",
+        },
       ]);
       const user = await db.collection("users").insertOne({
-        email: emailOf(key), password: hash, name: key, role: "OFFICE_BEARER",
-        societyId: spec.society ? new ObjectId(spec.society) : null, createdAt: now, updatedAt: now,
+        email: emailOf(key),
+        password: hash,
+        name: key,
+        societyId: spec.society ? new ObjectId(spec.society) : null,
+        createdAt: now,
+        updatedAt: now,
       });
       ids[key] = String(user.insertedId);
-      await db.collection("userroles").insertOne({
-        user: user.insertedId, role: role.insertedId, society: null, assignedBy: new ObjectId(users.admin.id), assignedAt: now,
+      await db.collection("appointments").insertOne({
+        user: user.insertedId,
+        role: role.insertedId,
+        society: spec.society ? new ObjectId(spec.society) : null,
+        status: "approved",
+        termStart: now,
+        termEnd: null,
+        proposedBy: new ObjectId(users.admin.id),
+        approvedBy: new ObjectId(users.admin.id),
+        createdAt: now,
+        updatedAt: now,
       });
     }
   });
@@ -114,9 +163,14 @@ before(async () => {
 after(async () => {
   await tracker.closeAll();
   await withDatabase(target, (db, ObjectId) =>
-    db.collection("userroles").deleteMany({ user: { $in: Object.values(ids).map((id) => new ObjectId(id)) } }),
+    db
+      .collection("appointments")
+      .deleteMany({
+        user: { $in: Object.values(ids).map((id) => new ObjectId(id)) },
+      }),
   );
-  for (const key of Object.keys(DISPOSABLE)) await deleteDisposableUser(target, ids[key], emailOf(key));
+  for (const key of Object.keys(DISPOSABLE))
+    await deleteDisposableUser(target, ids[key], emailOf(key));
 });
 
 // ---- authentication ------------------------------------------------------------------------
@@ -144,7 +198,11 @@ describe("anonymous callers", () => {
 
 describe("the default society of GET /channels", () => {
   test("users with a society get exactly their own society's channels", async () => {
-    for (const [key, society] of [["chairA", A], ["memberA", A], ["chairB", B]]) {
+    for (const [key, society] of [
+      ["chairA", A],
+      ["memberA", A],
+      ["chairB", B],
+    ]) {
       const res = await call(key, "GET", "/channels");
 
       assert.equal(res.status, 200, key);
@@ -188,9 +246,17 @@ describe("the default society of GET /channels", () => {
   test("a society named in the request must be in scope, and a global caller can name any", async () => {
     const own = await call("chairB", "GET", `/channels?societyId=${B}`);
     const foreign = await call("chairB", "GET", `/channels?societyId=${A}`);
-    const noneOwn = await call("noneWithSocietyB", "GET", `/channels?societyId=${B}`);
+    const noneOwn = await call(
+      "noneWithSocietyB",
+      "GET",
+      `/channels?societyId=${B}`,
+    );
     const admin = await call("admin", "GET", `/channels?societyId=${B}`);
-    const branch = await call("branchNoSociety", "GET", `/channels?societyId=${B}`);
+    const branch = await call(
+      "branchNoSociety",
+      "GET",
+      `/channels?societyId=${B}`,
+    );
 
     assert.equal(own.status, 200);
     assert.equal(foreign.status, 403);
@@ -200,10 +266,26 @@ describe("the default society of GET /channels", () => {
   });
 
   test("malformed and nonexistent society references are refused or empty, never another society's data", async () => {
-    const malformedUser = await call("chairA", "GET", "/channels?societyId=not-an-object-id");
-    const malformedAdmin = await call("admin", "GET", "/channels?societyId=not-an-object-id");
-    const missingUser = await call("chairA", "GET", `/channels?societyId=${MISSING}`);
-    const missingAdmin = await call("admin", "GET", `/channels?societyId=${MISSING}`);
+    const malformedUser = await call(
+      "chairA",
+      "GET",
+      "/channels?societyId=not-an-object-id",
+    );
+    const malformedAdmin = await call(
+      "admin",
+      "GET",
+      "/channels?societyId=not-an-object-id",
+    );
+    const missingUser = await call(
+      "chairA",
+      "GET",
+      `/channels?societyId=${MISSING}`,
+    );
+    const missingAdmin = await call(
+      "admin",
+      "GET",
+      `/channels?societyId=${MISSING}`,
+    );
 
     assert.equal(malformedUser.status, 403);
     assert.equal(malformedAdmin.status, 400);
@@ -224,12 +306,21 @@ describe("detail, messages and rooms stay on the same boundary", () => {
 
         const detail = await call(key, "GET", `/channels/${channel.id}`);
         const read = await call(key, "GET", `/channels/${channel.id}/messages`);
-        const write = await call(key, "POST", `/channels/${channel.id}/messages`, { body: `intrusion by ${key}` });
+        const write = await call(
+          key,
+          "POST",
+          `/channels/${channel.id}/messages`,
+          { body: `intrusion by ${key}` },
+        );
 
         assert.equal(detail.status, 403, `${key} detail`);
         assert.equal(read.status, 403, `${key} read`);
         assert.equal(write.status, 403, `${key} write`);
-        assert.equal(await messageCount(channel.id), before, "a message was written");
+        assert.equal(
+          await messageCount(channel.id),
+          before,
+          "a message was written",
+        );
       }
     }
   });
@@ -237,10 +328,28 @@ describe("detail, messages and rooms stay on the same boundary", () => {
   test("society users read and write messages only in their own society's channel", async () => {
     const text = `hello ${RUN}`;
 
-    const own = await call("chairA", "POST", `/channels/${channels.A.id}/messages`, { body: text });
-    const read = await call("chairA", "GET", `/channels/${channels.A.id}/messages`);
-    const foreignWrite = await call("chairB", "POST", `/channels/${channels.A.id}/messages`, { body: "nope" });
-    const foreignRead = await call("chairB", "GET", `/channels/${channels.A.id}/messages`);
+    const own = await call(
+      "chairA",
+      "POST",
+      `/channels/${channels.A.id}/messages`,
+      { body: text },
+    );
+    const read = await call(
+      "chairA",
+      "GET",
+      `/channels/${channels.A.id}/messages`,
+    );
+    const foreignWrite = await call(
+      "chairB",
+      "POST",
+      `/channels/${channels.A.id}/messages`,
+      { body: "nope" },
+    );
+    const foreignRead = await call(
+      "chairB",
+      "GET",
+      `/channels/${channels.A.id}/messages`,
+    );
 
     assert.equal(own.status, 201, own.text.slice(0, 160));
     assert.equal(read.status, 200);
@@ -267,19 +376,36 @@ describe("detail, messages and rooms stay on the same boundary", () => {
 
   test("Socket.IO channel rooms use the same boundary", async () => {
     const connect = async (key) => {
-      const result = await tracker.connect(target.baseUrl, { token: await tokenFor(key) });
+      const result = await tracker.connect(target.baseUrl, {
+        token: await tokenFor(key),
+      });
       assert.equal(result.ok, true, `${key}: ${result.error}`);
       return result.client;
     };
-    const join = (client, channel) => client.emitWithAck("channel:join", channel.id);
+    const join = (client, channel) =>
+      client.emitWithAck("channel:join", channel.id);
 
-    assert.deepEqual(await join(await connect("chairA"), channels.A), { success: true });
-    assert.deepEqual(await join(await connect("chairA"), channels.B), { success: false });
-    assert.deepEqual(await join(await connect("admin"), channels.B), { success: true });
+    assert.deepEqual(await join(await connect("chairA"), channels.A), {
+      success: true,
+    });
+    assert.deepEqual(await join(await connect("chairA"), channels.B), {
+      success: false,
+    });
+    assert.deepEqual(await join(await connect("admin"), channels.B), {
+      success: true,
+    });
     for (const key of ["noneNoSociety", "noneWithSocietyB"]) {
       const client = await connect(key);
-      assert.deepEqual(await join(client, channels.A), { success: false }, `${key} A`);
-      assert.deepEqual(await join(client, channels.B), { success: false }, `${key} B`);
+      assert.deepEqual(
+        await join(client, channels.A),
+        { success: false },
+        `${key} A`,
+      );
+      assert.deepEqual(
+        await join(client, channels.B),
+        { success: false },
+        `${key} B`,
+      );
     }
   });
 });
@@ -290,15 +416,22 @@ describe("the default society of POST /channels", () => {
   test("a scope-none caller cannot create a channel in their own User.societyId by omitting the society", async () => {
     const before = await channelCount();
 
-    const res = await call("noneWithSocietyB", "POST", "/channels", { name: `it-none-${RUN}` });
+    const res = await call("noneWithSocietyB", "POST", "/channels", {
+      name: `it-none-${RUN}`,
+    });
 
     assert.equal(res.status, 403);
     assert.equal(await channelCount(), before);
   });
 
   test("a society user creates in their own society, and a foreign society is refused", async () => {
-    const ok = await call("chairA", "POST", "/channels", { name: `it-own-${RUN}` });
-    const foreign = await call("chairA", "POST", "/channels", { name: `it-foreign-${RUN}`, societyId: B });
+    const ok = await call("chairA", "POST", "/channels", {
+      name: `it-own-${RUN}`,
+    });
+    const foreign = await call("chairA", "POST", "/channels", {
+      name: `it-foreign-${RUN}`,
+      societyId: B,
+    });
 
     assert.equal(ok.status, 201, ok.text.slice(0, 160));
     assert.equal(String(ok.body.data.societyId), A);
@@ -306,8 +439,13 @@ describe("the default society of POST /channels", () => {
   });
 
   test("a global caller must name a society, and can name any (unchanged)", async () => {
-    const unnamed = await call("admin", "POST", "/channels", { name: `it-admin-unnamed-${RUN}` });
-    const named = await call("admin", "POST", "/channels", { name: `it-admin-named-${RUN}`, societyId: B });
+    const unnamed = await call("admin", "POST", "/channels", {
+      name: `it-admin-unnamed-${RUN}`,
+    });
+    const named = await call("admin", "POST", "/channels", {
+      name: `it-admin-named-${RUN}`,
+      societyId: B,
+    });
 
     assert.equal(unnamed.status, 400);
     assert.equal(named.status, 201, named.text.slice(0, 160));
@@ -327,7 +465,10 @@ describe("conversations", () => {
     assert.ok(chairA.body.data.some((c) => c.id === conversation.id));
     assert.deepEqual(chairB.body.data, []);
     assert.deepEqual(none.body.data, []);
-    assert.ok(!none.text.includes(users.memberA.id) && !chairB.text.includes(users.memberA.id));
+    assert.ok(
+      !none.text.includes(users.memberA.id) &&
+        !chairB.text.includes(users.memberA.id),
+    );
   });
 
   test("the server stays healthy", async () => {

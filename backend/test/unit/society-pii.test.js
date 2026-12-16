@@ -129,8 +129,8 @@ async function get(routePath, { user, params = {}, query = {} }) {
   return res;
 }
 
-const obOf = (societyId) => ({ role: "OFFICE_BEARER", societyId });
-const ADMIN = { role: "ADMIN", societyId: null };
+const obOf = (societyId) => ({ societyId });
+const ADMIN = { isSuperAdmin: true, societyId: null };
 
 const hasMemberPii = (value) => {
   const text = JSON.stringify(value);
@@ -258,7 +258,7 @@ test("ADMIN keeps everything everywhere", async () => {
 });
 
 test("a populated societyId on the user is compared by its _id", async () => {
-  const user = { role: "OFFICE_BEARER", societyId: { _id: OWN, name: "Own" } };
+  const user = { societyId: { _id: OWN, name: "Own" } };
 
   const own = await get("/:id/members", { user, params: { id: OWN } });
   const other = await get("/:id/members", { user, params: { id: OTHER } });
@@ -271,7 +271,7 @@ test("a populated societyId on the user is compared by its _id", async () => {
 
 test("a caller with no society scope is treated as outside every society", async () => {
   for (const societyId of [null, undefined, "", {}]) {
-    const user = { role: "OFFICE_BEARER", societyId };
+    const user = { societyId };
 
     const members = await get("/:id/members", { user, params: { id: OWN } });
     const detail = await get("/:id", { user, params: { id: OWN } });

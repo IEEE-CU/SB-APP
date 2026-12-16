@@ -45,17 +45,22 @@ let counter = 0;
 const marker = (label) => `imp-${label}-${RUN}-${++counter}`;
 
 const importer = (userKey, societyId, kind, body) =>
-  session.request(userKey, "POST", `/societies/${societyId}/importer/${kind}`, { body });
+  session.request(userKey, "POST", `/societies/${societyId}/importer/${kind}`, {
+    body,
+  });
 
 async function asToken(account, societyId, kind, body) {
-  const res = await fetch(`${target.baseUrl}/api/v1/societies/${societyId}/importer/${kind}`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...(account ? { Authorization: `Bearer ${account.token}` } : {}),
+  const res = await fetch(
+    `${target.baseUrl}/api/v1/societies/${societyId}/importer/${kind}`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(account ? { Authorization: `Bearer ${account.token}` } : {}),
+      },
+      body: JSON.stringify(body),
     },
-    body: JSON.stringify(body),
-  });
+  );
   const text = await res.text();
   let parsed = null;
   try {
@@ -67,34 +72,51 @@ async function asToken(account, societyId, kind, body) {
 }
 
 const tasksTitled = (title) =>
-  withDatabase(target, (db) => db.collection("tasks").find({ title }).toArray());
+  withDatabase(target, (db) =>
+    db.collection("tasks").find({ title }).toArray(),
+  );
 const channelsNamed = (name) =>
-  withDatabase(target, (db) => db.collection("channels").find({ name }).toArray());
+  withDatabase(target, (db) =>
+    db.collection("channels").find({ name }).toArray(),
+  );
 const messagesBodied = (body) =>
-  withDatabase(target, (db) => db.collection("messages").find({ body }).toArray());
+  withDatabase(target, (db) =>
+    db.collection("messages").find({ body }).toArray(),
+  );
 
 /** A Todoist payload and a Slack payload that carry a unique marker. */
 const todoistPayload = (title, extra = {}) => ({
   tasks: [{ content: title, priority: 4 }],
   ...extra,
 });
-const slackPayload = (name, extra = {}) => ({ channels: [{ name }], messages: [], ...extra });
+const slackPayload = (name, extra = {}) => ({
+  channels: [{ name }],
+  messages: [],
+  ...extra,
+});
 
 before(async () => {
   await withDatabase(target, async (db, ObjectId) => {
     const now = new Date();
     const register = await target.registerAccount({
-        name: "Disposable No Permission",
-        email: NO_PERMISSION_EMAIL,
-        password: TEST_PASSWORD,
-      });
+      name: "Disposable No Permission",
+      email: NO_PERMISSION_EMAIL,
+      password: TEST_PASSWORD,
+    });
     const registered = await register.json();
-    assert.equal(register.status, 201, "could not register the disposable user");
+    assert.equal(
+      register.status,
+      201,
+      "could not register the disposable user",
+    );
     const id = registered.data.user.id;
 
     await db
       .collection("users")
-      .updateOne({ _id: new ObjectId(id) }, { $set: { societyId: new ObjectId(societies.A.id) } });
+      .updateOne(
+        { _id: new ObjectId(id) },
+        { $set: { societyId: new ObjectId(societies.A.id) } },
+      );
     const role = await db.collection("roles").findOneAndUpdate(
       { name: "it_no_hub_permission" },
       {
@@ -111,18 +133,26 @@ before(async () => {
       },
       { upsert: true, returnDocument: "after" },
     );
-    await db.collection("userroles").insertOne({
+    await db.collection("appointments").insertOne({
       user: new ObjectId(id),
       role: role._id,
       society: new ObjectId(societies.A.id),
-      assignedBy: new ObjectId(users.admin.id),
-      assignedAt: now,
+      status: "approved",
+      termStart: now,
+      termEnd: null,
+      proposedBy: new ObjectId(users.admin.id),
+      approvedBy: new ObjectId(users.admin.id),
+      createdAt: now,
+      updatedAt: now,
     });
 
     const login = await target.api("/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: NO_PERMISSION_EMAIL, password: TEST_PASSWORD }),
+      body: JSON.stringify({
+        email: NO_PERMISSION_EMAIL,
+        password: TEST_PASSWORD,
+      }),
     });
     const body = await login.json();
     assert.equal(login.status, 200);
@@ -133,7 +163,9 @@ before(async () => {
 after(async () => {
   if (!noPermission) return;
   await withDatabase(target, (db, ObjectId) =>
-    db.collection("userroles").deleteOne({ user: new ObjectId(noPermission.id) }),
+    db
+      .collection("appointments")
+      .deleteOne({ user: new ObjectId(noPermission.id) }),
   );
   await deleteDisposableUser(target, noPermission.id, NO_PERMISSION_EMAIL);
 });
@@ -148,8 +180,18 @@ describe("anonymous and invalid credentials", () => {
       await asToken(null, societies.A.id, "slack", slackPayload(name)),
     ];
     const badToken = [
-      await asToken({ token: "not-a-real-token" }, societies.A.id, "todoist", todoistPayload(title)),
-      await asToken({ token: "not-a-real-token" }, societies.A.id, "slack", slackPayload(name)),
+      await asToken(
+        { token: "not-a-real-token" },
+        societies.A.id,
+        "todoist",
+        todoistPayload(title),
+      ),
+      await asToken(
+        { token: "not-a-real-token" },
+        societies.A.id,
+        "slack",
+        slackPayload(name),
+      ),
     ];
 
     for (const res of [...noToken, ...badToken]) assert.equal(res.status, 401);
@@ -161,9 +203,17 @@ describe("anonymous and invalid credentials", () => {
 describe("unauthorized callers cannot write", () => {
   const denied = [
     ["a user with no society and no RBAC role", "loner", () => societies.A.id],
-    ["a society A office bearer targeting society B", "chairA", () => societies.B.id],
+    [
+      "a society A office bearer targeting society B",
+      "chairA",
+      () => societies.B.id,
+    ],
     ["a society A member targeting society B", "memberA", () => societies.B.id],
-    ["a society B office bearer targeting society A", "chairB", () => societies.A.id],
+    [
+      "a society B office bearer targeting society A",
+      "chairB",
+      () => societies.A.id,
+    ],
   ];
 
   for (const [label, userKey, societyId] of denied) {
@@ -171,13 +221,27 @@ describe("unauthorized callers cannot write", () => {
       const title = marker("denied-task");
       const name = marker("denied-channel");
 
-      const todoist = await importer(userKey, societyId(), "todoist", todoistPayload(title));
-      const slack = await importer(userKey, societyId(), "slack", slackPayload(name));
+      const todoist = await importer(
+        userKey,
+        societyId(),
+        "todoist",
+        todoistPayload(title),
+      );
+      const slack = await importer(
+        userKey,
+        societyId(),
+        "slack",
+        slackPayload(name),
+      );
 
       assert.equal(todoist.status, 403, todoist.text.slice(0, 160));
       assert.equal(slack.status, 403, slack.text.slice(0, 160));
       assert.equal((await tasksTitled(title)).length, 0, "a task was created");
-      assert.equal((await channelsNamed(name)).length, 0, "a channel was created");
+      assert.equal(
+        (await channelsNamed(name)).length,
+        0,
+        "a channel was created",
+      );
     });
   }
 
@@ -185,8 +249,18 @@ describe("unauthorized callers cannot write", () => {
     const title = marker("noperm-task");
     const name = marker("noperm-channel");
 
-    const todoist = await asToken(noPermission, societies.A.id, "todoist", todoistPayload(title));
-    const slack = await asToken(noPermission, societies.A.id, "slack", slackPayload(name));
+    const todoist = await asToken(
+      noPermission,
+      societies.A.id,
+      "todoist",
+      todoistPayload(title),
+    );
+    const slack = await asToken(
+      noPermission,
+      societies.A.id,
+      "slack",
+      slackPayload(name),
+    );
 
     assert.equal(todoist.status, 403, todoist.text.slice(0, 160));
     assert.equal(slack.status, 403, slack.text.slice(0, 160));
@@ -197,15 +271,27 @@ describe("unauthorized callers cannot write", () => {
   test("body fields cannot move the import into the caller's society or change the owner", async () => {
     const title = marker("spoof-task");
     const name = marker("spoof-channel");
-    const spoof = { societyId: societies.A.id, userId: users.chairA.id, query: { societyId: societies.A.id } };
+    const spoof = {
+      societyId: societies.A.id,
+      userId: users.chairA.id,
+      query: { societyId: societies.A.id },
+    };
 
     const todoist = await importer(
       "chairA",
       societies.B.id,
       "todoist",
-      todoistPayload(title, { ...spoof, tasks: [{ content: title, societyId: societies.A.id }] }),
+      todoistPayload(title, {
+        ...spoof,
+        tasks: [{ content: title, societyId: societies.A.id }],
+      }),
     );
-    const slack = await importer("chairA", societies.B.id, "slack", slackPayload(name, spoof));
+    const slack = await importer(
+      "chairA",
+      societies.B.id,
+      "slack",
+      slackPayload(name, spoof),
+    );
     const queryAssisted = await session.request(
       "chairA",
       "POST",
@@ -213,7 +299,8 @@ describe("unauthorized callers cannot write", () => {
       { body: todoistPayload(title) },
     );
 
-    for (const res of [todoist, slack, queryAssisted]) assert.equal(res.status, 403);
+    for (const res of [todoist, slack, queryAssisted])
+      assert.equal(res.status, 403);
     assert.equal((await tasksTitled(title)).length, 0);
     assert.equal((await channelsNamed(name)).length, 0);
   });
@@ -225,8 +312,13 @@ describe("malformed and nonexistent societies", () => {
     const name = marker("badid-channel");
 
     for (const kind of ["todoist", "slack"]) {
-      const payload = kind === "todoist" ? todoistPayload(title) : slackPayload(name);
-      for (const societyId of ["not-an-object-id", "abcdefghijkl", `${societies.A.id}0`]) {
+      const payload =
+        kind === "todoist" ? todoistPayload(title) : slackPayload(name);
+      for (const societyId of [
+        "not-an-object-id",
+        "abcdefghijkl",
+        `${societies.A.id}0`,
+      ]) {
         const res = await importer("admin", societyId, kind, payload);
         assert.equal(res.status, 400, `${kind} ${societyId}`);
         assert.equal(res.body.message, "Invalid ID format.");
@@ -235,7 +327,9 @@ describe("malformed and nonexistent societies", () => {
       assert.equal(missing.status, 404, kind);
     }
     // An empty import must not be able to "succeed" against a society that does not exist.
-    const empty = await importer("admin", MISSING_SOCIETY, "todoist", { tasks: [] });
+    const empty = await importer("admin", MISSING_SOCIETY, "todoist", {
+      tasks: [],
+    });
     assert.equal(empty.status, 404);
 
     assert.equal((await tasksTitled(title)).length, 0);
@@ -245,9 +339,24 @@ describe("malformed and nonexistent societies", () => {
   test("a non-admin cannot tell a nonexistent society from another society", async () => {
     const title = marker("oracle-task");
 
-    const missing = await importer("chairA", MISSING_SOCIETY, "todoist", todoistPayload(title));
-    const other = await importer("chairA", societies.B.id, "todoist", todoistPayload(title));
-    const malformed = await importer("chairA", "not-an-object-id", "todoist", todoistPayload(title));
+    const missing = await importer(
+      "chairA",
+      MISSING_SOCIETY,
+      "todoist",
+      todoistPayload(title),
+    );
+    const other = await importer(
+      "chairA",
+      societies.B.id,
+      "todoist",
+      todoistPayload(title),
+    );
+    const malformed = await importer(
+      "chairA",
+      "not-an-object-id",
+      "todoist",
+      todoistPayload(title),
+    );
 
     assert.equal(missing.status, 403);
     assert.deepEqual(missing.body, other.body);
@@ -271,7 +380,12 @@ describe("authorized callers import into their own society (positive controls)",
       societyId: societies.B.id,
       userId: users.admin.id,
       tasks: [
-        { content: title, priority: 4, societyId: societies.B.id, userId: users.admin.id },
+        {
+          content: title,
+          priority: 4,
+          societyId: societies.B.id,
+          userId: users.admin.id,
+        },
         { content: title, is_completed: true, priority: 3 },
       ],
     });
@@ -286,13 +400,21 @@ describe("authorized callers import into their own society (positive controls)",
       assert.equal(String(task.userId), users.chairA.id);
     }
     assert.deepEqual(tasks.map((t) => t.priority).sort(), ["HIGH", "MEDIUM"]);
-    assert.deepEqual(tasks.map((t) => t.status).sort(), ["COMPLETED", "NOT_STARTED"]);
+    assert.deepEqual(tasks.map((t) => t.status).sort(), [
+      "COMPLETED",
+      "NOT_STARTED",
+    ]);
   });
 
   test("Todoist: a member holding community_hub:create can import into their own society", async () => {
     const title = marker("member-task");
 
-    const res = await importer("memberA", societies.A.id, "todoist", todoistPayload(title));
+    const res = await importer(
+      "memberA",
+      societies.A.id,
+      "todoist",
+      todoistPayload(title),
+    );
 
     assert.equal(res.status, 200, res.text.slice(0, 200));
     const [task] = await tasksTitled(title);
@@ -321,15 +443,28 @@ describe("authorized callers import into their own society (positive controls)",
     const title = marker("admin-task");
     const name = marker("admin-channel");
 
-    const todoist = await importer("admin", societies.B.id, "todoist", todoistPayload(title));
-    const slack = await importer("admin", societies.B.id, "slack", slackPayload(name));
+    const todoist = await importer(
+      "admin",
+      societies.B.id,
+      "todoist",
+      todoistPayload(title),
+    );
+    const slack = await importer(
+      "admin",
+      societies.B.id,
+      "slack",
+      slackPayload(name),
+    );
 
     assert.equal(todoist.status, 200, todoist.text.slice(0, 200));
     assert.equal(slack.status, 200, slack.text.slice(0, 200));
     const [task] = await tasksTitled(title);
     assert.equal(String(task.societyId), societies.B.id);
     assert.equal(String(task.userId), users.admin.id);
-    assert.equal((await channelsNamed(name))[0].societyId.toString(), societies.B.id);
+    assert.equal(
+      (await channelsNamed(name))[0].societyId.toString(),
+      societies.B.id,
+    );
   });
 });
 
@@ -345,7 +480,12 @@ describe("Slack import: valid payloads (schema mapping)", () => {
       authorId: users.admin.id,
       channels: [{ name, societyId: societies.B.id }],
       messages: [
-        { channel: name, text: first, authorId: users.admin.id, societyId: societies.B.id },
+        {
+          channel: name,
+          text: first,
+          authorId: users.admin.id,
+          societyId: societies.B.id,
+        },
         { channel: name, content: second, senderId: users.admin.id },
       ],
     });
@@ -361,7 +501,10 @@ describe("Slack import: valid payloads (schema mapping)", () => {
     assert.equal(channels.length, 1);
     assert.equal(String(channels[0].societyId), societies.A.id);
     assert.equal(channels[0].type, "chat");
-    for (const [body, label] of [[first, "text"], [second, "content"]]) {
+    for (const [body, label] of [
+      [first, "text"],
+      [second, "content"],
+    ]) {
       const stored = await messagesBodied(body);
       assert.equal(stored.length, 1, label);
       assert.equal(stored[0].plainText, body, label);
@@ -414,8 +557,12 @@ describe("Slack import: valid payloads (schema mapping)", () => {
     const lower = marker("slack-case");
     const mixed = lower.replace("slack-case", "Slack-CASE");
 
-    const first = await importer("chairA", societies.A.id, "slack", { channels: [{ name: mixed }] });
-    const again = await importer("chairA", societies.A.id, "slack", { channels: [{ name: mixed }] });
+    const first = await importer("chairA", societies.A.id, "slack", {
+      channels: [{ name: mixed }],
+    });
+    const again = await importer("chairA", societies.A.id, "slack", {
+      channels: [{ name: mixed }],
+    });
 
     assert.equal(first.status, 200, first.text.slice(0, 300));
     assert.equal(first.body.importedChannels, 1);
@@ -447,8 +594,16 @@ describe("Slack import: invalid payloads create nothing", () => {
 
     rejected(res);
     assert.match(res.body.errors.join(" "), /messages\[1\]/);
-    assert.equal((await channelsNamed(name)).length, 0, "a channel was left behind");
-    assert.equal((await messagesBodied(valid)).length, 0, "a message was left behind");
+    assert.equal(
+      (await channelsNamed(name)).length,
+      0,
+      "a channel was left behind",
+    );
+    assert.equal(
+      (await messagesBodied(valid)).length,
+      0,
+      "a message was left behind",
+    );
   });
 
   test("an invalid second channel prevents the first from being created", async () => {
@@ -469,7 +624,10 @@ describe("Slack import: invalid payloads create nothing", () => {
     const payloads = [
       { channels: [{ name }], messages: [{ channel: name }] }, // no text
       { channels: [{ name }], messages: [{ channel: name, text: 42 }] },
-      { channels: [{ name }], messages: [{ channel: name, text: { $ne: "" } }] },
+      {
+        channels: [{ name }],
+        messages: [{ channel: name, text: { $ne: "" } }],
+      },
       { channels: [{ name }], messages: [{ text }] }, // no channel
       { channels: [{ name }], messages: ["a string"] },
       { channels: [{ name }], messages: "not an array" },
@@ -483,7 +641,9 @@ describe("Slack import: invalid payloads create nothing", () => {
 
       rejected(res);
     }
-    const asArray = await importer("chairA", societies.A.id, "slack", [{ name }]);
+    const asArray = await importer("chairA", societies.A.id, "slack", [
+      { name },
+    ]);
     rejected(asArray);
 
     assert.equal((await channelsNamed(name)).length, 0);

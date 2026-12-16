@@ -38,7 +38,12 @@ let resolved;
 
 function stubModule(relPath, exportsValue) {
   const file = require.resolve(path.join(__dirname, relPath));
-  require.cache[file] = { id: file, filename: file, loaded: true, exports: exportsValue };
+  require.cache[file] = {
+    id: file,
+    filename: file,
+    loaded: true,
+    exports: exportsValue,
+  };
 }
 
 function freshLoad(relPath) {
@@ -56,7 +61,13 @@ beforeEach(() => {
     [PROJECT_A]: { _id: PROJECT_A, societyId: SOCIETY_A },
     [PROJECT_B]: { _id: PROJECT_B, societyId: SOCIETY_B },
   };
-  calls = { finds: [], counts: [], projectLookups: [], created: [], reportLookups: [] };
+  calls = {
+    finds: [],
+    counts: [],
+    projectLookups: [],
+    created: [],
+    reportLookups: [],
+  };
   resolved = {
     role: "society_chair",
     scope: { type: "society", societyId: SOCIETY_A },
@@ -71,29 +82,45 @@ beforeEach(() => {
   delete require.cache[require.resolve("../../src/middleware/rbac.js")];
   delete require.cache[require.resolve("../../src/middleware/auth.js")];
   const auth = require("../../src/middleware/auth.js");
-  stubModule("../../src/middleware/auth.js", { ...auth, authenticate: (req, res, next) => next() });
+  stubModule("../../src/middleware/auth.js", {
+    ...auth,
+    authenticate: (req, res, next) => next(),
+  });
 
   stubModule("../../src/models/ProjectReport.js", {
     find: (filter) => {
       calls.finds.push(filter);
       const rows = Object.values(reports).filter(
-        (r) => !filter.societyId || String(r.societyId) === String(filter.societyId),
+        (r) =>
+          !filter.societyId || String(r.societyId) === String(filter.societyId),
       );
-      const chain = { populate: () => chain, sort: () => chain, skip: () => chain, limit: async () => rows };
+      const chain = {
+        populate: () => chain,
+        sort: () => chain,
+        skip: () => chain,
+        limit: async () => rows,
+      };
       // by-project awaits the chain right after sort()
-      chain.sort = () => Object.assign(Promise.resolve(rows), chain, { then: (a, b) => Promise.resolve(rows).then(a, b) });
+      chain.sort = () =>
+        Object.assign(Promise.resolve(rows), chain, {
+          then: (a, b) => Promise.resolve(rows).then(a, b),
+        });
       return chain;
     },
     countDocuments: async (filter) => {
       calls.counts.push(filter);
       return Object.values(reports).filter(
-        (r) => !filter.societyId || String(r.societyId) === String(filter.societyId),
+        (r) =>
+          !filter.societyId || String(r.societyId) === String(filter.societyId),
       ).length;
     },
     findById: (id) => {
       calls.reportLookups.push(String(id));
       const doc = reports[String(id)] || null;
-      const chain = { populate: () => chain, then: (a, b) => Promise.resolve(doc).then(a, b) };
+      const chain = {
+        populate: () => chain,
+        then: (a, b) => Promise.resolve(doc).then(a, b),
+      };
       return chain;
     },
     create: async (doc) => {
@@ -105,7 +132,11 @@ beforeEach(() => {
     findById: (id) => {
       calls.projectLookups.push(String(id));
       const doc = projects[String(id)] || null;
-      const chain = { select: () => chain, lean: async () => doc, then: (a, b) => Promise.resolve(doc).then(a, b) };
+      const chain = {
+        select: () => chain,
+        lean: async () => doc,
+        then: (a, b) => Promise.resolve(doc).then(a, b),
+      };
       return chain;
     },
   });
@@ -125,7 +156,11 @@ function mockRes() {
   return res;
 }
 
-async function callRoute(method, routePath, { user, params = {}, body = {}, query = {} }) {
+async function callRoute(
+  method,
+  routePath,
+  { user, params = {}, body = {}, query = {} },
+) {
   const router = freshLoad("../../src/routes/projectReports.js");
   const layer = router.stack.find(
     (l) => l.route && l.route.path === routePath && l.route.methods[method],
@@ -147,15 +182,20 @@ async function callRoute(method, routePath, { user, params = {}, body = {}, quer
   for (const handlerLayer of layer.route.stack) {
     if (res.sent || error) break;
     await new Promise((resolve) => {
-      Promise.resolve(handlerLayer.handle(req, res, (err) => {
-        if (err) error = err;
-        resolve();
-      })).then(() => {
-        if (res.sent) resolve();
-      }, (err) => {
-        error = err;
-        resolve();
-      });
+      Promise.resolve(
+        handlerLayer.handle(req, res, (err) => {
+          if (err) error = err;
+          resolve();
+        }),
+      ).then(
+        () => {
+          if (res.sent) resolve();
+        },
+        (err) => {
+          error = err;
+          resolve();
+        },
+      );
     });
   }
   if (error) throw error;
@@ -163,7 +203,8 @@ async function callRoute(method, routePath, { user, params = {}, body = {}, quer
 }
 
 const list = (options) => callRoute("get", "/", options);
-const byProject = (user, projectId) => callRoute("get", "/project/:projectId", { user, params: { projectId } });
+const byProject = (user, projectId) =>
+  callRoute("get", "/project/:projectId", { user, params: { projectId } });
 const detail = (user, id) => callRoute("get", "/:id", { user, params: { id } });
 const create = (user, body) => callRoute("post", "/", { user, body });
 
@@ -171,10 +212,14 @@ const create = (user, body) => callRoute("post", "/", { user, body });
 const chair = (...args) => ({
   _id: CALLER,
   id: CALLER,
-  role: "OFFICE_BEARER",
   societyId: args.length ? args[0] : SOCIETY_A,
 });
-const admin = () => ({ _id: CALLER, id: CALLER, role: "ADMIN", societyId: null });
+const admin = () => ({
+  _id: CALLER,
+  id: CALLER,
+  isSuperAdmin: true,
+  societyId: null,
+});
 
 // ---- list -----------------------------------------------------------------------
 
@@ -183,11 +228,25 @@ test("list: a non-admin is forced to their own society and totals come from the 
 
   assert.equal(res.statusCode, 200);
   assert.deepEqual(calls.finds, [{ societyId: SOCIETY_A }]);
-  assert.deepEqual(calls.counts, calls.finds, "count and rows use different filters");
+  assert.deepEqual(
+    calls.counts,
+    calls.finds,
+    "count and rows use different filters",
+  );
   assert.equal(res.body.count, 1);
   assert.equal(res.body.meta.totalItems, 1);
-  assert.deepEqual(Object.keys(res.body).sort(), ["count", "data", "meta", "success"]);
-  assert.deepEqual(Object.keys(res.body.meta).sort(), ["limit", "page", "totalItems", "totalPages"]);
+  assert.deepEqual(Object.keys(res.body).sort(), [
+    "count",
+    "data",
+    "meta",
+    "success",
+  ]);
+  assert.deepEqual(Object.keys(res.body.meta).sort(), [
+    "limit",
+    "page",
+    "totalItems",
+    "totalPages",
+  ]);
 });
 
 test("list: a society named by the caller cannot widen the scope", async () => {
@@ -204,7 +263,9 @@ test("list: a society named by the caller cannot widen the scope", async () => {
 test("list: a project filter is applied on top of the society scope", async () => {
   await list({ user: chair(), query: { projectId: PROJECT_B } });
 
-  assert.deepEqual(calls.finds, [{ societyId: SOCIETY_A, projectId: PROJECT_B }]);
+  assert.deepEqual(calls.finds, [
+    { societyId: SOCIETY_A, projectId: PROJECT_B },
+  ]);
 });
 
 test("list: a populated society reference on the caller is understood", async () => {
@@ -215,7 +276,10 @@ test("list: a populated society reference on the caller is understood", async ()
 
 test("list: a caller without a society is 403 and nothing is read", async () => {
   for (const societyId of [null, undefined, "", { _id: null }]) {
-    const res = await list({ user: chair(societyId), query: { societyId: SOCIETY_B } });
+    const res = await list({
+      user: chair(societyId),
+      query: { societyId: SOCIETY_B },
+    });
 
     assert.equal(res.statusCode, 403, JSON.stringify(societyId));
     assert.equal(res.body.data, undefined);
@@ -248,7 +312,9 @@ test("by-project: a project of the caller's society returns its reports, society
   const res = await byProject(chair(), PROJECT_A);
 
   assert.equal(res.statusCode, 200);
-  assert.deepEqual(calls.finds, [{ projectId: PROJECT_A, societyId: SOCIETY_A }]);
+  assert.deepEqual(calls.finds, [
+    { projectId: PROJECT_A, societyId: SOCIETY_A },
+  ]);
   assert.deepEqual(Object.keys(res.body).sort(), ["count", "data", "success"]);
 });
 
@@ -281,11 +347,18 @@ test("by-project: a caller without a society cannot use it to bypass scope", asy
 
 test("by-project: reports of another society attached to the caller's project are not returned", async () => {
   // Legacy inconsistent data: a society-B report pointing at society A's project.
-  reports["64b7f8f2a1b2c3d4e5f6e003"] = { _id: "x", societyId: SOCIETY_B, projectId: PROJECT_A };
+  reports["64b7f8f2a1b2c3d4e5f6e003"] = {
+    _id: "x",
+    societyId: SOCIETY_B,
+    projectId: PROJECT_A,
+  };
 
   const res = await byProject(chair(), PROJECT_A);
 
-  assert.deepEqual(res.body.data.map((r) => String(r.societyId)), [SOCIETY_A]);
+  assert.deepEqual(
+    res.body.data.map((r) => String(r.societyId)),
+    [SOCIETY_A],
+  );
 });
 
 test("by-project: an administrator keeps cross-society access and is not restricted", async () => {
@@ -332,7 +405,10 @@ test("detail: a caller without a society never gets a report", async () => {
 });
 
 test("detail: a populated report society is understood; an administrator reads any report", async () => {
-  reports[REPORT_A] = { ...reports[REPORT_A], societyId: { _id: SOCIETY_A, name: "A" } };
+  reports[REPORT_A] = {
+    ...reports[REPORT_A],
+    societyId: { _id: SOCIETY_A, name: "A" },
+  };
 
   assert.equal((await detail(chair(), REPORT_A)).statusCode, 200);
   assert.equal((await detail(admin(), REPORT_B)).statusCode, 200);
@@ -340,10 +416,18 @@ test("detail: a populated report society is understood; an administrator reads a
 
 // ---- create ---------------------------------------------------------------------
 
-const newReport = (extra = {}) => ({ title: "New", description: "d", type: "general", ...extra });
+const newReport = (extra = {}) => ({
+  title: "New",
+  description: "d",
+  type: "general",
+  ...extra,
+});
 
 test("create: an own-society report for an own-society project succeeds", async () => {
-  const res = await create(chair(), newReport({ societyId: SOCIETY_A, projectId: PROJECT_A }));
+  const res = await create(
+    chair(),
+    newReport({ societyId: SOCIETY_A, projectId: PROJECT_A }),
+  );
 
   assert.equal(res.statusCode, 201);
   assert.equal(res.body.success, true);
@@ -368,7 +452,10 @@ test("create: a report without a project is unaffected", async () => {
 });
 
 test("create: a project from another society is rejected for a non-admin", async () => {
-  const res = await create(chair(), newReport({ societyId: SOCIETY_A, projectId: PROJECT_B }));
+  const res = await create(
+    chair(),
+    newReport({ societyId: SOCIETY_A, projectId: PROJECT_B }),
+  );
 
   assert.equal(res.statusCode, 400);
   assert.match(res.body.message, /Project does not belong/);
@@ -376,8 +463,14 @@ test("create: a project from another society is rejected for a non-admin", async
 });
 
 test("create: a mismatch is rejected for an administrator too (both directions)", async () => {
-  const aReportBProject = await create(admin(), newReport({ societyId: SOCIETY_A, projectId: PROJECT_B }));
-  const bReportAProject = await create(admin(), newReport({ societyId: SOCIETY_B, projectId: PROJECT_A }));
+  const aReportBProject = await create(
+    admin(),
+    newReport({ societyId: SOCIETY_A, projectId: PROJECT_B }),
+  );
+  const bReportAProject = await create(
+    admin(),
+    newReport({ societyId: SOCIETY_B, projectId: PROJECT_A }),
+  );
 
   assert.equal(aReportBProject.statusCode, 400);
   assert.equal(bReportAProject.statusCode, 400);
@@ -385,14 +478,20 @@ test("create: a mismatch is rejected for an administrator too (both directions)"
 });
 
 test("create: an administrator can still create a matching report in any society", async () => {
-  const res = await create(admin(), newReport({ societyId: SOCIETY_B, projectId: PROJECT_B }));
+  const res = await create(
+    admin(),
+    newReport({ societyId: SOCIETY_B, projectId: PROJECT_B }),
+  );
 
   assert.equal(res.statusCode, 201);
   assert.equal(String(calls.created[0].societyId), SOCIETY_B);
 });
 
 test("create: a nonexistent project is 404 and nothing is created", async () => {
-  const res = await create(chair(), newReport({ societyId: SOCIETY_A, projectId: MISSING_PROJECT }));
+  const res = await create(
+    chair(),
+    newReport({ societyId: SOCIETY_A, projectId: MISSING_PROJECT }),
+  );
 
   assert.equal(res.statusCode, 404);
   assert.equal(res.body.message, "Project not found");
@@ -417,16 +516,25 @@ test("create: the project's society is read from the database, not the request",
 test("create: a project that has no stored society fails closed", async () => {
   projects[PROJECT_A] = { _id: PROJECT_A, societyId: null };
 
-  const res = await create(chair(), newReport({ societyId: SOCIETY_A, projectId: PROJECT_A }));
+  const res = await create(
+    chair(),
+    newReport({ societyId: SOCIETY_A, projectId: PROJECT_A }),
+  );
 
   assert.equal(res.statusCode, 400);
   assert.deepEqual(calls.created, []);
 });
 
 test("create: the existing guards still apply (another society is 403, no permission is 403)", async () => {
-  const foreign = await create(chair(), newReport({ societyId: SOCIETY_B, projectId: PROJECT_B }));
+  const foreign = await create(
+    chair(),
+    newReport({ societyId: SOCIETY_B, projectId: PROJECT_B }),
+  );
   resolved = { ...resolved, permissions: {} };
-  const noPermission = await create(chair(), newReport({ societyId: SOCIETY_A, projectId: PROJECT_A }));
+  const noPermission = await create(
+    chair(),
+    newReport({ societyId: SOCIETY_A, projectId: PROJECT_A }),
+  );
 
   assert.equal(foreign.statusCode, 403);
   assert.equal(noPermission.statusCode, 403);
@@ -438,7 +546,9 @@ test("create: the existing guards still apply (another society is 403, no permis
 test("PATCH and DELETE keep their permission, society and object-level guards", () => {
   const router = freshLoad("../../src/routes/projectReports.js");
   const stackOf = (method) =>
-    router.stack.find((l) => l.route && l.route.path === "/:id" && l.route.methods[method]).route.stack.length;
+    router.stack.find(
+      (l) => l.route && l.route.path === "/:id" && l.route.methods[method],
+    ).route.stack.length;
 
   assert.equal(stackOf("patch"), 3); // requirePermission, societyAccess, handler
   assert.equal(stackOf("delete"), 3);

@@ -27,7 +27,6 @@ const mongoose = require("mongoose");
 const Role = require("../../src/models/Role");
 const Permission = require("../../src/models/Permission");
 const RolePermission = require("../../src/models/RolePermission");
-const UserRole = require("../../src/models/UserRole");
 
 const ROLE_ID = "64b7f8f2a1b2c3d4e5f6a001";
 const PERM_ID = "64b7f8f2a1b2c3d4e5f6a002";
@@ -41,7 +40,6 @@ const original = {
   permFindOne: Permission.findOne,
   permFindById: Permission.findById,
   rpUpdate: RolePermission.findOneAndUpdate,
-  urFindOne: UserRole.findOne,
 };
 
 let saved; // roles that were "saved"
@@ -115,10 +113,6 @@ beforeEach(() => {
     };
     return chain;
   };
-  UserRole.findOne = () => ({
-    populate: async () =>
-      callerLevel ? { role: { level: callerLevel } } : null,
-  });
 });
 
 test.after(() => {
@@ -128,7 +122,6 @@ test.after(() => {
   Permission.findOne = original.permFindOne;
   Permission.findById = original.permFindById;
   RolePermission.findOneAndUpdate = original.rpUpdate;
-  UserRole.findOne = original.urFindOne;
 });
 
 function mockRes() {
@@ -178,7 +171,7 @@ async function updateRolePermission(body) {
   );
   const req = {
     body,
-    user: { _id: CALLER },
+    user: { _id: CALLER, isSuperAdmin: callerLevel === "super_admin" },
     ip: "127.0.0.1",
     headers: {},
     socket: {},

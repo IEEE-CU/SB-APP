@@ -2,28 +2,36 @@ const mongoose = require("mongoose");
 const User = require("../../models/User");
 const Role = require("../../models/Role");
 const Society = require("../../models/Society");
-const UserRole = require("../../models/UserRole");
 const { invalidateCache } = require("../../services/resolvePermissions");
 const Appointment = require("../../models/Appointment");
-const { adoptUserRole } = require("../../services/appointments");
+const { isActive, isSuper } = require("../../services/appointments");
 const { roleKey } = require("../../utils/roleKey");
 const { logAudit } = require("../../services/auditLogger");
 
 const fail = (res, status, code, message) =>
   res.status(status).json({ success: false, error: { code, message } });
 
-/** GET /user-roles - every user with their current role and society. */
+/** GET /user-roles - every user with their current active appointment and society. */
 const listUserRoles = async (req, res, next) => {
   try {
-    const [users, assignments, societies] = await Promise.all([
+    const [users, appointments, societies] = await Promise.all([
       User.find({}).select("name email").sort({ name: 1 }).lean(),
-      UserRole.find({}).populate("role").lean(),
+      Appointment.find({ status: "approved" }).populate("role").lean(),
       Society.find({}).select("shortName").lean(),
     ]);
     const shortNames = new Map(
       societies.map((s) => [String(s._id), s.shortName]),
     );
-    const byUser = new Map(assignments.map((a) => [String(a.user), a]));
+    const now = new Date();
+    const byUser = new Map();
+    for (const a of appointments) {
+      if (!isActive(a, now)) continue;
+      const uid = String(a.user);
+      const prev = byUser.get(uid);
+      if (!prev || (!isSuper(prev) && isSuper(a))) {
+        byUser.set(uid, a);
+      }
+    }
     res.json({
       success: true,
       data: users.map((u) => {
@@ -45,8 +53,7 @@ const listUserRoles = async (req, res, next) => {
 
 /**
  * PUT /user-roles/:userId  { role: "society_chair", societyId?: "..." }
- * Keeps UserRole (RBAC) and the legacy User.role / User.societyId in step, so
- * both authorization paths agree.
+ * Ends existing active/pending appointments and creates a new approved Appointment.
  */
 const assignUserRole = async (req, res, next) => {
   try {
@@ -82,7 +89,6 @@ const assignUserRole = async (req, res, next) => {
       return fail(res, 400, "VALIDATION_ERROR", "This role needs a society");
     }
 
-    await adoptUserRole(userId);
     await Appointment.updateMany(
       { user: userId, status: { $ne: "ended" } },
       { status: "ended", termEnd: new Date() },
@@ -95,23 +101,6 @@ const assignUserRole = async (req, res, next) => {
       proposedBy: req.user._id,
       approvedBy: req.user._id,
     });
-    await UserRole.findOneAndUpdate(
-      { user: userId },
-      {
-        role: role._id,
-        society: societyId,
-        assignedBy: req.user._id,
-        assignedAt: new Date(),
-      },
-      { upsert: true, runValidators: true },
-    );
-    await User.updateOne(
-      { _id: userId },
-      {
-        role: role.level === "super_admin" ? "ADMIN" : "OFFICE_BEARER",
-        societyId,
-      },
-    );
     invalidateCache(userId);
 
     await logAudit({

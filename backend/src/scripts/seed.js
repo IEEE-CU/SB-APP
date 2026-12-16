@@ -22,9 +22,7 @@ const Announcement = require("../models/Announcement");
 const Role = require("../models/Role");
 const Permission = require("../models/Permission");
 const RolePermission = require("../models/RolePermission");
-const UserRole = require("../models/UserRole");
 const Appointment = require("../models/Appointment");
-const { adoptUserRole } = require("../services/appointments");
 
 // IEEE Societies data (from frontend constants)
 const IEEE_SOCIETIES = [
@@ -335,31 +333,26 @@ const ADMIN_USERS = [
   {
     email: "admin@ieee.org",
     password: "admin1234",
-    role: "ADMIN",
     name: "CHRIST SBC",
   },
   {
     email: "dean@ieee.org",
     password: "admin1234",
-    role: "ADMIN",
     name: "Dean of Engineering",
   },
   {
     email: "director@ieee.org",
     password: "admin1234",
-    role: "ADMIN",
     name: "Director",
   },
   {
     email: "associate.dean@ieee.org",
     password: "admin1234",
-    role: "ADMIN",
     name: "Associate Dean",
   },
   {
     email: "associate.director@ieee.org",
     password: "admin1234",
-    role: "ADMIN",
     name: "Associate Director",
   },
 ];
@@ -804,7 +797,7 @@ async function seed({ env = process.env } = {}) {
     await Role.deleteMany({});
     await Permission.deleteMany({});
     await RolePermission.deleteMany({});
-    await UserRole.deleteMany({});
+    await Appointment.deleteMany({});
 
     // Seed Roles
     console.log("Seeding system roles...");
@@ -903,24 +896,28 @@ async function seed({ env = process.env } = {}) {
     }
     console.log(`   ✅ Created ${ADMIN_USERS.length} admin users`);
 
-    // Assign Super Admin roles
+    // Assign Super Admin appointments
     const sbAdvisorRole = await Role.findOne({ name: "sb_branch_counselor" });
     const committeeRole = await Role.findOne({
       name: "local_advisory_committee",
     });
     if (sbAdvisorRole) {
       for (const admin of createdAdmins) {
-        await UserRole.create({
+        await Appointment.create({
           user: admin._id,
           // admin@ is the Branch Counselor; the rest are the advisory committee.
           role:
             admin.email === "admin@ieee.org"
               ? sbAdvisorRole._id
               : committeeRole._id,
-          assignedBy: admin._id,
+          status: "approved",
+          proposedBy: admin._id,
+          approvedBy: admin._id,
         });
       }
-      console.log(`   ✅ Assigned SB Branch Counselor role to all admin users`);
+      console.log(
+        `   ✅ Assigned SB Branch Counselor appointments to all admin users`,
+      );
     }
 
     // Create office bearer users for each society
@@ -944,17 +941,18 @@ async function seed({ env = process.env } = {}) {
       const obUser = await User.create({
         email,
         password: "office1234",
-        role: "OFFICE_BEARER",
         name: `${society.shortName} Chair`,
         societyId: society._id,
       });
 
       if (societyChairRole) {
-        await UserRole.create({
+        await Appointment.create({
           user: obUser._id,
           role: societyChairRole._id,
           society: society._id,
-          assignedBy: firstAdmin._id,
+          status: "approved",
+          proposedBy: firstAdmin._id,
+          approvedBy: firstAdmin._id,
         });
       }
 
@@ -963,11 +961,6 @@ async function seed({ env = process.env } = {}) {
         `   ✅ ${email.padEnd(25)} → ${society.shortName.padEnd(10)} (${society.name})`,
       );
       obCount++;
-    }
-    // Every account starts with a dated appointment for its position.
-    await Appointment.deleteMany({});
-    for (const assignment of await UserRole.find({})) {
-      await adoptUserRole(assignment.user);
     }
 
     console.log(`   ✅ Created ${obCount} office bearer users`);

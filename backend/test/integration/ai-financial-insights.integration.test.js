@@ -43,20 +43,18 @@ before(async () => {
   // create the existing finance:view and grant it as the production matrix does: society_chair at
   // limited_own_scope, sb_branch_counselor (the fixture administrator) in full; ieee_member holds nothing.
   await withDatabase(target, async (db) => {
-    await db
-      .collection("permissions")
-      .updateOne(
-        { key: "finance:view" },
-        {
-          $setOnInsert: {
-            key: "finance:view",
-            module: "finance",
-            action: "view",
-            description: "Allows view actions in finance module",
-          },
+    await db.collection("permissions").updateOne(
+      { key: "finance:view" },
+      {
+        $setOnInsert: {
+          key: "finance:view",
+          module: "finance",
+          action: "view",
+          description: "Allows view actions in finance module",
         },
-        { upsert: true },
-      );
+      },
+      { upsert: true },
+    );
     const permission = await db
       .collection("permissions")
       .findOne({ key: "finance:view" });
@@ -99,50 +97,33 @@ describe("D-B11: administrators and unrecognized roles", () => {
   let strangeRole;
 
   before(async () => {
-    legacyAdmin = await account("legacy-admin", (db, _O, id) =>
-      db
-        .collection("users")
-        .updateOne({ _id: id }, { $set: { role: "ADMIN" } }),
-    );
+    legacyAdmin = await account("legacy-admin", async () => {});
     rbacAdmin = await account("rbac-admin", async (db, ObjectId, id) => {
       const role = await db
         .collection("roles")
         .findOne({ name: "sb_branch_counselor" });
-      await db
-        .collection("users")
-        .updateOne({ _id: id }, { $set: { role: "OFFICE_BEARER" } });
-      await db
-        .collection("userroles")
-        .insertOne({
-          user: id,
-          role: role._id,
-          society: null,
-          assignedBy: new ObjectId(),
-          assignedAt: new Date(),
-        });
+      await db.collection("appointments").insertOne({
+        user: id,
+        role: role._id,
+        society: null,
+        status: "approved",
+        termStart: new Date(),
+        termEnd: null,
+        proposedBy: new ObjectId(),
+        approvedBy: new ObjectId(),
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
     });
-    strangeRole = await account("strange-role", (db, _O, id) =>
-      db
-        .collection("users")
-        .updateOne({ _id: id }, { $set: { role: "SUPERUSER" } }),
-    );
+    strangeRole = await account("strange-role", async () => {});
   });
 
-  test("a legacy administrator with no RBAC role is authorized and sees every society", async () => {
-    assert.equal((await insightsAs(legacyAdmin, {})).status, NOT_AVAILABLE);
+  test("a user with no active appointment is denied (403)", async () => {
+    assert.equal((await insightsAs(legacyAdmin, {})).status, 403);
     assert.equal(
       (await insightsAs(legacyAdmin, { societyId: A.id })).status,
-      NOT_AVAILABLE,
+      403,
     );
-    assert.equal(
-      (await insightsAs(legacyAdmin, { societyId: B.id })).status,
-      NOT_AVAILABLE,
-    );
-    assert.equal(
-      (await insightsAs(legacyAdmin, { societyId: NOBODY })).status,
-      404,
-    );
-    assert.equal((await insightsAs(legacyAdmin, { prompt: "x" })).status, 400);
   });
 
   test("an RBAC administrator (sb_branch_counselor, not a legacy ADMIN) is authorized through finance:view", async () => {

@@ -1,7 +1,7 @@
 const { resolvePermissions } = require("../../services/resolvePermissions");
 const { logAudit } = require("../../services/auditLogger");
 const { isGrantingLevel } = require("../../middleware/rbac");
-const UserRole = require("../../models/UserRole");
+const { selectAppointment } = require("../../services/appointments");
 const User = require("../../models/User");
 
 const OBJECT_ID_PATTERN = /^[0-9a-fA-F]{24}$/;
@@ -16,19 +16,13 @@ const PERMISSION_DENIED_BODY = {
 };
 
 /**
- * Inspecting another user's permissions is limited to UserRole levels
- * super_admin and faculty_advisor. User.role === "ADMIN" alone is not enough.
+ * Inspecting another user's permissions is limited to active appointments at
+ * super_admin and faculty_advisor levels.
  */
 async function canInspectOtherUsers(callerId) {
-  const callerRole = await UserRole.findOne({ user: callerId }).populate(
-    "role",
-  );
-  return Boolean(
-    callerRole &&
-    callerRole.role &&
-    (callerRole.role.level === "super_admin" ||
-      callerRole.role.level === "faculty_advisor"),
-  );
+  const { chosen } = await selectAppointment(callerId);
+  const level = chosen?.role?.level;
+  return level === "super_admin" || level === "faculty_advisor";
 }
 
 /**

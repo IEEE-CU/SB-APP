@@ -32,7 +32,11 @@ beforeEach(() => {
   User.findOne = (filter) => {
     queries.push(filter);
     if (findOneError) throw findOneError;
-    const chain = { select: () => chain, populate: () => chain, then: (a, b) => Promise.resolve(account).then(a, b) };
+    const chain = {
+      select: () => chain,
+      populate: () => chain,
+      then: (a, b) => Promise.resolve(account).then(a, b),
+    };
     return chain;
   };
   bcrypt.compare = async (...args) => {
@@ -61,7 +65,9 @@ function mockRes() {
 // The handler is the last layer of the route; the rate limiter in front of it is exercised
 // over real HTTP.
 async function login(body) {
-  const layer = authRouter.stack.find((l) => l.route && l.route.path === "/login" && l.route.methods.post);
+  const layer = authRouter.stack.find(
+    (l) => l.route && l.route.path === "/login" && l.route.methods.post,
+  );
   assert.ok(layer, "no POST /login");
   const handler = layer.route.stack[layer.route.stack.length - 1].handle;
   const res = mockRes();
@@ -104,7 +110,11 @@ test("malformed credentials are a 400, never an exception, and never reach the d
   for (const body of bad) {
     const { res, error } = await login(body);
 
-    assert.equal(error, null, `threw for ${JSON.stringify(body)?.slice(0, 60)}`);
+    assert.equal(
+      error,
+      null,
+      `threw for ${JSON.stringify(body)?.slice(0, 60)}`,
+    );
     assert.equal(res.statusCode, 400, JSON.stringify(body)?.slice(0, 60));
     assert.equal(res.body.success, false);
     assert.equal(res.body.message, "Please provide email and password");
@@ -116,15 +126,24 @@ test("malformed credentials are a 400, never an exception, and never reach the d
 
 test("an unknown account and a wrong password get the identical status and body", async () => {
   account = null;
-  const unknown = await login({ email: "nobody@example.test", password: PASSWORD });
+  const unknown = await login({
+    email: "nobody@example.test",
+    password: PASSWORD,
+  });
 
   account = { comparePassword: async () => false };
-  const wrong = await login({ email: "someone@example.test", password: PASSWORD });
+  const wrong = await login({
+    email: "someone@example.test",
+    password: PASSWORD,
+  });
 
   assert.equal(unknown.res.statusCode, 401);
   assert.equal(wrong.res.statusCode, 401);
   assert.deepEqual(unknown.res.body, wrong.res.body);
-  assert.deepEqual(Object.keys(unknown.res.body).sort(), ["message", "success"]);
+  assert.deepEqual(Object.keys(unknown.res.body).sort(), [
+    "message",
+    "success",
+  ]);
   assert.equal(unknown.res.body.message, "Invalid email or password");
 });
 
@@ -148,16 +167,23 @@ test("correct credentials still produce the unchanged token contract", async () 
     _id: "64b7f8f2a1b2c3d4e5f6a001",
     email: "someone@example.test",
     name: "Someone",
-    role: "OFFICE_BEARER",
     societyId: { _id: "64b7f8f2a1b2c3d4e5f6b001" },
     comparePassword: async (candidate) => candidate === PASSWORD,
   };
 
-  const { res } = await login({ email: "someone@example.test", password: PASSWORD });
+  const { res } = await login({
+    email: "someone@example.test",
+    password: PASSWORD,
+  });
 
   assert.equal(res.statusCode, 200);
   assert.deepEqual(Object.keys(res.body.data).sort(), ["token", "user"]);
-  assert.deepEqual(Object.keys(res.body.data.user).sort(), ["email", "id", "name", "role", "societyId"]);
+  assert.deepEqual(Object.keys(res.body.data.user).sort(), [
+    "email",
+    "id",
+    "name",
+    "societyId",
+  ]);
   assert.ok(res.body.data.token);
   assert.equal("password" in res.body.data.user, false);
 });

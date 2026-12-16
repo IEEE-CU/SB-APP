@@ -199,8 +199,8 @@ router.put(
         });
       }
 
-      // Check society access for office bearers
-      if (req.user.role === "OFFICE_BEARER") {
+      // Check society access for non-super-admin users
+      if (!req.user.isSuperAdmin) {
         const userSocietyId =
           req.user.societyId?._id?.toString() || req.user.societyId?.toString();
         if (event.societyId.toString() !== userSocietyId) {
@@ -275,8 +275,8 @@ router.patch(
         });
       }
 
-      // Check society access for office bearers
-      if (req.user.role === "OFFICE_BEARER") {
+      // Check society access for non-super-admin users
+      if (!req.user.isSuperAdmin) {
         const userSocietyId =
           req.user.societyId?._id?.toString() || req.user.societyId?.toString();
         if (event.societyId.toString() !== userSocietyId) {
@@ -356,8 +356,8 @@ router.delete(
         });
       }
 
-      // Check society access for office bearers
-      if (req.user.role === "OFFICE_BEARER") {
+      // Check society access for non-super-admin users
+      if (!req.user.isSuperAdmin) {
         const userSocietyId =
           req.user.societyId?._id?.toString() || req.user.societyId?.toString();
         if (event.societyId.toString() !== userSocietyId) {
@@ -400,8 +400,8 @@ router.post(
         });
       }
 
-      // Check society access for office bearers
-      if (req.user.role === "OFFICE_BEARER") {
+      // Check society access for non-super-admin users
+      if (!req.user.isSuperAdmin) {
         const userSocietyId =
           req.user.societyId?._id?.toString() || req.user.societyId?.toString();
         if (event.societyId.toString() !== userSocietyId) {
@@ -481,12 +481,10 @@ router.post("/:id/register", async (req, res, next) => {
     });
   } catch (error) {
     if (error.code === 11000) {
-      return res
-        .status(400)
-        .json({
-          success: false,
-          message: "User already registered for this event",
-        });
+      return res.status(400).json({
+        success: false,
+        message: "User already registered for this event",
+      });
     }
     next(error);
   }
@@ -513,7 +511,7 @@ router.get(
           .status(404)
           .json({ success: false, message: "Event not found" });
       }
-      if (req.user.role !== "ADMIN") {
+      if (!req.user.isSuperAdmin) {
         const userSocietyId =
           req.user.societyId?._id?.toString() || req.user.societyId?.toString();
         if (!userSocietyId || event.societyId.toString() !== userSocietyId) {
