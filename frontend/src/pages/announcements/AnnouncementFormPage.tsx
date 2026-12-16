@@ -52,13 +52,12 @@ export default function AnnouncementFormPage() {
   const navigate = useNavigate();
 
   const user = useAuthStore((s) => s.user) as {
-    role?: string;
     societyId?: string;
   } | null;
-  const isAdmin = user?.role === "ADMIN";
   const ownSocietyId = user?.societyId || "";
 
-  const { hasAccess } = usePermissions();
+  const { hasAccess, isSuperAdmin } = usePermissions();
+  const isAdmin = isSuperAdmin;
   const canCreate = hasAccess("announcements", "create");
   const canEdit = hasAccess("announcements", "write");
   const isAuthorized = isEdit ? canEdit : canCreate;

@@ -17,6 +17,7 @@ import { activeSocietyId as getActiveSocietyId } from "@/lib/backendPayload";
 import { conversationsService } from "@/services/conversations";
 import { userService } from "@/services/users";
 import { useAuthStore } from "@/store/authStore";
+import { usePermissions } from "@/hooks/usePermissions";
 import { useSocietyStore } from "@/store/societyStore";
 import { getSocket, connectSocket } from "@/lib/socket";
 import { rejoinOnConnect } from "@/lib/socketRejoin";
@@ -68,6 +69,7 @@ const withParticipants = (c: any): Conversation => {
 
 export default function CommunityPage() {
   const { token, user } = useAuthStore();
+  const { isSuperAdmin } = usePermissions();
   const { activeSocietyId } = useSocietyStore();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -122,7 +124,7 @@ export default function CommunityPage() {
   const [recipientsStatus, setRecipientsStatus] = useState<
     "idle" | "loading" | "ready" | "error"
   >("idle");
-  const isAdmin = (user as { role?: string } | null)?.role === "ADMIN";
+  const isAdmin = isSuperAdmin;
 
   // Create Poll modal
   const [showCreatePoll, setShowCreatePoll] = useState(false);
@@ -160,7 +162,7 @@ export default function CommunityPage() {
       setLoading(false);
     }
 
-    if ((user as { role?: string } | null)?.role === "ADMIN") {
+    if (isSuperAdmin) {
       try {
         const userRes = await userService.getUsers(1, 100);
         setAllUsers(
@@ -172,7 +174,7 @@ export default function CommunityPage() {
         setAllUsers([]);
       }
     }
-  }, [activeSocietyId, user]);
+  }, [activeSocietyId, isSuperAdmin]);
 
   useEffect(() => {
     initData();

@@ -6,9 +6,9 @@ import {
 } from "@/lib/permissionLevels";
 
 export function usePermissions() {
-  const { permissions, fetchPermissions, userRole, user } = useAuthStore();
+  const { permissions, fetchPermissions, userRole } = useAuthStore();
 
-  const effectiveRole = userRole || (user as any)?.role || "";
+  const effectiveRole = userRole || "";
   const isSuperAdmin = checkSuperAdmin(effectiveRole);
 
   const getAccessLevel = (module: string, action?: string): AccessLevel => {

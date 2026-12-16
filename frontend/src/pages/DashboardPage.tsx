@@ -89,7 +89,7 @@ function formatDate(value?: string): string {
 
 export default function DashboardPage() {
   const navigate = useNavigate();
-  const { hasAccess } = usePermissions();
+  const { hasAccess, isSuperAdmin } = usePermissions();
   const { activeSocietyId, societies } = useSocietyStore();
   const user = useAuthStore((state) => state.user);
 
@@ -98,7 +98,12 @@ export default function DashboardPage() {
   const canReadReports = hasAccess("reports", "read");
   const canCreateEvent = hasAccess("events", "create");
 
-  const taskSociety = resolveTaskSociety({ user, activeSocietyId, societies });
+  const taskSociety = resolveTaskSociety({
+    user,
+    isSuperAdmin,
+    activeSocietyId,
+    societies,
+  });
   const taskSocietyId =
     taskSociety.status === "ready" ? taskSociety.societyId : null;
 
