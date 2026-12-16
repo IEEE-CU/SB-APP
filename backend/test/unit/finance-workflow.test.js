@@ -43,7 +43,12 @@ let legacyServedSocieties; // D-36: SocietyTerm society ids a legacy ADMIN chair
 
 function stubModule(relPath, exportsValue) {
   const file = require.resolve(path.join(__dirname, relPath));
-  require.cache[file] = { id: file, filename: file, loaded: true, exports: exportsValue };
+  require.cache[file] = {
+    id: file,
+    filename: file,
+    loaded: true,
+    exports: exportsValue,
+  };
 }
 function freshLoad(relPath) {
   const file = require.resolve(path.join(__dirname, relPath));
@@ -65,17 +70,32 @@ const tx = (extra = {}) => ({
 });
 
 const thenable = (value) => {
-  const chain = { populate: () => chain, then: (a, b) => Promise.resolve(value).then(a, b) };
+  const chain = {
+    populate: () => chain,
+    then: (a, b) => Promise.resolve(value).then(a, b),
+  };
   return chain;
 };
 
 beforeEach(() => {
   docs = { [TX]: tx(), [TX2]: tx({ _id: TX2, societyId: SOCIETY_B }) };
-  calls = { updates: [], deletes: [], creates: [], finds: [], findOnes: [], aggregates: [], audits: [] };
+  calls = {
+    updates: [],
+    deletes: [],
+    creates: [],
+    finds: [],
+    findOnes: [],
+    aggregates: [],
+    audits: [],
+  };
   updateResult = "winner";
   deleteResult = "removed";
   createError = null;
-  resolved = { role: "r", scope: { type: "society", societyId: SOCIETY_A }, permissions: {} };
+  resolved = {
+    role: "r",
+    scope: { type: "society", societyId: SOCIETY_A },
+    permissions: {},
+  };
   legacyServedSocieties = [];
   SocietyTerm.find = (filter) => {
     calls.finds.push({ model: "SocietyTerm", filter });
@@ -92,7 +112,9 @@ beforeEach(() => {
     },
   });
   delete require.cache[require.resolve("../../src/middleware/rbac.js")];
-  const authFile = require.resolve(path.join(__dirname, "../../src/middleware/auth.js"));
+  const authFile = require.resolve(
+    path.join(__dirname, "../../src/middleware/auth.js"),
+  );
   delete require.cache[authFile];
   const auth = require(authFile);
   require.cache[authFile] = {
@@ -102,20 +124,35 @@ beforeEach(() => {
     exports: { ...auth, authenticate: (req, res, next) => next() },
   };
 
-  Society.exists = async (query) => (String(query._id) === SOCIETY_A || String(query._id) === SOCIETY_B ? { _id: query._id } : null);
+  Society.exists = async (query) =>
+    String(query._id) === SOCIETY_A || String(query._id) === SOCIETY_B
+      ? { _id: query._id }
+      : null;
   Transaction.findById = (id) => thenable(docs[String(id)] || null);
   Transaction.findOne = async (filter) => {
     calls.findOnes.push(filter);
-    return Object.values(docs).find((d) => Object.entries(filter).every(([k, v]) => (v && v.$in ? v.$in.includes(d[k]) : String(d[k]) === String(v)))) || null;
+    return (
+      Object.values(docs).find((d) =>
+        Object.entries(filter).every(([k, v]) =>
+          v && v.$in ? v.$in.includes(d[k]) : String(d[k]) === String(v),
+        ),
+      ) || null
+    );
   };
   Transaction.find = (filter) => {
     calls.finds.push(filter);
-    const chain = { populate: () => chain, sort: () => chain, limit: async () => Object.values(docs) };
+    const chain = {
+      populate: () => chain,
+      sort: () => chain,
+      limit: async () => Object.values(docs),
+    };
     return chain;
   };
   Transaction.findOneAndUpdate = async (filter, update) => {
     calls.updates.push({ filter, update });
-    return updateResult === null ? null : { ...docs[String(filter._id)], ...update.$set, _id: filter._id };
+    return updateResult === null
+      ? null
+      : { ...docs[String(filter._id)], ...update.$set, _id: filter._id };
   };
   Transaction.findOneAndDelete = async (filter) => {
     calls.deletes.push(filter);
@@ -162,9 +199,16 @@ function mockRes() {
   return res;
 }
 
-async function run(routerPath, method, routePath, { user, params = {}, body = {}, query = {} }) {
+async function run(
+  routerPath,
+  method,
+  routePath,
+  { user, params = {}, body = {}, query = {} },
+) {
   const router = freshLoad(routerPath);
-  const layer = router.stack.find((l) => l.route && l.route.path === routePath && l.route.methods[method]);
+  const layer = router.stack.find(
+    (l) => l.route && l.route.path === routePath && l.route.methods[method],
+  );
   assert.ok(layer, `no ${method} ${routePath}`);
   const req = {
     user,
@@ -182,34 +226,66 @@ async function run(routerPath, method, routePath, { user, params = {}, body = {}
   for (const handlerLayer of layer.route.stack) {
     if (res.sent || error) break;
     await new Promise((resolve) => {
-      Promise.resolve(handlerLayer.handle(req, res, (err) => {
-        if (err) error = err;
-        resolve();
-      })).then(() => {
-        if (res.sent) resolve();
-      }, (err) => {
-        error = err;
-        resolve();
-      });
+      Promise.resolve(
+        handlerLayer.handle(req, res, (err) => {
+          if (err) error = err;
+          resolve();
+        }),
+      ).then(
+        () => {
+          if (res.sent) resolve();
+        },
+        (err) => {
+          error = err;
+          resolve();
+        },
+      );
     });
   }
   return { res, error, req };
 }
-const tr = (method, routePath, options) => run("../../src/routes/transactions.js", method, routePath, options);
+const tr = (method, routePath, options) =>
+  run("../../src/routes/transactions.js", method, routePath, options);
 
 const grant = (...keys) => {
-  resolved = { ...resolved, permissions: Object.fromEntries(keys.map((k) => [k, "limited_own_scope"])) };
+  resolved = {
+    ...resolved,
+    permissions: Object.fromEntries(keys.map((k) => [k, "limited_own_scope"])),
+  };
 };
-const user = (extra = {}) => ({ _id: CALLER, role: "OFFICE_BEARER", societyId: SOCIETY_A, ...extra });
+const user = (extra = {}) => ({
+  _id: CALLER,
+  role: "OFFICE_BEARER",
+  societyId: SOCIETY_A,
+  ...extra,
+});
 const admin = () => user({ role: "ADMIN", societyId: null });
 
 // ---- every route is guarded by exactly the right permission -----------------------
 
 const ROUTES = [
   ["get", "/", "finance:view", {}],
-  ["get", "/society/:societyId", "finance:view", { params: { societyId: SOCIETY_A } }],
+  [
+    "get",
+    "/society/:societyId",
+    "finance:view",
+    { params: { societyId: SOCIETY_A } },
+  ],
   ["get", "/:id", "finance:view", { params: { id: TX } }],
-  ["post", "/", "finance:create", { body: { societyId: SOCIETY_A, type: "INCOME", amount: 1, category: "c", description: "d" } }],
+  [
+    "post",
+    "/",
+    "finance:create",
+    {
+      body: {
+        societyId: SOCIETY_A,
+        type: "INCOME",
+        amount: 1,
+        category: "c",
+        description: "d",
+      },
+    },
+  ],
   ["put", "/:id", "finance:edit", { params: { id: TX }, body: { amount: 1 } }],
   ["delete", "/:id", "finance:delete", { params: { id: TX } }],
   ["patch", "/:id/approve", "finance:approve", { params: { id: TX } }],
@@ -219,22 +295,37 @@ const ROUTES = [
 
 test("the router has no route other than the nine guarded ones", () => {
   const router = freshLoad("../../src/routes/transactions.js");
-  const found = router.stack.filter((l) => l.route).map((l) => `${Object.keys(l.route.methods)[0]} ${l.route.path}`);
+  const found = router.stack
+    .filter((l) => l.route)
+    .map((l) => `${Object.keys(l.route.methods)[0]} ${l.route.path}`);
 
   assert.deepEqual(found.sort(), ROUTES.map(([m, p]) => `${m} ${p}`).sort());
 });
 
 for (const [method, routePath, permission, options] of ROUTES) {
   test(`${method.toUpperCase()} ${routePath}: denied without ${permission}, even to an administrator or with every other permission`, async () => {
-    const others = ["finance:view", "finance:create", "finance:edit", "finance:delete", "finance:approve"].filter((k) => k !== permission);
-    for (const [label, who] of [["admin", admin()], ["member", user()]]) {
+    const others = [
+      "finance:view",
+      "finance:create",
+      "finance:edit",
+      "finance:delete",
+      "finance:approve",
+    ].filter((k) => k !== permission);
+    for (const [label, who] of [
+      ["admin", admin()],
+      ["member", user()],
+    ]) {
       for (const keys of [[], others]) {
         grant(...keys);
         calls = { ...calls, creates: [], updates: [], deletes: [] };
 
         const { res } = await tr(method, routePath, { user: who, ...options });
 
-        assert.equal(res.statusCode, 403, `${label} with ${JSON.stringify(keys)}`);
+        assert.equal(
+          res.statusCode,
+          403,
+          `${label} with ${JSON.stringify(keys)}`,
+        );
         assert.equal(res.body.error.code, "PERMISSION_DENIED");
         assert.deepEqual(calls.creates, []);
         assert.deepEqual(calls.updates, []);
@@ -248,14 +339,22 @@ for (const [method, routePath, permission, options] of ROUTES) {
 
     const { res } = await tr(method, routePath, { user: admin(), ...options });
 
-    assert.notEqual(res.statusCode, 403, res.body && JSON.stringify(res.body).slice(0, 120));
+    assert.notEqual(
+      res.statusCode,
+      403,
+      res.body && JSON.stringify(res.body).slice(0, 120),
+    );
   });
 }
 
 // ---- D-36: a legacy ADMIN with no RBAC role is scoped to the societies they served -----
 
 test("D-36: a legacy admin who chairs/treasures no SocietyTerm is denied the 3 view routes, same as before", async () => {
-  const viewRoutes = [["get", "/", {}], ["get", "/society/:societyId", { params: { societyId: SOCIETY_A } }], ["get", "/:id", { params: { id: TX } }]];
+  const viewRoutes = [
+    ["get", "/", {}],
+    ["get", "/society/:societyId", { params: { societyId: SOCIETY_A } }],
+    ["get", "/:id", { params: { id: TX } }],
+  ];
   for (const [method, routePath, options] of viewRoutes) {
     const { res } = await tr(method, routePath, { user: admin(), ...options });
     assert.equal(res.statusCode, 403, `${method} ${routePath}`);
@@ -269,20 +368,29 @@ test("D-36: a legacy admin who chairs a SocietyTerm for society A sees only soci
   assert.equal(list.res.statusCode, 200);
   assert.deepEqual(calls.finds.at(-1), { societyId: { $in: [SOCIETY_A] } });
 
-  const ownSociety = await tr("get", "/society/:societyId", { user: admin(), params: { societyId: SOCIETY_A } });
+  const ownSociety = await tr("get", "/society/:societyId", {
+    user: admin(),
+    params: { societyId: SOCIETY_A },
+  });
   assert.equal(ownSociety.res.statusCode, 200);
 
-  const foreignSociety = await tr("get", "/society/:societyId", { user: admin(), params: { societyId: SOCIETY_B } });
+  const foreignSociety = await tr("get", "/society/:societyId", {
+    user: admin(),
+    params: { societyId: SOCIETY_B },
+  });
   assert.equal(foreignSociety.res.statusCode, 403);
 
   const ownTx = await tr("get", "/:id", { user: admin(), params: { id: TX } }); // TX is society A
   assert.equal(ownTx.res.statusCode, 200);
 
-  const foreignTx = await tr("get", "/:id", { user: admin(), params: { id: TX2 } }); // TX2 is society B
+  const foreignTx = await tr("get", "/:id", {
+    user: admin(),
+    params: { id: TX2 },
+  }); // TX2 is society B
   assert.equal(foreignTx.res.statusCode, 403);
 });
 
-test("D-36: a real RBAC grant (the actual main-admin case, e.g. sb_faculty_advisor) stays fully unrestricted regardless of SocietyTerm service", async () => {
+test("D-36: a real RBAC grant (the actual main-admin case, e.g. sb_branch_counselor) stays fully unrestricted regardless of SocietyTerm service", async () => {
   legacyServedSocieties = []; // not a chair/treasurer of anything
   resolved = { ...resolved, permissions: { "finance:view": "full" } };
 
@@ -290,13 +398,19 @@ test("D-36: a real RBAC grant (the actual main-admin case, e.g. sb_faculty_advis
   assert.equal(list.res.statusCode, 200);
   assert.deepEqual(calls.finds.at(-1), {}); // unscoped - sees every society
 
-  const anySociety = await tr("get", "/society/:societyId", { user: admin(), params: { societyId: SOCIETY_B } });
+  const anySociety = await tr("get", "/society/:societyId", {
+    user: admin(),
+    params: { societyId: SOCIETY_B },
+  });
   assert.equal(anySociety.res.statusCode, 200);
 });
 
 test("D-36: an ordinary member (non-admin) is unaffected - never touches SocietyTerm", async () => {
   grant("finance:view");
-  const { res } = await tr("get", "/society/:societyId", { user: user(), params: { societyId: SOCIETY_A } });
+  const { res } = await tr("get", "/society/:societyId", {
+    user: user(),
+    params: { societyId: SOCIETY_A },
+  });
   assert.equal(res.statusCode, 200);
   assert.ok(!calls.finds.some((f) => f && f.model === "SocietyTerm"));
 });
@@ -348,13 +462,31 @@ test("create: a non-admin who names no society gets their own (societyAccess inj
 
 test("create: invalid, unknown and foreign societies create nothing", async () => {
   grant("finance:create");
-  const body = (societyId) => ({ societyId, type: "INCOME", amount: 5, category: "c", description: "d" });
+  const body = (societyId) => ({
+    societyId,
+    type: "INCOME",
+    amount: 5,
+    category: "c",
+    description: "d",
+  });
 
-  const malformed = await tr("post", "/", { user: admin(), body: body("not-an-object-id") });
-  const arrayId = await tr("post", "/", { user: admin(), body: body([SOCIETY_A]) });
+  const malformed = await tr("post", "/", {
+    user: admin(),
+    body: body("not-an-object-id"),
+  });
+  const arrayId = await tr("post", "/", {
+    user: admin(),
+    body: body([SOCIETY_A]),
+  });
   const missing = await tr("post", "/", { user: admin(), body: body(MISSING) });
-  const foreign = await tr("post", "/", { user: user(), body: body(SOCIETY_B) });
-  const adminNone = await tr("post", "/", { user: admin(), body: { type: "INCOME", amount: 5, category: "c", description: "d" } });
+  const foreign = await tr("post", "/", {
+    user: user(),
+    body: body(SOCIETY_B),
+  });
+  const adminNone = await tr("post", "/", {
+    user: admin(),
+    body: { type: "INCOME", amount: 5, category: "c", description: "d" },
+  });
 
   assert.equal(malformed.res.statusCode, 400);
   assert.equal(arrayId.res.statusCode, 400);
@@ -369,7 +501,10 @@ test("create: invalid, unknown and foreign societies create nothing", async () =
 test("approve: a different user approves; approver, decision-maker and timestamp are the caller", async () => {
   grant("finance:approve");
 
-  const { res } = await tr("patch", "/:id/approve", { user: user(), params: { id: TX } });
+  const { res } = await tr("patch", "/:id/approve", {
+    user: user(),
+    params: { id: TX },
+  });
 
   assert.equal(res.statusCode, 200);
   const { filter, update } = calls.updates[0];
@@ -379,17 +514,29 @@ test("approve: a different user approves; approver, decision-maker and timestamp
   assert.equal(String(update.$set.decidedBy), CALLER);
   assert.ok(update.$set.decidedAt instanceof Date);
   // (the permission middleware logs its own access_check entry first)
-  assert.ok(calls.audits.some((entry) => entry.action === "finance_transaction_approved" && String(entry.user) === CALLER));
+  assert.ok(
+    calls.audits.some(
+      (entry) =>
+        entry.action === "finance_transaction_approved" &&
+        String(entry.user) === CALLER,
+    ),
+  );
 });
 
 test("approve: a non-administrator cannot approve their own transaction", async () => {
   grant("finance:approve");
   docs[TX] = tx({ createdBy: CALLER });
 
-  const { res } = await tr("patch", "/:id/approve", { user: user(), params: { id: TX } });
+  const { res } = await tr("patch", "/:id/approve", {
+    user: user(),
+    params: { id: TX },
+  });
 
   assert.equal(res.statusCode, 403);
-  assert.equal(res.body.message, "You cannot approve a transaction you created");
+  assert.equal(
+    res.body.message,
+    "You cannot approve a transaction you created",
+  );
   assert.deepEqual(calls.updates, []);
 });
 
@@ -397,7 +544,10 @@ test("approve: an administrator holding finance:approve may approve their own", 
   grant("finance:approve");
   docs[TX] = tx({ createdBy: CALLER });
 
-  const { res } = await tr("patch", "/:id/approve", { user: admin(), params: { id: TX } });
+  const { res } = await tr("patch", "/:id/approve", {
+    user: admin(),
+    params: { id: TX },
+  });
 
   assert.equal(res.statusCode, 200);
   assert.equal(String(calls.updates[0].update.$set.decidedBy), CALLER);
@@ -407,7 +557,10 @@ test("approve: a legacy record without createdBy has no creator to compare again
   grant("finance:approve");
   docs[TX] = tx({ createdBy: undefined });
 
-  const { res } = await tr("patch", "/:id/approve", { user: user(), params: { id: TX } });
+  const { res } = await tr("patch", "/:id/approve", {
+    user: user(),
+    params: { id: TX },
+  });
 
   assert.equal(res.statusCode, 200);
 });
@@ -417,7 +570,10 @@ test("approve and reject: only PENDING transactions; the transition is condition
   for (const status of ["APPROVED", "REJECTED"]) {
     docs[TX] = tx({ approvalStatus: status });
     for (const routePath of ["/:id/approve", "/:id/reject"]) {
-      const { res } = await tr("patch", routePath, { user: admin(), params: { id: TX } });
+      const { res } = await tr("patch", routePath, {
+        user: admin(),
+        params: { id: TX },
+      });
 
       assert.equal(res.statusCode, 409, `${status} ${routePath}`);
     }
@@ -426,15 +582,24 @@ test("approve and reject: only PENDING transactions; the transition is condition
 
   docs[TX] = tx();
   updateResult = null; // someone else decided between the read and the update
-  const lost = await tr("patch", "/:id/approve", { user: user(), params: { id: TX } });
+  const lost = await tr("patch", "/:id/approve", {
+    user: user(),
+    params: { id: TX },
+  });
   assert.equal(lost.res.statusCode, 409);
-  assert.deepEqual(calls.updates.at(-1).filter, { _id: TX, approvalStatus: "PENDING" });
+  assert.deepEqual(calls.updates.at(-1).filter, {
+    _id: TX,
+    approvalStatus: "PENDING",
+  });
 });
 
 test("reject: records the decision-maker and sets no approver", async () => {
   grant("finance:approve");
 
-  const { res } = await tr("patch", "/:id/reject", { user: user(), params: { id: TX } });
+  const { res } = await tr("patch", "/:id/reject", {
+    user: user(),
+    params: { id: TX },
+  });
 
   assert.equal(res.statusCode, 200);
   const set = calls.updates[0].update.$set;
@@ -446,9 +611,18 @@ test("reject: records the decision-maker and sets no approver", async () => {
 test("decisions: another society is 403, a malformed id 400, an unknown id 404; nothing is written", async () => {
   grant("finance:approve");
 
-  const foreign = await tr("patch", "/:id/approve", { user: user(), params: { id: TX2 } });
-  const malformed = await tr("patch", "/:id/approve", { user: user(), params: { id: "bad" } });
-  const missing = await tr("patch", "/:id/approve", { user: user(), params: { id: MISSING } });
+  const foreign = await tr("patch", "/:id/approve", {
+    user: user(),
+    params: { id: TX2 },
+  });
+  const malformed = await tr("patch", "/:id/approve", {
+    user: user(),
+    params: { id: "bad" },
+  });
+  const missing = await tr("patch", "/:id/approve", {
+    user: user(),
+    params: { id: MISSING },
+  });
 
   assert.equal(foreign.res.statusCode, 403);
   assert.equal(malformed.res.statusCode, 400);
@@ -458,10 +632,18 @@ test("decisions: another society is 403, a malformed id 400, an unknown id 404; 
 
 test("approving a reversal requires the transaction it reverses to still be approved", async () => {
   grant("finance:approve");
-  docs[TX2] = tx({ _id: TX2, societyId: SOCIETY_A, reversalOf: TX, createdBy: OTHER });
+  docs[TX2] = tx({
+    _id: TX2,
+    societyId: SOCIETY_A,
+    reversalOf: TX,
+    createdBy: OTHER,
+  });
   docs[TX] = tx({ approvalStatus: "REJECTED" });
 
-  const { res } = await tr("patch", "/:id/approve", { user: user(), params: { id: TX2 } });
+  const { res } = await tr("patch", "/:id/approve", {
+    user: user(),
+    params: { id: TX2 },
+  });
 
   assert.equal(res.statusCode, 409);
   assert.deepEqual(calls.updates, []);
@@ -475,7 +657,14 @@ test("edit: only PENDING; the update is conditional on PENDING; protected fields
   const { res } = await tr("put", "/:id", {
     user: user(),
     params: { id: TX },
-    body: { amount: 7, type: "INCOME", approvalStatus: "APPROVED", approvedBy: OTHER, createdBy: OTHER, societyId: SOCIETY_B },
+    body: {
+      amount: 7,
+      type: "INCOME",
+      approvalStatus: "APPROVED",
+      approvedBy: OTHER,
+      createdBy: OTHER,
+      societyId: SOCIETY_B,
+    },
   });
 
   assert.equal(res.statusCode, 200);
@@ -486,10 +675,18 @@ test("edit: only PENDING; the update is conditional on PENDING; protected fields
 
 test("edit: approved, rejected and reversal records cannot be edited", async () => {
   grant("finance:edit");
-  for (const doc of [tx({ approvalStatus: "APPROVED" }), tx({ approvalStatus: "REJECTED" }), tx({ reversalOf: TX2 })]) {
+  for (const doc of [
+    tx({ approvalStatus: "APPROVED" }),
+    tx({ approvalStatus: "REJECTED" }),
+    tx({ reversalOf: TX2 }),
+  ]) {
     docs[TX] = doc;
 
-    const { res } = await tr("put", "/:id", { user: user(), params: { id: TX }, body: { amount: 1 } });
+    const { res } = await tr("put", "/:id", {
+      user: user(),
+      params: { id: TX },
+      body: { amount: 1 },
+    });
 
     assert.equal(res.statusCode, 409);
   }
@@ -501,7 +698,10 @@ test("delete: only PENDING; approved and rejected records are never removed", as
   for (const status of ["APPROVED", "REJECTED"]) {
     docs[TX] = tx({ approvalStatus: status });
 
-    const { res } = await tr("delete", "/:id", { user: admin(), params: { id: TX } });
+    const { res } = await tr("delete", "/:id", {
+      user: admin(),
+      params: { id: TX },
+    });
 
     assert.equal(res.statusCode, 409, status);
   }
@@ -526,7 +726,14 @@ test("reverse: builds an opposite, same-amount, same-society PENDING record link
   const { res } = await tr("post", "/:id/reverse", {
     user: user(),
     params: { id: TX },
-    body: { reason: "entered twice", amount: 1, type: "EXPENSE", societyId: SOCIETY_B, approvalStatus: "APPROVED", createdBy: OTHER },
+    body: {
+      reason: "entered twice",
+      amount: 1,
+      type: "EXPENSE",
+      societyId: SOCIETY_B,
+      approvalStatus: "APPROVED",
+      createdBy: OTHER,
+    },
   });
 
   assert.equal(res.statusCode, 201);
@@ -543,16 +750,28 @@ test("reverse: builds an opposite, same-amount, same-society PENDING record link
 
 test("reverse: only approved, non-reversal transactions, once", async () => {
   grant("finance:edit");
-  for (const doc of [tx({ approvalStatus: "PENDING" }), tx({ approvalStatus: "REJECTED" }), tx({ approvalStatus: "APPROVED", reversalOf: TX2 })]) {
+  for (const doc of [
+    tx({ approvalStatus: "PENDING" }),
+    tx({ approvalStatus: "REJECTED" }),
+    tx({ approvalStatus: "APPROVED", reversalOf: TX2 }),
+  ]) {
     docs[TX] = doc;
 
-    const { res } = await tr("post", "/:id/reverse", { user: user(), params: { id: TX }, body: {} });
+    const { res } = await tr("post", "/:id/reverse", {
+      user: user(),
+      params: { id: TX },
+      body: {},
+    });
 
     assert.equal(res.statusCode, 409);
   }
   docs[TX] = tx({ approvalStatus: "APPROVED" });
   docs[TX2] = tx({ _id: TX2, reversalOf: TX, approvalStatus: "PENDING" });
-  const duplicate = await tr("post", "/:id/reverse", { user: user(), params: { id: TX }, body: {} });
+  const duplicate = await tr("post", "/:id/reverse", {
+    user: user(),
+    params: { id: TX },
+    body: {},
+  });
   assert.equal(duplicate.res.statusCode, 409);
   assert.deepEqual(calls.creates, []);
 });
@@ -560,9 +779,15 @@ test("reverse: only approved, non-reversal transactions, once", async () => {
 test("reverse: a duplicate that slips past the check is stopped by the unique index (409)", async () => {
   grant("finance:edit");
   docs[TX] = tx({ approvalStatus: "APPROVED" });
-  createError = Object.assign(new Error("E11000 duplicate key"), { code: 11000 });
+  createError = Object.assign(new Error("E11000 duplicate key"), {
+    code: 11000,
+  });
 
-  const { res } = await tr("post", "/:id/reverse", { user: user(), params: { id: TX }, body: {} });
+  const { res } = await tr("post", "/:id/reverse", {
+    user: user(),
+    params: { id: TX },
+    body: {},
+  });
 
   assert.equal(res.statusCode, 409);
 });
@@ -570,13 +795,37 @@ test("reverse: a duplicate that slips past the check is stopped by the unique in
 test("reverse: another society, a malformed or unknown id, and a bad reason are refused", async () => {
   grant("finance:edit");
   docs[TX] = tx({ approvalStatus: "APPROVED" });
-  docs[TX2] = tx({ _id: TX2, societyId: SOCIETY_B, approvalStatus: "APPROVED" });
+  docs[TX2] = tx({
+    _id: TX2,
+    societyId: SOCIETY_B,
+    approvalStatus: "APPROVED",
+  });
 
-  const foreign = await tr("post", "/:id/reverse", { user: user(), params: { id: TX2 }, body: {} });
-  const malformed = await tr("post", "/:id/reverse", { user: user(), params: { id: "bad" }, body: {} });
-  const missing = await tr("post", "/:id/reverse", { user: user(), params: { id: MISSING }, body: {} });
-  const badReason = await tr("post", "/:id/reverse", { user: user(), params: { id: TX }, body: { reason: { a: 1 } } });
-  const longReason = await tr("post", "/:id/reverse", { user: user(), params: { id: TX }, body: { reason: "x".repeat(501) } });
+  const foreign = await tr("post", "/:id/reverse", {
+    user: user(),
+    params: { id: TX2 },
+    body: {},
+  });
+  const malformed = await tr("post", "/:id/reverse", {
+    user: user(),
+    params: { id: "bad" },
+    body: {},
+  });
+  const missing = await tr("post", "/:id/reverse", {
+    user: user(),
+    params: { id: MISSING },
+    body: {},
+  });
+  const badReason = await tr("post", "/:id/reverse", {
+    user: user(),
+    params: { id: TX },
+    body: { reason: { a: 1 } },
+  });
+  const longReason = await tr("post", "/:id/reverse", {
+    user: user(),
+    params: { id: TX },
+    body: { reason: "x".repeat(501) },
+  });
 
   assert.equal(foreign.res.statusCode, 403);
   assert.equal(malformed.res.statusCode, 400);
@@ -591,9 +840,20 @@ test("reverse: another society, a malformed or unknown id, and a bad reason are 
 test("reads: another society's item is 403, and the approvalStatus filter is validated", async () => {
   grant("finance:view");
 
-  const foreign = await tr("get", "/:id", { user: user(), params: { id: TX2 } });
-  const bad = await tr("get", "/society/:societyId", { user: user(), params: { societyId: SOCIETY_A }, query: { approvalStatus: "BOGUS" } });
-  const good = await tr("get", "/society/:societyId", { user: user(), params: { societyId: SOCIETY_A }, query: { approvalStatus: "PENDING" } });
+  const foreign = await tr("get", "/:id", {
+    user: user(),
+    params: { id: TX2 },
+  });
+  const bad = await tr("get", "/society/:societyId", {
+    user: user(),
+    params: { societyId: SOCIETY_A },
+    query: { approvalStatus: "BOGUS" },
+  });
+  const good = await tr("get", "/society/:societyId", {
+    user: user(),
+    params: { societyId: SOCIETY_A },
+    query: { approvalStatus: "PENDING" },
+  });
 
   assert.equal(foreign.res.statusCode, 403);
   assert.equal(bad.res.statusCode, 400);
@@ -609,10 +869,22 @@ test("the society balance aggregation matches APPROVED only", async () => {
   const savedFind = Society.find;
   const savedCount = Society.countDocuments;
   try {
-    Society.find = () => ({ sort: () => ({ skip: () => ({ limit: () => ({ lean: async () => [{ _id: SOCIETY_A, budget: 10, officeBearers: [], members: [] }] }) }) }) });
+    Society.find = () => ({
+      sort: () => ({
+        skip: () => ({
+          limit: () => ({
+            lean: async () => [
+              { _id: SOCIETY_A, budget: 10, officeBearers: [], members: [] },
+            ],
+          }),
+        }),
+      }),
+    });
     Society.countDocuments = async () => 1;
 
-    const { res } = await run("../../src/routes/societies.js", "get", "/", { user: admin() });
+    const { res } = await run("../../src/routes/societies.js", "get", "/", {
+      user: admin(),
+    });
 
     assert.equal(res.statusCode, 200);
   } finally {
@@ -625,14 +897,29 @@ test("the society balance aggregation matches APPROVED only", async () => {
 });
 
 test("both dashboard aggregations match APPROVED only", async () => {
-  const lean = (value) => ({ lean: async () => value, sort: () => lean(value), limit: () => lean(value), populate: () => lean(value) });
+  const lean = (value) => ({
+    lean: async () => value,
+    sort: () => lean(value),
+    limit: () => lean(value),
+    populate: () => lean(value),
+  });
   const Event = require("../../src/models/Event");
   const Project = require("../../src/models/Project");
   const CalendarEvent = require("../../src/models/CalendarEvent");
-  const saved = { society: Society.find, findById: Society.findById, eventCount: Event.countDocuments, eventFind: Event.find, projectAgg: Project.aggregate, projectFind: Project.find, cal: CalendarEvent.find };
+  const saved = {
+    society: Society.find,
+    findById: Society.findById,
+    eventCount: Event.countDocuments,
+    eventFind: Event.find,
+    projectAgg: Project.aggregate,
+    projectFind: Project.find,
+    cal: CalendarEvent.find,
+  };
   try {
-    Society.find = () => lean([{ _id: SOCIETY_A, budget: 10, members: [], officeBearers: [] }]);
-    Society.findById = () => lean({ _id: SOCIETY_A, budget: 10, members: [], officeBearers: [] });
+    Society.find = () =>
+      lean([{ _id: SOCIETY_A, budget: 10, members: [], officeBearers: [] }]);
+    Society.findById = () =>
+      lean({ _id: SOCIETY_A, budget: 10, members: [], officeBearers: [] });
     Event.countDocuments = async () => 0;
     Event.find = () => lean([]);
     Project.aggregate = async () => [];
@@ -640,8 +927,15 @@ test("both dashboard aggregations match APPROVED only", async () => {
     CalendarEvent.find = () => lean([]);
     Transaction.find = () => lean([]);
 
-    const overall = await run("../../src/routes/dashboard.js", "get", "/", { user: admin() });
-    const society = await run("../../src/routes/dashboard.js", "get", "/society/:societyId", { user: admin(), params: { societyId: SOCIETY_A } });
+    const overall = await run("../../src/routes/dashboard.js", "get", "/", {
+      user: admin(),
+    });
+    const society = await run(
+      "../../src/routes/dashboard.js",
+      "get",
+      "/society/:societyId",
+      { user: admin(), params: { societyId: SOCIETY_A } },
+    );
 
     assert.equal(overall.res.statusCode, 200, JSON.stringify(overall.res.body));
     assert.equal(society.res.statusCode, 200, JSON.stringify(society.res.body));
@@ -656,5 +950,6 @@ test("both dashboard aggregations match APPROVED only", async () => {
   }
 
   assert.equal(calls.aggregates.length, 2);
-  for (const pipeline of calls.aggregates) assert.equal(firstMatch(pipeline).approvalStatus, "APPROVED");
+  for (const pipeline of calls.aggregates)
+    assert.equal(firstMatch(pipeline).approvalStatus, "APPROVED");
 });

@@ -27,26 +27,51 @@ const { A, B } = target.ready.fixtures.societies;
 const NOBODY = "64b7f8f2a1b2c3d4e5f6ffff";
 
 const insightsAs = (token, body) =>
-  session.request(null, "POST", "/ai/financial-insights", { body, headers: { Authorization: `Bearer ${token}` } });
-const insights = (key, body) => session.request(key, "POST", "/ai/financial-insights", { body });
+  session.request(null, "POST", "/ai/financial-insights", {
+    body,
+    headers: { Authorization: `Bearer ${token}` },
+  });
+const insights = (key, body) =>
+  session.request(key, "POST", "/ai/financial-insights", { body });
 const NOT_AVAILABLE = 503;
 
 before(async () => {
-  for (const key of ["admin", "chairA", "chairB", "memberA", "loner"]) await session.tokenFor(key);
+  for (const key of ["admin", "chairA", "chairB", "memberA", "loner"])
+    await session.tokenFor(key);
 
   // The shared fixtures define no finance permission. As in finance-workflow.integration.test.js,
   // create the existing finance:view and grant it as the production matrix does: society_chair at
-  // limited_own_scope, sb_faculty_advisor (the fixture administrator) in full; ieee_member holds nothing.
+  // limited_own_scope, sb_branch_counselor (the fixture administrator) in full; ieee_member holds nothing.
   await withDatabase(target, async (db) => {
-    await db.collection("permissions").updateOne(
-      { key: "finance:view" },
-      { $setOnInsert: { key: "finance:view", module: "finance", action: "view", description: "Allows view actions in finance module" } },
-      { upsert: true },
-    );
-    const permission = await db.collection("permissions").findOne({ key: "finance:view" });
-    for (const [name, accessLevel] of [["society_chair", "limited_own_scope"], ["sb_faculty_advisor", "full"]]) {
+    await db
+      .collection("permissions")
+      .updateOne(
+        { key: "finance:view" },
+        {
+          $setOnInsert: {
+            key: "finance:view",
+            module: "finance",
+            action: "view",
+            description: "Allows view actions in finance module",
+          },
+        },
+        { upsert: true },
+      );
+    const permission = await db
+      .collection("permissions")
+      .findOne({ key: "finance:view" });
+    for (const [name, accessLevel] of [
+      ["society_chair", "limited_own_scope"],
+      ["sb_branch_counselor", "full"],
+    ]) {
       const role = await db.collection("roles").findOne({ name });
-      await db.collection("rolepermissions").updateOne({ role: role._id, permission: permission._id }, { $set: { accessLevel } }, { upsert: true });
+      await db
+        .collection("rolepermissions")
+        .updateOne(
+          { role: role._id, permission: permission._id },
+          { $set: { accessLevel } },
+          { upsert: true },
+        );
     }
   });
 });
@@ -55,10 +80,16 @@ before(async () => {
 // role; an RBAC administrator works through finance:view; an unrecognized role gets nothing.
 async function account(label, mutate) {
   const email = `ai-${label}-${Date.now()}@integration.test`;
-  const created = await target.registerAccount({ name: label, email, password: "Integration-Test-Pw-2026!" });
+  const created = await target.registerAccount({
+    name: label,
+    email,
+    password: "Integration-Test-Pw-2026!",
+  });
   const body = await created.json();
   assert.equal(created.status, 201, JSON.stringify(body).slice(0, 160));
-  await withDatabase(target, (db, ObjectId) => mutate(db, ObjectId, new ObjectId(body.data.user.id)));
+  await withDatabase(target, (db, ObjectId) =>
+    mutate(db, ObjectId, new ObjectId(body.data.user.id)),
+  );
   return body.data.token;
 }
 
@@ -68,26 +99,58 @@ describe("D-B11: administrators and unrecognized roles", () => {
   let strangeRole;
 
   before(async () => {
-    legacyAdmin = await account("legacy-admin", (db, _O, id) => db.collection("users").updateOne({ _id: id }, { $set: { role: "ADMIN" } }));
+    legacyAdmin = await account("legacy-admin", (db, _O, id) =>
+      db
+        .collection("users")
+        .updateOne({ _id: id }, { $set: { role: "ADMIN" } }),
+    );
     rbacAdmin = await account("rbac-admin", async (db, ObjectId, id) => {
-      const role = await db.collection("roles").findOne({ name: "sb_faculty_advisor" });
-      await db.collection("users").updateOne({ _id: id }, { $set: { role: "OFFICE_BEARER" } });
-      await db.collection("userroles").insertOne({ user: id, role: role._id, society: null, assignedBy: new ObjectId(), assignedAt: new Date() });
+      const role = await db
+        .collection("roles")
+        .findOne({ name: "sb_branch_counselor" });
+      await db
+        .collection("users")
+        .updateOne({ _id: id }, { $set: { role: "OFFICE_BEARER" } });
+      await db
+        .collection("userroles")
+        .insertOne({
+          user: id,
+          role: role._id,
+          society: null,
+          assignedBy: new ObjectId(),
+          assignedAt: new Date(),
+        });
     });
-    strangeRole = await account("strange-role", (db, _O, id) => db.collection("users").updateOne({ _id: id }, { $set: { role: "SUPERUSER" } }));
+    strangeRole = await account("strange-role", (db, _O, id) =>
+      db
+        .collection("users")
+        .updateOne({ _id: id }, { $set: { role: "SUPERUSER" } }),
+    );
   });
 
   test("a legacy administrator with no RBAC role is authorized and sees every society", async () => {
     assert.equal((await insightsAs(legacyAdmin, {})).status, NOT_AVAILABLE);
-    assert.equal((await insightsAs(legacyAdmin, { societyId: A.id })).status, NOT_AVAILABLE);
-    assert.equal((await insightsAs(legacyAdmin, { societyId: B.id })).status, NOT_AVAILABLE);
-    assert.equal((await insightsAs(legacyAdmin, { societyId: NOBODY })).status, 404);
+    assert.equal(
+      (await insightsAs(legacyAdmin, { societyId: A.id })).status,
+      NOT_AVAILABLE,
+    );
+    assert.equal(
+      (await insightsAs(legacyAdmin, { societyId: B.id })).status,
+      NOT_AVAILABLE,
+    );
+    assert.equal(
+      (await insightsAs(legacyAdmin, { societyId: NOBODY })).status,
+      404,
+    );
     assert.equal((await insightsAs(legacyAdmin, { prompt: "x" })).status, 400);
   });
 
-  test("an RBAC administrator (sb_faculty_advisor, not a legacy ADMIN) is authorized through finance:view", async () => {
+  test("an RBAC administrator (sb_branch_counselor, not a legacy ADMIN) is authorized through finance:view", async () => {
     assert.equal((await insightsAs(rbacAdmin, {})).status, NOT_AVAILABLE);
-    assert.equal((await insightsAs(rbacAdmin, { societyId: B.id })).status, NOT_AVAILABLE);
+    assert.equal(
+      (await insightsAs(rbacAdmin, { societyId: B.id })).status,
+      NOT_AVAILABLE,
+    );
   });
 
   test("an invalid legacy role with no RBAC role is refused, and a plain member still is", async () => {
@@ -102,7 +165,9 @@ describe("D-B11: administrators and unrecognized roles", () => {
 
 describe("AUD-013: who may ask", () => {
   test("no token is 401", async () => {
-    const res = await session.request(null, "POST", "/ai/financial-insights", { body: {} });
+    const res = await session.request(null, "POST", "/ai/financial-insights", {
+      body: {},
+    });
     assert.equal(res.status, 401);
   });
 
@@ -122,7 +187,10 @@ describe("AUD-013: who may ask", () => {
 
 describe("AUD-013: scope", () => {
   test("a chair may audit their own society but not another's", async () => {
-    assert.equal((await insights("chairA", { societyId: A.id })).status, NOT_AVAILABLE);
+    assert.equal(
+      (await insights("chairA", { societyId: A.id })).status,
+      NOT_AVAILABLE,
+    );
     assert.equal((await insights("chairA", { societyId: B.id })).status, 403);
     assert.equal((await insights("chairB", { societyId: A.id })).status, 403);
   });
@@ -132,7 +200,10 @@ describe("AUD-013: scope", () => {
   });
 
   test("an administrator may audit any society; a nonexistent one is 404", async () => {
-    assert.equal((await insights("admin", { societyId: B.id })).status, NOT_AVAILABLE);
+    assert.equal(
+      (await insights("admin", { societyId: B.id })).status,
+      NOT_AVAILABLE,
+    );
     assert.equal((await insights("admin", { societyId: NOBODY })).status, 404);
   });
 });
@@ -151,7 +222,14 @@ describe("AUD-013: the payload", () => {
   });
 
   test("a malformed, non-string or oversized societyId is 400", async () => {
-    for (const societyId of ["not-an-id", 123, { $ne: null }, ["x"], "a".repeat(5000), ""]) {
+    for (const societyId of [
+      "not-an-id",
+      123,
+      { $ne: null },
+      ["x"],
+      "a".repeat(5000),
+      "",
+    ]) {
       const res = await insights("chairA", { societyId });
       assert.equal(res.status, 400, JSON.stringify(societyId).slice(0, 40));
     }
@@ -161,7 +239,8 @@ describe("AUD-013: the payload", () => {
 describe("AUD-013: rate limit", () => {
   test("each user gets 10 audits per window; the 11th is 429 and another user is unaffected", async () => {
     const statuses = [];
-    for (let i = 0; i < 11; i += 1) statuses.push((await insights("chairB", {})).status);
+    for (let i = 0; i < 11; i += 1)
+      statuses.push((await insights("chairB", {})).status);
 
     assert.deepEqual(statuses, [...Array(10).fill(NOT_AVAILABLE), 429]);
     assert.equal((await insights("admin", {})).status, NOT_AVAILABLE);

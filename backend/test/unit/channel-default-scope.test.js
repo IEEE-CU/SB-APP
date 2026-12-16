@@ -28,7 +28,11 @@ const SOCIETY_B = "64b7f8f2a1b2c3d4e5f6b002";
 
 const Channel = require("../../src/models/Channel");
 const Society = require("../../src/models/Society");
-const original = { find: Channel.find, create: Channel.create, society: Society.findOne };
+const original = {
+  find: Channel.find,
+  create: Channel.create,
+  society: Society.findOne,
+};
 
 let resolved;
 let calls;
@@ -40,14 +44,38 @@ function freshLoad(relPath) {
 }
 function stubModule(relPath, exportsValue) {
   const file = require.resolve(path.join(__dirname, relPath));
-  require.cache[file] = { id: file, filename: file, loaded: true, exports: exportsValue };
+  require.cache[file] = {
+    id: file,
+    filename: file,
+    loaded: true,
+    exports: exportsValue,
+  };
 }
 
-const PERMS = { "community_hub:view": "limited_own_scope", "community_hub:create": "limited_own_scope" };
-const asSociety = (societyId = SOCIETY_A) => ({ role: "society_chair", scope: { type: "society", societyId }, permissions: PERMS });
-const asGlobal = () => ({ role: "sb_faculty_advisor", scope: { type: "global", societyId: null }, permissions: PERMS });
-const asBranch = () => ({ role: "sb_chair", scope: { type: "student_branch", societyId: null }, permissions: PERMS });
-const asNone = () => ({ role: "scope_none_role", scope: { type: "none", societyId: null }, permissions: PERMS });
+const PERMS = {
+  "community_hub:view": "limited_own_scope",
+  "community_hub:create": "limited_own_scope",
+};
+const asSociety = (societyId = SOCIETY_A) => ({
+  role: "society_chair",
+  scope: { type: "society", societyId },
+  permissions: PERMS,
+});
+const asGlobal = () => ({
+  role: "sb_branch_counselor",
+  scope: { type: "global", societyId: null },
+  permissions: PERMS,
+});
+const asBranch = () => ({
+  role: "sb_chair",
+  scope: { type: "student_branch", societyId: null },
+  permissions: PERMS,
+});
+const asNone = () => ({
+  role: "scope_none_role",
+  scope: { type: "none", societyId: null },
+  permissions: PERMS,
+});
 
 beforeEach(() => {
   calls = { find: [], create: [], firstSociety: 0 };
@@ -59,14 +87,23 @@ beforeEach(() => {
   });
   stubModule("../../src/services/auditLogger.js", { logAudit: async () => {} });
   delete require.cache[require.resolve("../../src/middleware/rbac.js")];
-  const authFile = require.resolve(path.join(__dirname, "../../src/middleware/auth.js"));
+  const authFile = require.resolve(
+    path.join(__dirname, "../../src/middleware/auth.js"),
+  );
   delete require.cache[authFile];
   const auth = require(authFile);
-  require.cache[authFile] = { id: authFile, filename: authFile, loaded: true, exports: { ...auth, authenticate: (req, res, next) => next() } };
+  require.cache[authFile] = {
+    id: authFile,
+    filename: authFile,
+    loaded: true,
+    exports: { ...auth, authenticate: (req, res, next) => next() },
+  };
 
   Channel.find = (filter) => {
     calls.find.push(filter);
-    return { sort: async () => [{ name: "general", societyId: filter.societyId }] };
+    return {
+      sort: async () => [{ name: "general", societyId: filter.societyId }],
+    };
   };
   Channel.create = async (doc) => {
     calls.create.push(doc);
@@ -100,22 +137,39 @@ function mockRes() {
 
 async function call(method, { user, query = {}, body = {} }) {
   const router = freshLoad("../../src/routes/channels.js");
-  const layer = router.stack.find((l) => l.route && l.route.path === "/" && l.route.methods[method]);
-  const req = { user, query, body, params: {}, method: method.toUpperCase(), originalUrl: "/api/v1/channels", ip: "127.0.0.1", headers: {}, socket: {} };
+  const layer = router.stack.find(
+    (l) => l.route && l.route.path === "/" && l.route.methods[method],
+  );
+  const req = {
+    user,
+    query,
+    body,
+    params: {},
+    method: method.toUpperCase(),
+    originalUrl: "/api/v1/channels",
+    ip: "127.0.0.1",
+    headers: {},
+    socket: {},
+  };
   const res = mockRes();
   let error = null;
   for (const handlerLayer of layer.route.stack) {
     if (res.sent || error) break;
     await new Promise((resolve) => {
-      Promise.resolve(handlerLayer.handle(req, res, (err) => {
-        if (err) error = err;
-        resolve();
-      })).then(() => {
-        if (res.sent) resolve();
-      }, (err) => {
-        error = err;
-        resolve();
-      });
+      Promise.resolve(
+        handlerLayer.handle(req, res, (err) => {
+          if (err) error = err;
+          resolve();
+        }),
+      ).then(
+        () => {
+          if (res.sent) resolve();
+        },
+        (err) => {
+          error = err;
+          resolve();
+        },
+      );
     });
   }
   return { res, error };
@@ -124,7 +178,11 @@ const list = (options) => call("get", options);
 const create = (options) => call("post", options);
 
 // User.societyId: a bare id, null/undefined for none
-const user = (societyId = null) => ({ _id: "u1", role: "OFFICE_BEARER", societyId });
+const user = (societyId = null) => ({
+  _id: "u1",
+  role: "OFFICE_BEARER",
+  societyId,
+});
 
 // ---- list ---------------------------------------------------------------------------
 
@@ -141,8 +199,14 @@ test("list: a society-scoped caller gets their own society and no first-society 
 test("list: a society named in the request must be in scope (unchanged)", async () => {
   resolved = asSociety(SOCIETY_B);
 
-  const foreign = await list({ user: user(SOCIETY_B), query: { societyId: SOCIETY_A } });
-  const own = await list({ user: user(SOCIETY_B), query: { societyId: SOCIETY_B } });
+  const foreign = await list({
+    user: user(SOCIETY_B),
+    query: { societyId: SOCIETY_A },
+  });
+  const own = await list({
+    user: user(SOCIETY_B),
+    query: { societyId: SOCIETY_B },
+  });
 
   assert.equal(foreign.res.statusCode, 403);
   assert.equal(own.res.statusCode, 200);
@@ -233,10 +297,16 @@ test("create: a scope-none caller cannot create in their own User.societyId by o
 
 test("create: a named society must be in scope, and a global caller with no society must name one (both unchanged)", async () => {
   resolved = asSociety(SOCIETY_B);
-  const foreign = await create({ user: user(SOCIETY_B), body: newChannel({ societyId: SOCIETY_A }) });
+  const foreign = await create({
+    user: user(SOCIETY_B),
+    body: newChannel({ societyId: SOCIETY_A }),
+  });
   resolved = asGlobal();
   const unnamed = await create({ user: user(null), body: newChannel() });
-  const named = await create({ user: user(null), body: newChannel({ societyId: SOCIETY_A }) });
+  const named = await create({
+    user: user(null),
+    body: newChannel({ societyId: SOCIETY_A }),
+  });
 
   assert.equal(foreign.res.statusCode, 403);
   assert.equal(unnamed.res.statusCode, 400);

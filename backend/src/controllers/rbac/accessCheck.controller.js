@@ -25,9 +25,9 @@ async function canInspectOtherUsers(callerId) {
   );
   return Boolean(
     callerRole &&
-      callerRole.role &&
-      (callerRole.role.level === "super_admin" ||
-        callerRole.role.level === "faculty_advisor"),
+    callerRole.role &&
+    (callerRole.role.level === "super_admin" ||
+      callerRole.role.level === "faculty_advisor"),
   );
 }
 
@@ -144,7 +144,7 @@ const checkAccess = async (req, res, next) => {
       allowed &&
       resolved.scope.type === "society" &&
       !resolved.scope.societyId &&
-      resolved.role !== "sb_faculty_advisor"
+      resolved.role !== "sb_branch_counselor"
     ) {
       return res.status(200).json({
         success: true,

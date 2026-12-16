@@ -30,12 +30,20 @@ const { societies } = target.ready.fixtures;
 const RUN = Date.now();
 let counter = 0;
 const nextEmail = () => `policy-${RUN}-${++counter}@integration.test`;
-const payload = (extra = {}) => ({ name: "Policy Subject", email: nextEmail(), password: TEST_PASSWORD, ...extra });
+const payload = (extra = {}) => ({
+  name: "Policy Subject",
+  email: nextEmail(),
+  password: TEST_PASSWORD,
+  ...extra,
+});
 
 async function raw(method, route, { token, body } = {}) {
   const res = await fetch(`${target.baseUrl}/api/v1${route}`, {
     method,
-    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
@@ -47,8 +55,12 @@ async function raw(method, route, { token, body } = {}) {
   }
   return { status: res.status, json, text };
 }
-const usersWithEmail = (email) => withDatabase(target, (db) => db.collection("users").find({ email: email.toLowerCase() }).toArray());
-const userCount = () => withDatabase(target, (db) => db.collection("users").countDocuments({}));
+const usersWithEmail = (email) =>
+  withDatabase(target, (db) =>
+    db.collection("users").find({ email: email.toLowerCase() }).toArray(),
+  );
+const userCount = () =>
+  withDatabase(target, (db) => db.collection("users").countDocuments({}));
 const hasToken = (res) => /"token"|eyJ[A-Za-z0-9_-]{10,}\./.test(res.text);
 
 describe("who can create an account", () => {
@@ -82,11 +94,18 @@ describe("who can create an account", () => {
     const before = await userCount();
     for (const key of ["memberA", "chairA", "chairB", "loner"]) {
       const body = payload();
-      const res = await raw("POST", "/auth/register", { token: await session.tokenFor(key), body });
+      const res = await raw("POST", "/auth/register", {
+        token: await session.tokenFor(key),
+        body,
+      });
 
       assert.equal(res.status, 403, `${key}: ${res.text.slice(0, 120)}`);
       assert.equal(hasToken(res), false);
-      assert.deepEqual(await usersWithEmail(body.email), [], `${key} created a user`);
+      assert.deepEqual(
+        await usersWithEmail(body.email),
+        [],
+        `${key} created a user`,
+      );
     }
     assert.equal(await userCount(), before);
   });
@@ -94,16 +113,25 @@ describe("who can create an account", () => {
   test("an administrator can still create an account, which then logs in", async () => {
     const body = payload();
 
-    const res = await raw("POST", "/auth/register", { token: await session.tokenFor("admin"), body });
+    const res = await raw("POST", "/auth/register", {
+      token: await session.tokenFor("admin"),
+      body,
+    });
 
     assert.equal(res.status, 201, res.text.slice(0, 200));
     assert.equal(res.json.data.user.email, body.email);
     assert.equal(res.json.data.user.role, "OFFICE_BEARER");
     const stored = await usersWithEmail(body.email);
     assert.equal(stored.length, 1);
-    assert.notEqual(stored[0].password, body.password, "the password must be stored hashed");
+    assert.notEqual(
+      stored[0].password,
+      body.password,
+      "the password must be stored hashed",
+    );
 
-    const login = await raw("POST", "/auth/login", { body: { email: body.email, password: body.password } });
+    const login = await raw("POST", "/auth/login", {
+      body: { email: body.email, password: body.password },
+    });
     assert.equal(login.status, 200);
     assert.equal(login.json.data.user.role, "OFFICE_BEARER");
     assert.ok(login.json.data.token);
@@ -119,31 +147,55 @@ describe("the new account's privileges are fixed by the server", () => {
       approved: true,
       isApproved: true,
       status: "APPROVED",
-      roles: ["sb_faculty_advisor"],
-      roleName: "sb_faculty_advisor",
+      roles: ["sb_branch_counselor"],
+      roleName: "sb_branch_counselor",
       permissions: ["*"],
       isAdmin: true,
     });
 
-    const res = await raw("POST", "/auth/register", { token: await session.tokenFor("admin"), body });
+    const res = await raw("POST", "/auth/register", {
+      token: await session.tokenFor("admin"),
+      body,
+    });
 
     assert.equal(res.status, 201, res.text.slice(0, 200));
     assert.equal(res.json.data.user.role, "OFFICE_BEARER");
     const [stored] = await usersWithEmail(body.email);
     assert.equal(stored.role, "OFFICE_BEARER");
-    assert.ok(!stored.societyId, "a society was assigned from the request body");
-    for (const field of ["approved", "isApproved", "status", "roles", "roleName", "permissions", "isAdmin", "society"]) {
+    assert.ok(
+      !stored.societyId,
+      "a society was assigned from the request body",
+    );
+    for (const field of [
+      "approved",
+      "isApproved",
+      "status",
+      "roles",
+      "roleName",
+      "permissions",
+      "isAdmin",
+      "society",
+    ]) {
       assert.equal(field in stored, false, `${field} was stored`);
     }
-    const roleAssignments = await withDatabase(target, (db) => db.collection("userroles").countDocuments({ user: stored._id }));
+    const roleAssignments = await withDatabase(target, (db) =>
+      db.collection("userroles").countDocuments({ user: stored._id }),
+    );
     assert.equal(roleAssignments, 0, "an RBAC role was assigned");
   });
 
   test("an ordinary user cannot escalate by forging the same fields", async () => {
     const before = await userCount();
-    const body = payload({ role: "ADMIN", societyId: societies.A.id, approved: true });
+    const body = payload({
+      role: "ADMIN",
+      societyId: societies.A.id,
+      approved: true,
+    });
 
-    const res = await raw("POST", "/auth/register", { token: await session.tokenFor("memberA"), body });
+    const res = await raw("POST", "/auth/register", {
+      token: await session.tokenFor("memberA"),
+      body,
+    });
 
     assert.equal(res.status, 403);
     assert.deepEqual(await usersWithEmail(body.email), []);
@@ -152,12 +204,23 @@ describe("the new account's privileges are fixed by the server", () => {
 
   test("the token issued to an administrator-created account carries only OFFICE_BEARER", async () => {
     const body = payload({ role: "ADMIN" });
-    const res = await raw("POST", "/auth/register", { token: await session.tokenFor("admin"), body });
+    const res = await raw("POST", "/auth/register", {
+      token: await session.tokenFor("admin"),
+      body,
+    });
 
-    const claims = JSON.parse(Buffer.from(res.json.data.token.split(".")[1], "base64url").toString("utf8"));
+    const claims = JSON.parse(
+      Buffer.from(res.json.data.token.split(".")[1], "base64url").toString(
+        "utf8",
+      ),
+    );
     assert.equal(claims.role, "OFFICE_BEARER");
     const me = await raw("GET", "/users", { token: res.json.data.token });
-    assert.equal(me.status, 403, "the new account reached an administrator route");
+    assert.equal(
+      me.status,
+      403,
+      "the new account reached an administrator route",
+    );
   });
 });
 
@@ -166,7 +229,11 @@ describe("existing validation is preserved for administrators", () => {
     const admin = await session.tokenFor("admin");
     const before = await userCount();
     const existing = payload();
-    assert.equal((await raw("POST", "/auth/register", { token: admin, body: existing })).status, 201);
+    assert.equal(
+      (await raw("POST", "/auth/register", { token: admin, body: existing }))
+        .status,
+      201,
+    );
 
     const cases = [
       [payload({ password: "short" }), 400],
@@ -177,7 +244,11 @@ describe("existing validation is preserved for administrators", () => {
     ];
     for (const [body, status] of cases) {
       const res = await raw("POST", "/auth/register", { token: admin, body });
-      assert.equal(res.status, status, `${JSON.stringify(body).slice(0, 80)} -> ${res.status}`);
+      assert.equal(
+        res.status,
+        status,
+        `${JSON.stringify(body).slice(0, 80)} -> ${res.status}`,
+      );
       assert.equal(hasToken(res), false);
     }
     assert.equal(await userCount(), before + 1);
@@ -189,18 +260,34 @@ describe("login is unaffected", () => {
     assert.ok(await session.tokenFor("chairA"));
     assert.ok(await session.tokenFor("memberA"));
 
-    const wrong = await raw("POST", "/auth/login", { body: { email: "chair.a@integration.test", password: "wrong-password-value" } });
-    const unknown = await raw("POST", "/auth/login", { body: { email: "nobody@integration.test", password: TEST_PASSWORD } });
+    const wrong = await raw("POST", "/auth/login", {
+      body: {
+        email: "chair.a@integration.test",
+        password: "wrong-password-value",
+      },
+    });
+    const unknown = await raw("POST", "/auth/login", {
+      body: { email: "nobody@integration.test", password: TEST_PASSWORD },
+    });
     assert.equal(wrong.status, 401);
     assert.equal(unknown.status, 401);
   });
 
   test("change-password still works for an authenticated user on its own account", async () => {
     const body = payload();
-    const created = await raw("POST", "/auth/register", { token: await session.tokenFor("admin"), body });
+    const created = await raw("POST", "/auth/register", {
+      token: await session.tokenFor("admin"),
+      body,
+    });
     const token = created.json.data.token;
 
-    const res = await raw("POST", "/auth/change-password", { token, body: { currentPassword: body.password, newPassword: "another-long-password-9" } });
+    const res = await raw("POST", "/auth/change-password", {
+      token,
+      body: {
+        currentPassword: body.password,
+        newPassword: "another-long-password-9",
+      },
+    });
 
     assert.equal(res.status, 200, res.text.slice(0, 160));
   });
@@ -224,9 +311,20 @@ describe("no alternate entry point creates an account", () => {
         const body = payload();
         const res = await raw(method, route, { token, body });
 
-        assert.ok([401, 403, 404].includes(res.status), `${method} ${route} (${token ? "user" : "anon"}) -> ${res.status}`);
-        assert.equal(hasToken(res), false, `${method} ${route} returned a token`);
-        assert.deepEqual(await usersWithEmail(body.email), [], `${method} ${route} created a user`);
+        assert.ok(
+          [401, 403, 404].includes(res.status),
+          `${method} ${route} (${token ? "user" : "anon"}) -> ${res.status}`,
+        );
+        assert.equal(
+          hasToken(res),
+          false,
+          `${method} ${route} returned a token`,
+        );
+        assert.deepEqual(
+          await usersWithEmail(body.email),
+          [],
+          `${method} ${route} created a user`,
+        );
       }
     }
     assert.equal(await userCount(), before);
@@ -235,9 +333,17 @@ describe("no alternate entry point creates an account", () => {
   test("there is no administrator route besides /auth/register that creates a user", async () => {
     const admin = await session.tokenFor("admin");
     const before = await userCount();
-    for (const [method, route] of [["POST", "/users"], ["POST", "/users/register"], ["POST", "/auth/signup"], ["POST", "/auth/users"]]) {
+    for (const [method, route] of [
+      ["POST", "/users"],
+      ["POST", "/users/register"],
+      ["POST", "/auth/signup"],
+      ["POST", "/auth/users"],
+    ]) {
       const res = await raw(method, route, { token: admin, body: payload() });
-      assert.ok([404, 405].includes(res.status) || res.status === 400, `${route} -> ${res.status}`);
+      assert.ok(
+        [404, 405].includes(res.status) || res.status === 400,
+        `${route} -> ${res.status}`,
+      );
     }
     assert.equal(await userCount(), before);
   });

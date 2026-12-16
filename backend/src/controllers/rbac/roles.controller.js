@@ -83,7 +83,7 @@ const createRole = async (req, res, next) => {
 
     const normalizedName = name.toLowerCase().trim();
 
-    // AUD-027: the privileged tier is reserved to the SB Faculty Advisor. Anyone who
+    // AUD-027: the privileged tier is reserved to the SB Branch Counselor. Anyone who
     // holds roles_access:create may create ordinary roles, but not:
     //   - a system role,
     //   - a role at the super_admin or faculty_advisor level - the two levels the
@@ -93,14 +93,14 @@ const createRole = async (req, res, next) => {
     //     recognise that name).
     // This check runs before the duplicate-name lookup so it reveals nothing.
     const isSuperAdmin = [
-      "sb_faculty_advisor",
+      "sb_branch_counselor",
       "local_advisory_committee",
     ].includes(req.userRole);
     const touchesPrivilegedTier =
       isSystemRole ||
       level === "super_admin" ||
       level === "faculty_advisor" ||
-      normalizedName === "sb_faculty_advisor";
+      normalizedName === "sb_branch_counselor";
 
     if (touchesPrivilegedTier && !isSuperAdmin) {
       return res.status(403).json({
@@ -108,7 +108,7 @@ const createRole = async (req, res, next) => {
         error: {
           code: "PERMISSION_DENIED",
           message:
-            "Only the SB Faculty Advisor (Super Admin) can create system roles, super_admin or faculty_advisor level roles",
+            "Only the SB Branch Counselor (Super Admin) can create system roles, super_admin or faculty_advisor level roles",
         },
       });
     }

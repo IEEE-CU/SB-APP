@@ -22,7 +22,12 @@ let originalSave;
 
 function stubModule(relPath, exportsValue) {
   const file = require.resolve(path.join(__dirname, relPath));
-  require.cache[file] = { id: file, filename: file, loaded: true, exports: exportsValue };
+  require.cache[file] = {
+    id: file,
+    filename: file,
+    loaded: true,
+    exports: exportsValue,
+  };
 }
 
 function freshLoad(relPath) {
@@ -75,7 +80,10 @@ test("the actor is saved as userId, not dropped", async () => {
 });
 
 test("an ObjectId actor is saved as userId", async () => {
-  await loadLogger().logAudit({ ...FULL_ENTRY, user: new mongoose.Types.ObjectId(ACTOR) });
+  await loadLogger().logAudit({
+    ...FULL_ENTRY,
+    user: new mongoose.Types.ObjectId(ACTOR),
+  });
 
   assert.equal(String(saved[0].userId), ACTOR);
 });
@@ -221,7 +229,7 @@ test("requireRole: allowed and denied checks are attributed to the caller", asyn
   const { requireRole } = freshLoad("../../src/middleware/rbac.js");
 
   await requireRole("society_chair")(baseReq(), mockRes(), () => {});
-  await requireRole("sb_faculty_advisor")(baseReq(), mockRes(), () => {});
+  await requireRole("sb_branch_counselor")(baseReq(), mockRes(), () => {});
 
   assert.equal(saved.length, 2);
   for (const row of saved) {
@@ -237,14 +245,23 @@ test("requireRole: allowed and denied checks are attributed to the caller", asyn
 
 test("POST /access/check: the caller is the actor and the inspected user is separate metadata", async () => {
   stubModule("../../src/models/UserRole.js", {
-    findOne: () => ({ populate: async () => ({ role: { level: "faculty_advisor" } }) }),
+    findOne: () => ({
+      populate: async () => ({ role: { level: "faculty_advisor" } }),
+    }),
   });
-  stubModule("../../src/models/User.js", { exists: async () => ({ _id: TARGET }) });
-  const controller = freshLoad("../../src/controllers/rbac/accessCheck.controller.js");
+  stubModule("../../src/models/User.js", {
+    exists: async () => ({ _id: TARGET }),
+  });
+  const controller = freshLoad(
+    "../../src/controllers/rbac/accessCheck.controller.js",
+  );
   const res = mockRes();
 
   await controller.checkAccess(
-    baseReq({ body: { userId: TARGET, module: "events", action: "edit" }, method: "POST" }),
+    baseReq({
+      body: { userId: TARGET, module: "events", action: "edit" },
+      method: "POST",
+    }),
     res,
     (error) => {
       throw error;
@@ -253,7 +270,11 @@ test("POST /access/check: the caller is the actor and the inspected user is sepa
 
   assert.equal(res.statusCode, 200);
   assert.equal(saved.length, 1);
-  assert.equal(String(saved[0].userId), ACTOR, "the target was saved as the actor");
+  assert.equal(
+    String(saved[0].userId),
+    ACTOR,
+    "the target was saved as the actor",
+  );
   assert.notEqual(String(saved[0].userId), TARGET);
   assert.equal(saved[0].details.metadata.targetUserId, TARGET);
   assert.equal(saved[0].details.metadata.requestedAction, "edit");
