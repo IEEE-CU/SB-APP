@@ -18,6 +18,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import {
   Badge,
   Button,
+  DatePicker,
   EmptyState,
   Input,
   LoadingSpinner,
@@ -593,13 +594,13 @@ export default function CalendarPage() {
           />
 
           <div className="grid grid-cols-2 gap-3">
-            <Input
+            <DatePicker
               id="cal-date"
               label="Date"
-              type="date"
+              variant="field"
               value={newDate}
-              onChange={(e) => setNewDate(e.target.value)}
-              required
+              onChange={setNewDate}
+              clearable={false}
             />
             <Input
               id="cal-time"

@@ -1,15 +1,25 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { UserCheck, Plus, Check, XCircle } from "lucide-react";
+import {
+  Building2,
+  Check,
+  Plus,
+  Shield,
+  User as UserIcon,
+  UserCheck,
+  XCircle,
+} from "lucide-react";
 import toast from "react-hot-toast";
 import {
-  DataTable,
   Badge,
   Button,
   ConfirmModal,
+  CreateLayout,
+  DataTable,
+  DatePicker,
   EmptyState,
-  Modal,
   Input,
-  Select,
+  Modal,
+  SelectChip,
 } from "@/components/ui";
 import type { Column } from "@/components/ui/DataTable";
 import type { BadgeVariant } from "@/components/ui/Badge";
@@ -356,51 +366,96 @@ export default function OfficersPage() {
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
         title="Report officer"
+        size="lg"
       >
-        <form
+        <CreateLayout
+          variant="dialog"
+          formId="report-officer-form"
           onSubmit={handlePropose}
-          noValidate
-          className="flex flex-col gap-3"
-        >
-          {!activeSocietyId && societies.length > 0 && (
-            <Select
-              id="officer-unit"
-              label="Unit"
-              value={selectedUnitId}
-              disabled={!seesAll && societies.length <= 1}
-              onChange={(e) => setSelectedUnitId(e.target.value)}
-            >
-              {seesAll && (
-                <option value="">Student Branch (branch-wide)</option>
+          onCancel={() => setModalOpen(false)}
+          submitLabel="Submit"
+          submitting={submitting}
+          serverError={formError}
+          chips={
+            <>
+              {!activeSocietyId && societies.length > 0 && (
+                <SelectChip
+                  label="Unit"
+                  placeholder="Student Branch"
+                  icon={<Building2 size={13} />}
+                  value={selectedUnitId}
+                  disabled={!seesAll && societies.length <= 1}
+                  options={[
+                    ...(seesAll
+                      ? [{ value: "", label: "Student Branch (branch-wide)" }]
+                      : []),
+                    ...societies.map((s) => ({
+                      value: s.id,
+                      label: s.shortName || s.name,
+                      description: s.name,
+                    })),
+                  ]}
+                  onChange={setSelectedUnitId}
+                />
               )}
-              {societies.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </Select>
-          )}
-
-          {usersAllowed && users.length > 0 ? (
-            <Select
-              id="officer-user"
-              label="User (by email) *"
-              value={userId}
-              error={fieldErrors.userId}
-              onChange={(e) => {
-                setUserId(e.target.value);
-                if (fieldErrors.userId)
-                  setFieldErrors((prev) => ({ ...prev, userId: undefined }));
-              }}
-            >
-              <option value="">Select user by email...</option>
-              {users.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.email} ({u.name})
-                </option>
-              ))}
-            </Select>
-          ) : (
+              {usersAllowed && users.length > 0 && (
+                <SelectChip
+                  label="User"
+                  placeholder="Select user *"
+                  icon={<UserIcon size={13} />}
+                  value={userId}
+                  error={fieldErrors.userId}
+                  options={users.map((u) => ({
+                    value: u.id,
+                    label: u.name,
+                    description: u.email,
+                  }))}
+                  onChange={(val) => {
+                    setUserId(val);
+                    if (fieldErrors.userId)
+                      setFieldErrors((prev) => ({
+                        ...prev,
+                        userId: undefined,
+                      }));
+                  }}
+                />
+              )}
+              {rolesAllowed && availableRoles.length > 0 && (
+                <SelectChip
+                  label="Position"
+                  placeholder="Select position *"
+                  icon={<Shield size={13} />}
+                  value={role}
+                  error={fieldErrors.role}
+                  options={availableRoles.map((r) => ({
+                    value: r.name,
+                    label: r.displayName || r.name,
+                  }))}
+                  onChange={(val) => {
+                    setRole(val);
+                    if (fieldErrors.role)
+                      setFieldErrors((prev) => ({ ...prev, role: undefined }));
+                  }}
+                />
+              )}
+              <DatePicker
+                id="officer-term-start"
+                label="Term start"
+                placeholder="Term start"
+                value={termStart}
+                onChange={setTermStart}
+              />
+              <DatePicker
+                id="officer-term-end"
+                label="Term end"
+                placeholder="Term end"
+                value={termEnd}
+                onChange={setTermEnd}
+              />
+            </>
+          }
+        >
+          {(!usersAllowed || users.length === 0) && (
             <Input
               id="officer-user-id"
               label="User ID *"
@@ -415,26 +470,7 @@ export default function OfficersPage() {
             />
           )}
 
-          {rolesAllowed && availableRoles.length > 0 ? (
-            <Select
-              id="officer-role"
-              label="Position *"
-              value={role}
-              error={fieldErrors.role}
-              onChange={(e) => {
-                setRole(e.target.value);
-                if (fieldErrors.role)
-                  setFieldErrors((prev) => ({ ...prev, role: undefined }));
-              }}
-            >
-              <option value="">Select position...</option>
-              {availableRoles.map((r) => (
-                <option key={r.name} value={r.name}>
-                  {r.displayName || r.name}
-                </option>
-              ))}
-            </Select>
-          ) : (
+          {(!rolesAllowed || availableRoles.length === 0) && (
             <Input
               id="officer-role-input"
               label="Position (role key) *"
@@ -448,47 +484,7 @@ export default function OfficersPage() {
               }}
             />
           )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Input
-              id="officer-term-start"
-              label="Term start"
-              type="date"
-              value={termStart}
-              onChange={(e) => setTermStart(e.target.value)}
-            />
-            <Input
-              id="officer-term-end"
-              label="Term end"
-              type="date"
-              value={termEnd}
-              onChange={(e) => setTermEnd(e.target.value)}
-            />
-          </div>
-
-          {formError && (
-            <p className="text-caption text-red-600">{formError}</p>
-          )}
-
-          <div className="flex items-center justify-end gap-2 pt-2">
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => setModalOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              size="sm"
-              loading={submitting}
-            >
-              Submit
-            </Button>
-          </div>
-        </form>
+        </CreateLayout>
       </Modal>
 
       {confirmEndItem && (

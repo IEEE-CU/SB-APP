@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertCircle, UserPlus, Users } from "lucide-react";
+import { AlertCircle, Building2, Shield, UserPlus, Users } from "lucide-react";
 import {
   userService,
   type RoleDefinition,
@@ -11,6 +11,7 @@ import { useAuthStore } from "@/store/authStore";
 import {
   Badge,
   Button,
+  CreateLayout,
   DataTable,
   EmptyState,
   Input,
@@ -19,6 +20,7 @@ import {
   PageHeader,
   SearchInput,
   Select,
+  SelectChip,
 } from "@/components/ui";
 import type { Column } from "@/components/ui/DataTable";
 import { extractServerError } from "@/lib/format";
@@ -395,24 +397,68 @@ export default function UserManagementPage() {
         isOpen={inviteOpen}
         onClose={() => setInviteOpen(false)}
         title="Invite user"
+        size="lg"
       >
-        <form onSubmit={handleInviteSubmit} className="space-y-3">
-          {inviteError && (
-            <div className="p-2.5 rounded-md border border-red-200 dark:border-red-800/60 bg-red-50 dark:bg-red-950/30 text-caption text-red-700 dark:text-red-300">
-              {inviteError}
-            </div>
-          )}
-
-          <Input
-            id="invite-name"
-            label="Full name *"
-            type="text"
-            value={inviteName}
-            onChange={(e) => setInviteName(e.target.value)}
-            placeholder="Jane Doe"
-            required
-          />
-
+        <CreateLayout
+          variant="dialog"
+          formId="invite-user-form"
+          onSubmit={handleInviteSubmit}
+          onCancel={() => setInviteOpen(false)}
+          submitLabel="Create user"
+          submitting={inviting}
+          serverError={inviteError}
+          titleInputProps={{
+            id: "invite-name",
+            placeholder: "Full name (e.g. Jane Doe)",
+            "aria-label": "Full name",
+            value: inviteName,
+            onChange: (e) => setInviteName(e.target.value),
+            required: true,
+          }}
+          chips={
+            <>
+              <SelectChip
+                label="Role"
+                placeholder="Default role"
+                icon={<Shield size={13} />}
+                value={inviteRole}
+                options={[
+                  { value: "", label: "Default (No RBAC role yet)" },
+                  ...roles.map((r) => ({
+                    value: r.name,
+                    label: r.displayName || r.name,
+                  })),
+                ]}
+                onChange={(nextRole) => {
+                  setInviteRole(nextRole);
+                  const def = roleByName.get(nextRole);
+                  if (def?.scope !== "society") {
+                    setInviteSocietyId("");
+                  }
+                }}
+              />
+              <SelectChip
+                label="Unit"
+                placeholder={
+                  selectedInviteRoleDef?.scope === "society"
+                    ? "Select unit *"
+                    : "No unit"
+                }
+                icon={<Building2 size={13} />}
+                value={inviteSocietyId}
+                options={[
+                  { value: "", label: "None" },
+                  ...societies.map((s) => ({
+                    value: s.id,
+                    label: s.shortName || s.name,
+                    description: s.name,
+                  })),
+                ]}
+                onChange={setInviteSocietyId}
+              />
+            </>
+          }
+        >
           <Input
             id="invite-email"
             label="Email *"
@@ -432,55 +478,7 @@ export default function UserManagementPage() {
             placeholder="At least 15 characters"
             required
           />
-
-          <Select
-            id="invite-role"
-            label="Initial role (optional)"
-            value={inviteRole}
-            onChange={(e) => {
-              setInviteRole(e.target.value);
-              const def = roleByName.get(e.target.value);
-              if (def?.scope !== "society") {
-                setInviteSocietyId("");
-              }
-            }}
-          >
-            <option value="">Default (No RBAC role yet)</option>
-            {roles.map((r) => (
-              <option key={r.name} value={r.name}>
-                {r.displayName || r.name}
-              </option>
-            ))}
-          </Select>
-
-          <Select
-            id="invite-society"
-            label={`Society ${selectedInviteRoleDef?.scope === "society" ? "*" : "(optional)"}`}
-            value={inviteSocietyId}
-            onChange={(e) => setInviteSocietyId(e.target.value)}
-          >
-            <option value="">None</option>
-            {societies.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </Select>
-
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-hairline">
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => setInviteOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" size="sm" loading={inviting}>
-              Create user
-            </Button>
-          </div>
-        </form>
+        </CreateLayout>
       </Modal>
     </div>
   );

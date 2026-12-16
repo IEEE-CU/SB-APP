@@ -1,16 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { Building2, Users } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import DOMPurify from "dompurify";
 import toast from "react-hot-toast";
 import { announcementService } from "@/services/announcements";
-import { Input, Select, Textarea } from "@/components/ui";
-import {
-  FormPageLayout,
-  classifyLoadError,
-} from "@/components/layout/PageLayouts";
+import { CreateLayout, RichTextEditor, SelectChip } from "@/components/ui";
+import { classifyLoadError } from "@/components/layout/PageLayouts";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useHeldSocieties } from "@/hooks/useHeldSocieties";
 import { useAuthStore } from "@/store/authStore";
@@ -48,7 +45,6 @@ export default function AnnouncementFormPage() {
   const [announcementTitle, setAnnouncementTitle] = useState<string | null>(
     null,
   );
-  const [previewMode, setPreviewMode] = useState(false);
   const navigate = useNavigate();
 
   const user = useAuthStore((s) => s.user) as {
@@ -170,11 +166,26 @@ export default function AnnouncementFormPage() {
     }
   };
 
+  const audienceOptions = [
+    ...(isAdmin ? [{ value: "ALL", label: "All members" }] : []),
+    {
+      value: "SOCIETY",
+      label: isAdmin ? "A specific society" : "My society",
+    },
+    ...(isAdmin ? [{ value: "LEADERSHIP", label: "Leadership" }] : []),
+  ];
+
+  const societyOptions = societies.map((s) => ({
+    value: s.id,
+    label: s.shortName || s.name,
+    description: s.name,
+  }));
+
   return (
-    <FormPageLayout
+    <CreateLayout
       backTo="/announcements"
-      backLabel="Back to announcements"
-      title={isEdit ? "Edit announcement" : "New announcement"}
+      backLabel="Announcements"
+      contextLabel={isEdit ? "Edit announcement" : "New announcement"}
       fallbackTitle={isEdit ? "Edit announcement" : "New announcement"}
       formId="announcement-form"
       onSubmit={handleSubmit(onSubmit)}
@@ -189,101 +200,62 @@ export default function AnnouncementFormPage() {
       notFoundMessage="The requested announcement could not be found."
       error={loadStatus === "error" ? loadError : null}
       onRetry={loadAnnouncement}
-      sidePanel={
-        <section className="border border-hairline rounded-md bg-surface p-5 flex flex-col gap-4">
-          <h2 className="text-section text-ink">Audience</h2>
-          <Select
-            id="announcement-audience"
-            label="Target audience"
+      titleInputProps={{
+        id: "announcement-title",
+        placeholder: "Announcement title",
+        "aria-label": "Announcement title",
+        ...register("title"),
+      }}
+      titleError={errors.title?.message}
+      chips={
+        <>
+          <SelectChip
+            label="Audience"
+            icon={<Users size={13} />}
+            value={targetAudience}
+            options={audienceOptions}
             error={errors.targetAudience?.message}
-            {...register("targetAudience")}
-          >
-            {isAdmin && <option value="ALL">All members</option>}
-            <option value="SOCIETY">
-              {isAdmin ? "A specific society" : "My society"}
-            </option>
-            {isAdmin && <option value="LEADERSHIP">Leadership</option>}
-          </Select>
-
+            onChange={(val) =>
+              setValue(
+                "targetAudience",
+                val as "ALL" | "SOCIETY" | "LEADERSHIP",
+                { shouldValidate: true },
+              )
+            }
+          />
           {targetAudience === "SOCIETY" && (
-            <Select
-              id="announcement-society"
-              label="Society *"
+            <SelectChip
+              label="Unit"
+              placeholder="Select unit"
+              icon={<Building2 size={13} />}
+              value={watchSocietyId || ""}
+              options={societyOptions}
               disabled={!seesAll && societies.length <= 1}
               error={errors.societyId?.message}
-              {...register("societyId")}
-            >
-              {(seesAll || societies.length !== 1) && (
-                <option value="">Select a society</option>
-              )}
-              {societies.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({s.shortName || s.name.substring(0, 4)})
-                </option>
-              ))}
-            </Select>
-          )}
-
-          {targetAudience === "SOCIETY" && !isAdmin && !ownSocietyId && (
-            <p className="text-caption text-red-600">
-              Your account is not linked to a society, so you cannot publish an
-              announcement.
-            </p>
-          )}
-        </section>
-      }
-    >
-      <section className="border border-hairline rounded-md bg-surface p-5 flex flex-col gap-4">
-        <h2 className="text-section text-ink">Announcement content</h2>
-        <Input
-          id="announcement-title"
-          label="Title *"
-          placeholder="e.g. Call for Papers — IEEE Student Research Symposium"
-          error={errors.title?.message}
-          {...register("title")}
-        />
-
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between">
-            <span className="text-caption font-medium text-ink-secondary">
-              Content *
-            </span>
-            <button
-              type="button"
-              onClick={() => setPreviewMode((p) => !p)}
-              className="text-caption font-medium text-primary hover:underline"
-            >
-              {previewMode ? "Edit" : "Preview"}
-            </button>
-          </div>
-
-          {previewMode ? (
-            <div className="flex flex-col gap-1">
-              <div
-                className="p-4 bg-canvas-soft border border-hairline rounded-md text-body-sm text-ink min-h-[180px] prose prose-sm max-w-none dark:prose-invert"
-                dangerouslySetInnerHTML={{
-                  __html: DOMPurify.sanitize(
-                    contentValue || "<i>No content to preview</i>",
-                  ),
-                }}
-              />
-              {errors.content?.message && (
-                <span className="text-caption text-red-600">
-                  {errors.content.message}
-                </span>
-              )}
-            </div>
-          ) : (
-            <Textarea
-              id="announcement-content"
-              rows={9}
-              placeholder="Write announcement details..."
-              error={errors.content?.message}
-              {...register("content")}
+              onChange={(val) =>
+                setValue("societyId", val, { shouldValidate: true })
+              }
             />
           )}
-        </div>
-      </section>
-    </FormPageLayout>
+        </>
+      }
+    >
+      {targetAudience === "SOCIETY" && !isAdmin && !ownSocietyId && (
+        <p className="text-caption text-red-600">
+          Your account is not linked to a society, so you cannot publish an
+          announcement.
+        </p>
+      )}
+
+      <RichTextEditor
+        id="announcement-content"
+        label="Content *"
+        value={contentValue || ""}
+        onChange={(html) => setValue("content", html, { shouldValidate: true })}
+        placeholder="Write announcement details..."
+        error={errors.content?.message}
+        minHeight={240}
+      />
+    </CreateLayout>
   );
 }

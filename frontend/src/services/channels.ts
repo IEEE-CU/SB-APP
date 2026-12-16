@@ -18,14 +18,20 @@ export const channelsService = {
 
   createChannel: (data: {
     name: string;
-    description?: string;
-    isPrivate?: boolean;
+    icon?: string;
+    type?: "chat" | "board";
+    categoryName?: string;
     societyId?: string;
   }) => api.post<ApiResponse<Channel>>("/channels", data),
 
   updateChannel: (
     channelId: string,
-    data: { name?: string; description?: string; isPrivate?: boolean },
+    data: {
+      name?: string;
+      icon?: string;
+      type?: "chat" | "board";
+      categoryName?: string;
+    },
   ) => api.put<ApiResponse<Channel>>(`/channels/${channelId}`, data),
 
   deleteChannel: (channelId: string) =>
