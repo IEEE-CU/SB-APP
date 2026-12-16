@@ -14,7 +14,7 @@ import {
 import { useAuthStore } from "@/store/authStore";
 import { usePermissions } from "@/hooks/usePermissions";
 import CollapsibleChannelMenu from "./CollapsibleChannelMenu";
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion";
 
 const navItems = [
   { to: "/dashboard", icon: LayoutDashboard, label: "Dashboard", module: null },

@@ -26,7 +26,7 @@ import {
   AnimatedTab,
   AnimatedBadge,
 } from "@/components/ui/WatermelonMotion";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence } from "@/lib/motion";
 
 export default function SocietyDetailPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -298,7 +298,7 @@ export default function SocietyDetailPage() {
       <AnimatePresence mode="wait">
         <motion.div
           key={activeTab}
-          initial={{ opacity: 0, y: 10 }}
+          initial={{ y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -10 }}
           transition={{ type: "spring", stiffness: 350, damping: 30 }}

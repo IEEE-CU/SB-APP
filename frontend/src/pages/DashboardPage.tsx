@@ -49,7 +49,7 @@ import { projectService } from "@/services/projects";
 import { reportService } from "@/services/reports";
 import type { Event, Society } from "@/types/models";
 import { AnimatedCard } from "@/components/ui/WatermelonMotion";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence } from "@/lib/motion";
 
 const LOGO_EXT_MAP: Record<string, string> = {
   cs: "png",
@@ -218,7 +218,7 @@ function EventsCarousel() {
       <AnimatePresence mode="wait">
         <motion.div
           key={activeIndex}
-          initial={{ opacity: 0, x: 20 }}
+          initial={{ x: 20 }}
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0, x: -20 }}
           transition={{ type: "spring", stiffness: 300, damping: 30 }}
@@ -338,7 +338,7 @@ export default function DashboardPage() {
   return (
     <div className="relative flex flex-col gap-8 pb-12 max-w-7xl mx-auto">
       <motion.div
-        initial={{ opacity: 0, y: 10 }}
+        initial={{ y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         className="mb-4 mt-4 px-2"
       >
