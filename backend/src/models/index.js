@@ -7,7 +7,6 @@ const CalendarEvent = require("./CalendarEvent");
 const Announcement = require("./Announcement");
 const Institution = require("./Institution");
 const AuditLog = require("./AuditLog");
-const Membership = require("./Membership");
 const Notification = require("./Notification");
 const Permission = require("./Permission");
 const Role = require("./Role");
@@ -22,7 +21,6 @@ const Reaction = require("./Reaction");
 const Note = require("./Note");
 const Sprint = require("./Sprint");
 const Milestone = require("./Milestone");
-const RoleAssignment = require("./RoleAssignment");
 const SocietyTerm = require("./SocietyTerm");
 const EventRegistration = require("./EventRegistration");
 const ReportSnapshot = require("./ReportSnapshot");
@@ -38,7 +36,6 @@ module.exports = {
   Announcement,
   Institution,
   AuditLog,
-  Membership,
   Notification,
   Permission,
   Role,
@@ -53,11 +50,8 @@ module.exports = {
   Note,
   Sprint,
   Milestone,
-  RoleAssignment,
   SocietyTerm,
   EventRegistration,
   ReportSnapshot,
   Opportunity,
 };
-
-
