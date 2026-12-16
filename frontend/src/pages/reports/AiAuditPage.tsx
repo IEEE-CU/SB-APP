@@ -1,105 +1,138 @@
-import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useState } from "react";
+import { RefreshCw, Sparkles } from "lucide-react";
 import { getFinancialInsights } from "@/services/geminiService";
-import { societyService } from "@/services/societies";
-import { Button, LoadingSpinner } from "@/components/ui";
-import { PageTransition, AnimatedCard } from "@/components/ui/WatermelonMotion";
-import { ArrowLeft, Sparkles, RefreshCw } from "lucide-react";
+import { Button, LoadingSpinner, Select } from "@/components/ui";
+import {
+  DetailPageLayout,
+  classifyLoadError,
+} from "@/components/layout/PageLayouts";
+import { usePermissions } from "@/hooks/usePermissions";
+import { useHeldSocieties } from "@/hooks/useHeldSocieties";
 
 export default function AiAuditPage() {
+  const { hasAccess, isSuperAdmin } = usePermissions();
+  const canViewFinance = isSuperAdmin || hasAccess("finance", "view");
+  const { societies, activeSocietyId, seesAll, defaultSocietyId } =
+    useHeldSocieties();
+
+  const [selectedSociety, setSelectedSociety] = useState<string>(
+    activeSocietyId || defaultSocietyId,
+  );
   const [insights, setInsights] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(true);
-  const [societies, setSocieties] = useState<any[]>([]);
-  const [selectedSociety, setSelectedSociety] = useState<string>("");
-  const navigate = useNavigate();
-
-  const fetchAuditData = async (societyId?: string) => {
-    setLoading(true);
-    try {
-      const res = await societyService.getSocieties(1, 100);
-      const socData = res.data.data;
-      setSocieties(socData);
-
-      const result = await getFinancialInsights(societyId);
-      setInsights(result);
-    } catch (err) {
-      console.error(err);
-      setInsights("Failed to execute AI Audit.");
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [loadStatus, setLoadStatus] = useState<"ready" | "forbidden" | "error">(
+    "ready",
+  );
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetchAuditData();
-  }, []);
+    if (!selectedSociety && defaultSocietyId) {
+      setSelectedSociety(defaultSocietyId);
+    }
+  }, [defaultSocietyId, selectedSociety]);
 
-  const handleSocietyChange = (socId: string) => {
-    setSelectedSociety(socId);
-    fetchAuditData(socId || undefined);
-  };
+  const fetchAuditData = useCallback(
+    async (societyId?: string) => {
+      if (!canViewFinance) {
+        setLoading(false);
+        return;
+      }
+      setLoading(true);
+      setError(null);
+      setLoadStatus("ready");
+      try {
+        const result = await getFinancialInsights(societyId || undefined);
+        setInsights(result);
+      } catch (err) {
+        const classified = classifyLoadError(
+          err,
+          "Failed to execute AI financial audit.",
+        );
+        setLoadStatus(
+          classified.status === "forbidden" ? "forbidden" : "error",
+        );
+        setError(classified.message);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [canViewFinance],
+  );
+
+  useEffect(() => {
+    fetchAuditData(selectedSociety || undefined);
+  }, [fetchAuditData, selectedSociety]);
+
+  const selectedLabel =
+    societies.find((s) => s.id === selectedSociety)?.name ||
+    (seesAll ? "All units (Student Branch)" : "Selected unit");
 
   return (
-    <PageTransition>
-      <div className="space-y-6">
-        <button
-          onClick={() => navigate(-1)}
-          className="flex items-center gap-2 text-body-sm text-ink-muted hover:text-ink"
+    <DetailPageLayout
+      backTo="/reports"
+      backLabel="Back to reports"
+      title="AI Financial Auditor"
+      subtitle="Automated financial audit via Google Gemini"
+      forbidden={!canViewFinance || loadStatus === "forbidden"}
+      forbiddenMessage="You need finance view permission to run the AI financial audit."
+      error={loadStatus === "error" ? error : null}
+      onRetry={() => fetchAuditData(selectedSociety || undefined)}
+      actions={
+        <Button
+          variant="secondary"
+          size="sm"
+          loading={loading}
+          onClick={() => fetchAuditData(selectedSociety || undefined)}
         >
-          <ArrowLeft size={16} /> Back to Reports
-        </button>
-
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-heading-1 font-bold text-ink flex items-center gap-3">
-              <Sparkles className="text-blue-600" size={28} />
-              AI Financial Auditor
-            </h1>
-            <p className="text-body-sm text-ink-muted mt-1">
-              Real-time automated auditing using Google Gemini AI for Christ University IEEE Student Branch.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <select
-              value={selectedSociety}
-              onChange={(e) => handleSocietyChange(e.target.value)}
-              className="px-4 py-2 border border-hairline rounded-lg bg-surface text-ink text-body-sm font-medium focus:outline-none focus:ring-2 focus:ring-primary/20"
-            >
-              <option value="">All Societies (Student Branch Overview)</option>
-              {societies.map((s) => (
-                <option key={s.id || s._id} value={s.id || s._id}>
-                  {s.name} ({s.shortName || s.name.substring(0, 4)})
-                </option>
-              ))}
-            </select>
-            <Button
-              variant="secondary"
-              onClick={() => fetchAuditData(selectedSociety || undefined)}
-              disabled={loading}
-              className="flex items-center gap-2"
-            >
-              <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
-              Re-Audit
-            </Button>
-          </div>
+          <RefreshCw size={14} />
+          <span>Re-audit</span>
+        </Button>
+      }
+      sidePanel={
+        <section className="border border-hairline rounded-md bg-surface p-5 flex flex-col gap-3">
+          <h2 className="text-section text-ink">Scope</h2>
+          <Select
+            id="ai-audit-society"
+            label="Unit"
+            value={selectedSociety}
+            disabled={!seesAll && societies.length <= 1}
+            onChange={(e) => setSelectedSociety(e.target.value)}
+          >
+            {seesAll && <option value="">All units (Student Branch)</option>}
+            {!seesAll && societies.length === 0 && (
+              <option value="">No unit available</option>
+            )}
+            {societies.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name} ({s.shortName || s.name.substring(0, 4)})
+              </option>
+            ))}
+          </Select>
+          <p className="text-caption text-ink-muted">
+            Auditing <strong className="text-ink">{selectedLabel}</strong>
+          </p>
+        </section>
+      }
+    >
+      <section className="border border-hairline rounded-md bg-surface p-5 sm:p-6">
+        <div className="flex items-center gap-2 mb-4 pb-3 border-b border-hairline">
+          <Sparkles size={16} className="text-primary" />
+          <h2 className="text-section text-ink">Audit summary</h2>
         </div>
 
-        <AnimatedCard className="bg-surface/60 backdrop-blur-xl border border-white/20 dark:border-white/5 rounded-2xl p-8 shadow-sm">
-          {loading ? (
-            <div className="py-12 flex flex-col items-center justify-center space-y-4">
-              <LoadingSpinner />
-              <p className="text-body-sm text-ink-muted font-medium animate-pulse">
-                Analyzing IEEE financial data via Google Gemini...
-              </p>
-            </div>
-          ) : (
-            <div className="prose max-w-none text-ink text-body-md leading-relaxed whitespace-pre-line">
-              {insights}
-            </div>
-          )}
-        </AnimatedCard>
-      </div>
-    </PageTransition>
+        {loading ? (
+          <div className="py-10 flex flex-col items-center justify-center gap-2">
+            <LoadingSpinner />
+            <p className="text-caption text-ink-muted">
+              Analyzing IEEE financial data...
+            </p>
+          </div>
+        ) : (
+          <div className="text-body-sm text-ink-secondary leading-relaxed whitespace-pre-line">
+            {insights || "No audit insights returned."}
+          </div>
+        )}
+      </section>
+    </DetailPageLayout>
   );
 }
