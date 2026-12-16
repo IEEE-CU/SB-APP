@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { UserCheck, Plus, Check, XCircle } from "lucide-react";
+import toast from "react-hot-toast";
 import {
-  PageHeader,
-  Button,
   DataTable,
   Badge,
+  Button,
+  ConfirmModal,
   EmptyState,
   Modal,
   Input,
@@ -12,9 +13,13 @@ import {
 } from "@/components/ui";
 import type { Column } from "@/components/ui/DataTable";
 import type { BadgeVariant } from "@/components/ui/Badge";
+import {
+  DetailPageLayout,
+  classifyLoadError,
+} from "@/components/layout/PageLayouts";
 import { appointmentService, type Appointment } from "@/services/appointments";
 import { userService, type RoleDefinition } from "@/services/users";
-import { useSocietyStore } from "@/store/societyStore";
+import { useHeldSocieties } from "@/hooks/useHeldSocieties";
 import { usePermissions } from "@/hooks/usePermissions";
 import { extractServerError, formatDate } from "@/lib/format";
 import type { User } from "@/types/models";
@@ -28,18 +33,31 @@ function appointmentStatusVariant(status: Appointment["status"]): BadgeVariant {
 }
 
 export default function OfficersPage() {
-  const { activeSocietyId, activeSociety, societies } = useSocietyStore();
+  const {
+    societies,
+    activeSocietyId,
+    activeSociety,
+    defaultSocietyId,
+    seesAll,
+  } = useHeldSocieties();
   const { hasAccess, isSuperAdmin, userRole } = usePermissions();
 
+  const canView = isSuperAdmin || hasAccess("members", "view");
   const canPropose = isSuperAdmin || hasAccess("members", "create");
   const canApproveOrEnd =
     isSuperAdmin || userRole.toLowerCase() === "society_faculty_advisor";
 
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadStatus, setLoadStatus] = useState<"ready" | "forbidden" | "error">(
+    "ready",
+  );
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [confirmEndItem, setConfirmEndItem] = useState<Appointment | null>(
+    null,
+  );
 
   // Report officer modal state
   const [modalOpen, setModalOpen] = useState(false);
@@ -49,27 +67,38 @@ export default function OfficersPage() {
   const [rolesAllowed, setRolesAllowed] = useState(true);
 
   const [selectedUnitId, setSelectedUnitId] = useState<string>(
-    activeSocietyId || "",
+    activeSocietyId || defaultSocietyId,
   );
   const [userId, setUserId] = useState("");
   const [role, setRole] = useState("");
   const [termStart, setTermStart] = useState("");
   const [termEnd, setTermEnd] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<{
+    userId?: string;
+    role?: string;
+  }>({});
   const [formError, setFormError] = useState<string | null>(null);
 
   const fetchAppointments = useCallback(async () => {
+    if (!canView) {
+      setLoading(false);
+      return;
+    }
     try {
       setLoading(true);
       setError(null);
+      setLoadStatus("ready");
       const res = await appointmentService.list(activeSocietyId);
       setAppointments(res.data?.data || []);
     } catch (err) {
-      setError(extractServerError(err, "Failed to load officers"));
+      const classified = classifyLoadError(err, "Failed to load officers.");
+      setLoadStatus(classified.status === "forbidden" ? "forbidden" : "error");
+      setError(classified.message);
     } finally {
       setLoading(false);
     }
-  }, [activeSocietyId]);
+  }, [activeSocietyId, canView]);
 
   useEffect(() => {
     fetchAppointments();
@@ -78,8 +107,7 @@ export default function OfficersPage() {
   const loadFormOptions = useCallback(async () => {
     try {
       const res = await userService.getUsers(1, 100);
-      const list = res.data?.data || [];
-      setUsers(list);
+      setUsers(res.data?.data || []);
       setUsersAllowed(true);
     } catch {
       setUsers([]);
@@ -88,8 +116,7 @@ export default function OfficersPage() {
 
     try {
       const res = await userService.getRoles(100);
-      const list = res.data?.data || [];
-      setRoles(list);
+      setRoles(res.data?.data || []);
       setRolesAllowed(true);
     } catch {
       setRoles([]);
@@ -98,11 +125,12 @@ export default function OfficersPage() {
   }, []);
 
   const openReportModal = () => {
-    setSelectedUnitId(activeSocietyId || "");
+    setSelectedUnitId(activeSocietyId || defaultSocietyId);
     setUserId("");
     setRole("");
     setTermStart("");
     setTermEnd("");
+    setFieldErrors({});
     setFormError(null);
     setModalOpen(true);
     loadFormOptions();
@@ -120,12 +148,17 @@ export default function OfficersPage() {
 
   const handlePropose = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!userId.trim() || !role.trim()) {
-      setFormError("User and role are required");
+    const nextErrors: { userId?: string; role?: string } = {};
+    if (!userId.trim()) nextErrors.userId = "User is required";
+    if (!role.trim()) nextErrors.role = "Position is required";
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
       return;
     }
+
     try {
       setSubmitting(true);
+      setFieldErrors({});
       setFormError(null);
       await appointmentService.propose({
         userId: userId.trim(),
@@ -134,6 +167,7 @@ export default function OfficersPage() {
         termStart: termStart || undefined,
         termEnd: termEnd || null,
       });
+      toast.success("Officer appointment reported");
       setModalOpen(false);
       await fetchAppointments();
     } catch (err) {
@@ -149,8 +183,11 @@ export default function OfficersPage() {
       setActionError(null);
       if (action === "approve") {
         await appointmentService.approve(id);
+        toast.success("Appointment approved");
       } else {
         await appointmentService.end(id);
+        toast.success("Appointment ended");
+        setConfirmEndItem(null);
       }
       await fetchAppointments();
     } catch (err) {
@@ -249,7 +286,7 @@ export default function OfficersPage() {
               disabled={busyId === item.id}
               onClick={(e) => {
                 e.stopPropagation();
-                handleStatusChange(item.id, "end");
+                setConfirmEndItem(item);
               }}
             >
               <XCircle size={13} />
@@ -262,35 +299,33 @@ export default function OfficersPage() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <PageHeader
+    <>
+      <DetailPageLayout
+        backTo="/dashboard"
+        backLabel="Back to dashboard"
         title="Officers"
         count={appointments.length}
         subtitle={activeSociety ? activeSociety.name : "All units"}
+        loading={loading}
+        forbidden={!canView || loadStatus === "forbidden"}
+        forbiddenMessage="You do not have permission to view officer appointments."
+        error={loadStatus === "error" ? error : null}
+        onRetry={fetchAppointments}
         actions={
           canPropose ? (
-            <Button size="md" variant="primary" onClick={openReportModal}>
+            <Button size="sm" variant="primary" onClick={openReportModal}>
               <Plus size={15} />
               Report officer
             </Button>
           ) : undefined
         }
-      />
+      >
+        {actionError && (
+          <div className="px-3 py-2 rounded-md border border-red-300 bg-red-50 dark:bg-red-950/30 dark:border-red-800/60 text-body-sm text-red-700 dark:text-red-300">
+            {actionError}
+          </div>
+        )}
 
-      {actionError && (
-        <div className="px-3 py-2 rounded-md border border-red-300 bg-red-50 text-body-sm text-red-700">
-          {actionError}
-        </div>
-      )}
-
-      {error ? (
-        <div className="p-4 rounded-md border border-red-300 bg-red-50 text-body-sm text-red-700 flex items-center justify-between gap-3">
-          <span>{error}</span>
-          <Button size="sm" variant="secondary" onClick={fetchAppointments}>
-            Retry
-          </Button>
-        </div>
-      ) : (
         <DataTable
           columns={columns}
           data={appointments}
@@ -315,22 +350,29 @@ export default function OfficersPage() {
             />
           }
         />
-      )}
+      </DetailPageLayout>
 
       <Modal
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
         title="Report officer"
       >
-        <form onSubmit={handlePropose} className="flex flex-col gap-3">
+        <form
+          onSubmit={handlePropose}
+          noValidate
+          className="flex flex-col gap-3"
+        >
           {!activeSocietyId && societies.length > 0 && (
             <Select
               id="officer-unit"
               label="Unit"
               value={selectedUnitId}
+              disabled={!seesAll && societies.length <= 1}
               onChange={(e) => setSelectedUnitId(e.target.value)}
             >
-              <option value="">Student Branch (branch-wide)</option>
+              {seesAll && (
+                <option value="">Student Branch (branch-wide)</option>
+              )}
               {societies.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
@@ -342,10 +384,14 @@ export default function OfficersPage() {
           {usersAllowed && users.length > 0 ? (
             <Select
               id="officer-user"
-              label="User (by email)"
+              label="User (by email) *"
               value={userId}
-              onChange={(e) => setUserId(e.target.value)}
-              required
+              error={fieldErrors.userId}
+              onChange={(e) => {
+                setUserId(e.target.value);
+                if (fieldErrors.userId)
+                  setFieldErrors((prev) => ({ ...prev, userId: undefined }));
+              }}
             >
               <option value="">Select user by email...</option>
               {users.map((u) => (
@@ -357,21 +403,29 @@ export default function OfficersPage() {
           ) : (
             <Input
               id="officer-user-id"
-              label="User ID"
+              label="User ID *"
               placeholder="Enter user ID"
               value={userId}
-              onChange={(e) => setUserId(e.target.value)}
-              required
+              error={fieldErrors.userId}
+              onChange={(e) => {
+                setUserId(e.target.value);
+                if (fieldErrors.userId)
+                  setFieldErrors((prev) => ({ ...prev, userId: undefined }));
+              }}
             />
           )}
 
           {rolesAllowed && availableRoles.length > 0 ? (
             <Select
               id="officer-role"
-              label="Position"
+              label="Position *"
               value={role}
-              onChange={(e) => setRole(e.target.value)}
-              required
+              error={fieldErrors.role}
+              onChange={(e) => {
+                setRole(e.target.value);
+                if (fieldErrors.role)
+                  setFieldErrors((prev) => ({ ...prev, role: undefined }));
+              }}
             >
               <option value="">Select position...</option>
               {availableRoles.map((r) => (
@@ -383,11 +437,15 @@ export default function OfficersPage() {
           ) : (
             <Input
               id="officer-role-input"
-              label="Position (role key)"
+              label="Position (role key) *"
               placeholder="e.g. society_chair"
               value={role}
-              onChange={(e) => setRole(e.target.value)}
-              required
+              error={fieldErrors.role}
+              onChange={(e) => {
+                setRole(e.target.value);
+                if (fieldErrors.role)
+                  setFieldErrors((prev) => ({ ...prev, role: undefined }));
+              }}
             />
           )}
 
@@ -416,16 +474,34 @@ export default function OfficersPage() {
             <Button
               type="button"
               variant="secondary"
+              size="sm"
               onClick={() => setModalOpen(false)}
             >
               Cancel
             </Button>
-            <Button type="submit" variant="primary" loading={submitting}>
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              loading={submitting}
+            >
               Submit
             </Button>
           </div>
         </form>
       </Modal>
-    </div>
+
+      {confirmEndItem && (
+        <ConfirmModal
+          isOpen={!!confirmEndItem}
+          onClose={() => setConfirmEndItem(null)}
+          onConfirm={() => handleStatusChange(confirmEndItem.id, "end")}
+          title="End appointment"
+          description={`End ${typeof confirmEndItem.user === "string" ? confirmEndItem.user : confirmEndItem.user.name}'s appointment as ${confirmEndItem.roleKey || confirmEndItem.role}?`}
+          confirmLabel="End appointment"
+          loading={busyId === confirmEndItem.id}
+        />
+      )}
+    </>
   );
 }

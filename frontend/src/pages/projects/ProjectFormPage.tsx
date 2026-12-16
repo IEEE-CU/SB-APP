@@ -1,21 +1,18 @@
-import { useEffect, useState } from "react";
-import { Navigate, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import toast from "react-hot-toast";
 import { projectService } from "@/services/projects";
-import { societyService } from "@/services/societies";
+import { Input, Select, Textarea } from "@/components/ui";
 import {
-  Button,
-  Input,
-  LoadingSpinner,
-  PageHeader,
-  Select,
-  Textarea,
-} from "@/components/ui";
+  FormPageLayout,
+  classifyLoadError,
+} from "@/components/layout/PageLayouts";
 import { usePermissions } from "@/hooks/usePermissions";
+import { useHeldSocieties } from "@/hooks/useHeldSocieties";
+import { useBreadcrumbLabel } from "@/store/breadcrumbStore";
 import { slugify } from "@/utils/slug";
 import {
   extractServerError,
@@ -26,7 +23,6 @@ import type {
   CreateProjectPayload,
   ProjectCategory,
   ProjectStatus,
-  Society,
 } from "@/types/models";
 
 const PROJECT_CATEGORIES: readonly ProjectCategory[] = [
@@ -48,7 +44,7 @@ const PROJECT_STATUSES: readonly ProjectStatus[] = [
 const projectSchema = z.object({
   title: z.string().trim().min(1, "Title is required"),
   description: z.string().trim().min(1, "Description is required"),
-  societyId: z.string().optional(),
+  societyId: z.string().min(1, "Society is required"),
   category: z.enum([
     "TECHNICAL_PROJECT",
     "TRAVEL_GRANT",
@@ -79,10 +75,14 @@ export default function ProjectFormPage() {
   const isEdit = !!targetIdentifier;
 
   const [loading, setLoading] = useState(isEdit);
+  const [loadStatus, setLoadStatus] = useState<
+    "ready" | "not-found" | "forbidden" | "error"
+  >("ready");
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
-  const [societies, setSocieties] = useState<Society[]>([]);
+  const [projectTitle, setProjectTitle] = useState<string | null>(null);
   const navigate = useNavigate();
 
   const { hasAccess } = usePermissions();
@@ -90,79 +90,102 @@ export default function ProjectFormPage() {
   const canCreate = hasAccess("projects", "create");
   const isAuthorized = isEdit ? canEdit : canCreate;
 
+  const { societies, defaultSocietyId, seesAll } = useHeldSocieties();
+
+  useBreadcrumbLabel(
+    targetIdentifier,
+    projectTitle,
+    isEdit ? "Project" : undefined,
+  );
+
   const {
     register,
     handleSubmit,
     reset,
+    watch,
+    setValue,
     formState: { errors },
   } = useForm<ProjectFormInput, unknown, ProjectForm>({
     resolver: zodResolver(projectSchema),
     defaultValues: {
+      title: "",
       status: "PROPOSED",
       category: "TECHNICAL_PROJECT",
       amountSanctioned: 0,
       sanctioningBody: "",
       startDate: "",
       description: "",
-      societyId: "",
+      societyId: defaultSocietyId,
     },
   });
 
+  const watchSocietyId = watch("societyId");
   useEffect(() => {
-    societyService
-      .getSocieties(1, 100)
-      .then((res) => setSocieties(res.data.data || []))
-      .catch(() => {});
-  }, []);
+    if (!isEdit && defaultSocietyId && !watchSocietyId) {
+      setValue("societyId", defaultSocietyId);
+    }
+  }, [isEdit, defaultSocietyId, watchSocietyId, setValue]);
 
-  useEffect(() => {
-    if (!targetIdentifier) return;
+  const loadProject = useCallback(async () => {
+    if (!targetIdentifier || !canEdit) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
-    projectService
-      .getProjects(1, 100)
-      .then((res) => {
-        const found = res.data.data.find(
-          (p) =>
-            p.id === targetIdentifier ||
-            slugify(p.title) === targetIdentifier ||
-            p.slug === targetIdentifier,
-        );
-        const resolvedId = found ? found.id : targetIdentifier;
-        setProjectId(resolvedId);
+    setLoadError(null);
+    setLoadStatus("ready");
+    try {
+      const res = await projectService.getProjects(1, 100);
+      const found = res.data.data.find(
+        (p) =>
+          p.id === targetIdentifier ||
+          slugify(p.title) === targetIdentifier ||
+          p.slug === targetIdentifier,
+      );
+      const resolvedId = found ? found.id : targetIdentifier;
+      setProjectId(resolvedId);
 
-        return projectService.getProject(resolvedId).then((r) => {
-          const p = r.data.data;
-          const normalizedCategory: ProjectCategory =
-            PROJECT_CATEGORIES.includes(p.category as ProjectCategory)
-              ? (p.category as ProjectCategory)
-              : "TECHNICAL_PROJECT";
-          const upperStatus = String(p.status || "").toUpperCase();
-          const normalizedStatus: ProjectStatus = PROJECT_STATUSES.includes(
-            upperStatus as ProjectStatus,
-          )
-            ? (upperStatus as ProjectStatus)
-            : "PROPOSED";
-
-          reset({
-            title: p.title || "",
-            description: p.description || "",
-            societyId: extractSocietyId(p.societyId),
-            category: normalizedCategory,
-            sanctioningBody: p.sanctioningBody || "",
-            amountSanctioned: p.amountSanctioned ?? 0,
-            startDate: toDateInputValue(p.startDate),
-            status: normalizedStatus,
-          });
-        });
-      })
-      .catch((err) =>
-        toast.error(extractServerError(err, "Failed to load project")),
+      const detailRes = await projectService.getProject(resolvedId);
+      const p = detailRes.data.data;
+      if (!p) {
+        setLoadStatus("not-found");
+        return;
+      }
+      setProjectTitle(p.title);
+      const normalizedCategory: ProjectCategory = PROJECT_CATEGORIES.includes(
+        p.category as ProjectCategory,
       )
-      .finally(() => setLoading(false));
-  }, [targetIdentifier, reset]);
+        ? (p.category as ProjectCategory)
+        : "TECHNICAL_PROJECT";
+      const upperStatus = String(p.status || "").toUpperCase();
+      const normalizedStatus: ProjectStatus = PROJECT_STATUSES.includes(
+        upperStatus as ProjectStatus,
+      )
+        ? (upperStatus as ProjectStatus)
+        : "PROPOSED";
 
-  if (!isAuthorized) return <Navigate to="/projects" replace />;
-  if (loading) return <LoadingSpinner />;
+      reset({
+        title: p.title || "",
+        description: p.description || "",
+        societyId: extractSocietyId(p.societyId) || defaultSocietyId,
+        category: normalizedCategory,
+        sanctioningBody: p.sanctioningBody || "",
+        amountSanctioned: p.amountSanctioned ?? 0,
+        startDate: toDateInputValue(p.startDate),
+        status: normalizedStatus,
+      });
+    } catch (err) {
+      const classified = classifyLoadError(err, "Failed to load project.");
+      setLoadStatus(classified.status);
+      setLoadError(classified.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [targetIdentifier, canEdit, defaultSocietyId, reset]);
+
+  useEffect(() => {
+    loadProject();
+  }, [loadProject]);
 
   const onSubmit = async (data: ProjectForm) => {
     setServerError(null);
@@ -170,7 +193,7 @@ export default function ProjectFormPage() {
     const payload: CreateProjectPayload = {
       title: data.title,
       description: data.description,
-      ...(data.societyId ? { societyId: data.societyId } : {}),
+      societyId: data.societyId,
       category: data.category,
       sanctioningBody: data.sanctioningBody,
       amountSanctioned: Number(data.amountSanctioned),
@@ -197,61 +220,37 @@ export default function ProjectFormPage() {
   };
 
   return (
-    <div className="flex flex-col gap-5 max-w-3xl">
-      <button
-        type="button"
-        onClick={() => navigate("/projects")}
-        className="inline-flex items-center gap-1.5 text-body-sm text-ink-muted hover:text-ink w-fit"
-      >
-        <ArrowLeft size={15} />
-        <span>Back to projects</span>
-      </button>
-
-      <PageHeader
-        title={isEdit ? "Edit project" : "New project"}
-        actions={
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => navigate("/projects")}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              form="project-form"
-              size="sm"
-              loading={submitting}
-            >
-              {isEdit ? "Save changes" : "Create project"}
-            </Button>
-          </div>
-        }
-      />
-
-      <form
-        id="project-form"
-        onSubmit={handleSubmit(onSubmit)}
-        className="border border-hairline rounded-md bg-surface p-5 flex flex-col gap-4"
-      >
-        {serverError && (
-          <div className="p-3 rounded-md bg-red-500/10 border border-red-500/30 text-body-sm text-red-600 dark:text-red-400">
-            {serverError}
-          </div>
-        )}
-
-        <Input
-          label="Title *"
-          placeholder="e.g. Smart Campus Energy Monitor"
-          error={errors.title?.message}
-          {...register("title")}
-        />
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <Select label="Society" {...register("societyId")}>
-            <option value="">Select a society</option>
+    <FormPageLayout
+      backTo="/projects"
+      backLabel="Back to projects"
+      title={isEdit ? "Edit project" : "New project"}
+      fallbackTitle={isEdit ? "Edit project" : "New project"}
+      formId="project-form"
+      onSubmit={handleSubmit(onSubmit)}
+      submitLabel={isEdit ? "Save changes" : "Create project"}
+      submitting={submitting}
+      serverError={serverError}
+      loading={loading}
+      forbidden={!isAuthorized || loadStatus === "forbidden"}
+      forbiddenMessage="You do not have permission to create or edit projects."
+      notFound={loadStatus === "not-found"}
+      notFoundTitle="Project not found"
+      notFoundMessage="The requested project could not be found."
+      error={loadStatus === "error" ? loadError : null}
+      onRetry={loadProject}
+      sidePanel={
+        <section className="border border-hairline rounded-md bg-surface p-5 flex flex-col gap-4">
+          <h2 className="text-section text-ink">Classification & status</h2>
+          <Select
+            id="project-society"
+            label="Society *"
+            disabled={isEdit || (!seesAll && societies.length <= 1)}
+            error={errors.societyId?.message}
+            {...register("societyId")}
+          >
+            {(seesAll || societies.length !== 1) && (
+              <option value="">Select a society</option>
+            )}
             {societies.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name} ({s.shortName || s.name.substring(0, 4)})
@@ -260,6 +259,7 @@ export default function ProjectFormPage() {
           </Select>
 
           <Select
+            id="project-category"
             label="Category *"
             error={errors.category?.message}
             {...register("category")}
@@ -271,6 +271,7 @@ export default function ProjectFormPage() {
           </Select>
 
           <Select
+            id="project-status"
             label="Status *"
             error={errors.status?.message}
             {...register("status")}
@@ -282,16 +283,29 @@ export default function ProjectFormPage() {
             <option value="ANNOUNCED">Announced</option>
             <option value="AWARDED">Awarded</option>
           </Select>
-        </div>
+        </section>
+      }
+    >
+      <section className="border border-hairline rounded-md bg-surface p-5 flex flex-col gap-4">
+        <h2 className="text-section text-ink">Project details</h2>
+        <Input
+          id="project-title"
+          label="Title *"
+          placeholder="e.g. Smart Campus Energy Monitor"
+          error={errors.title?.message}
+          {...register("title")}
+        />
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <Input
+            id="project-sanctioning-body"
             label="Sanctioning body *"
             placeholder="e.g. IEEE Region 10"
             error={errors.sanctioningBody?.message}
             {...register("sanctioningBody")}
           />
           <Input
+            id="project-amount"
             type="number"
             min={0}
             step="any"
@@ -300,6 +314,7 @@ export default function ProjectFormPage() {
             {...register("amountSanctioned")}
           />
           <Input
+            id="project-start-date"
             type="date"
             label="Start date *"
             error={errors.startDate?.message}
@@ -308,13 +323,14 @@ export default function ProjectFormPage() {
         </div>
 
         <Textarea
+          id="project-description"
           label="Description *"
-          rows={5}
+          rows={6}
           placeholder="Overview of project goals and outcomes..."
           error={errors.description?.message}
           {...register("description")}
         />
-      </form>
-    </div>
+      </section>
+    </FormPageLayout>
   );
 }

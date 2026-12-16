@@ -2,6 +2,7 @@ import { Fragment } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { Sun, Moon, Menu, ChevronRight } from "lucide-react";
 import { useThemeStore } from "@/store/themeStore";
+import { useBreadcrumbStore } from "@/store/breadcrumbStore";
 
 interface HeaderProps {
   onMenuClick?: () => void;
@@ -30,21 +31,64 @@ const ROUTE_LABELS: Record<string, string> = {
   edit: "Edit",
 };
 
-function formatSegment(segment: string): string {
-  if (ROUTE_LABELS[segment]) return ROUTE_LABELS[segment];
-  return decodeURIComponent(segment).replace(/-/g, " ");
+const PARENT_FALLBACK_LABELS: Record<string, string> = {
+  societies: "Society",
+  events: "Event",
+  projects: "Project",
+  reports: "Report",
+  announcements: "Announcement",
+  users: "User",
+  channels: "Channel",
+  boards: "Board",
+};
+
+const OBJECT_ID_PATTERN = /^[0-9a-fA-F]{24}$/;
+const UUID_PATTERN =
+  /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+
+function looksLikeDatabaseId(segment: string): boolean {
+  return OBJECT_ID_PATTERN.test(segment) || UUID_PATTERN.test(segment);
+}
+
+function formatSegment(
+  segment: string,
+  prevSegment: string | undefined,
+  segmentLabels: Record<string, string>,
+): { label: string; isCustom: boolean } {
+  const custom = segmentLabels[segment];
+  if (custom) return { label: custom, isCustom: true };
+  if (ROUTE_LABELS[segment])
+    return { label: ROUTE_LABELS[segment], isCustom: true };
+  if (looksLikeDatabaseId(segment)) {
+    const fallback =
+      (prevSegment && PARENT_FALLBACK_LABELS[prevSegment]) || "Details";
+    return { label: fallback, isCustom: true };
+  }
+  return {
+    label: decodeURIComponent(segment).replace(/-/g, " "),
+    isCustom: false,
+  };
 }
 
 export default function Header({ onMenuClick }: HeaderProps) {
   const { darkMode, toggleDarkMode } = useThemeStore();
+  const segmentLabels = useBreadcrumbStore((s) => s.segmentLabels);
   const { pathname } = useLocation();
 
   const segments = pathname.split("/").filter(Boolean);
-  const crumbs = segments.map((seg, idx) => ({
-    label: formatSegment(seg),
-    to: "/" + segments.slice(0, idx + 1).join("/"),
-    isLast: idx === segments.length - 1,
-  }));
+  const crumbs = segments.map((seg, idx) => {
+    const { label, isCustom } = formatSegment(
+      seg,
+      idx > 0 ? segments[idx - 1] : undefined,
+      segmentLabels,
+    );
+    return {
+      label,
+      isCustom,
+      to: "/" + segments.slice(0, idx + 1).join("/"),
+      isLast: idx === segments.length - 1,
+    };
+  });
 
   return (
     <header className="h-12 flex items-center justify-between px-4 border-b border-hairline bg-surface flex-shrink-0">
@@ -74,13 +118,19 @@ export default function Header({ onMenuClick }: HeaderProps) {
                   />
                 )}
                 {crumb.isLast ? (
-                  <span className="text-body-sm font-medium text-ink truncate capitalize">
+                  <span
+                    className={`text-body-sm font-medium text-ink truncate ${
+                      crumb.isCustom ? "" : "capitalize"
+                    }`}
+                  >
                     {crumb.label}
                   </span>
                 ) : (
                   <Link
                     to={crumb.to}
-                    className="text-body-sm text-ink-muted hover:text-ink truncate capitalize"
+                    className={`text-body-sm text-ink-muted hover:text-ink truncate ${
+                      crumb.isCustom ? "" : "capitalize"
+                    }`}
                   >
                     {crumb.label}
                   </Link>

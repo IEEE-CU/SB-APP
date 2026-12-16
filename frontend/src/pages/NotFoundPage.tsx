@@ -1,24 +1,33 @@
-import { Link } from "react-router-dom";
-import { PageTransition, AnimatedCard } from "@/components/ui/WatermelonMotion";
+import { useNavigate } from "react-router-dom";
+import { FileQuestion } from "lucide-react";
+import { Button, EmptyState } from "@/components/ui";
+import { DetailPageLayout } from "@/components/layout/PageLayouts";
 
 export default function NotFoundPage() {
+  const navigate = useNavigate();
+
   return (
-    <PageTransition>
-      <div className="flex flex-col items-center justify-center min-h-[60vh] text-center py-24 p-6">
-        <AnimatedCard className="max-w-md w-full p-8 bg-surface/60 backdrop-blur-xl border border-white/20 dark:border-white/5 rounded-2xl flex flex-col items-center">
-          <h1 className="text-display-2 font-bold text-ink mb-4">404</h1>
-          <h2 className="text-heading-3 font-bold text-ink mb-2">Page not found</h2>
-          <p className="text-body-sm text-ink-muted mb-8 text-center">
-            The page you're looking for doesn't exist or may have been moved.
-          </p>
-          <Link
-            to="/dashboard"
-            className="px-6 py-2.5 bg-primary text-white font-medium rounded-full hover:bg-primary-active transition-colors shadow-soft-1"
+    <DetailPageLayout
+      backTo="/dashboard"
+      backLabel="Back to dashboard"
+      title="Page not found"
+    >
+      <EmptyState
+        className="py-12"
+        icon={<FileQuestion size={24} />}
+        title="404 — Page not found"
+        description="The page you're looking for doesn't exist or may have been moved."
+        action={
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            onClick={() => navigate("/dashboard")}
           >
-            Back to Dashboard
-          </Link>
-        </AnimatedCard>
-      </div>
-    </PageTransition>
+            Back to dashboard
+          </Button>
+        }
+      />
+    </DetailPageLayout>
   );
 }

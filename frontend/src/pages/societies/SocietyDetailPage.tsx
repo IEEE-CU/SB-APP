@@ -1,8 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState, useEffect } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
-  AlertCircle,
-  ArrowLeft,
   Calendar,
   FileText,
   FolderKanban,
@@ -19,15 +17,19 @@ import { reportService } from "@/services/reports";
 import {
   Badge,
   Button,
+  ConfirmModal,
   DataTable,
   EmptyState,
-  LoadingSpinner,
-  PageHeader,
   StatTile,
 } from "@/components/ui";
 import type { Column } from "@/components/ui/DataTable";
+import {
+  DetailPageLayout,
+  classifyLoadError,
+} from "@/components/layout/PageLayouts";
 import PermissionGate from "@/components/PermissionGate";
 import { usePermissions } from "@/hooks/usePermissions";
+import { useBreadcrumbLabel } from "@/store/breadcrumbStore";
 import { slugify } from "@/utils/slug";
 import {
   extractServerError,
@@ -37,6 +39,7 @@ import {
   formatStatus,
   statusBadgeVariant,
 } from "@/lib/format";
+import { safeExternalUrl } from "@/lib/safeUrl";
 import type {
   Event,
   PopulatedSocietyRef,
@@ -72,13 +75,24 @@ export default function SocietyDetailPage() {
   const [reports, setReports] = useState<Report[]>([]);
   const [activeTab, setActiveTab] = useState<TabKey>("overview");
   const [loading, setLoading] = useState(true);
+  const [loadStatus, setLoadStatus] = useState<
+    "ready" | "not-found" | "forbidden" | "error"
+  >("ready");
   const [error, setError] = useState<string | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [togglingStatus, setTogglingStatus] = useState(false);
 
+  useBreadcrumbLabel(slug, society?.name, "Society");
+
   const loadSociety = useCallback(async () => {
-    if (!slug) return;
+    if (!slug) {
+      setLoadStatus("not-found");
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
+    setLoadStatus("ready");
     try {
       const listRes = await societyService.getSocieties(1, 100, isSuperAdmin);
       const found = listRes.data.data.find(
@@ -90,6 +104,11 @@ export default function SocietyDetailPage() {
       const targetId = found ? found.id : slug;
       const res = await societyService.getSociety(targetId);
       const socData = res.data.data;
+      if (!socData) {
+        setSociety(null);
+        setLoadStatus("not-found");
+        return;
+      }
       setSociety(socData);
 
       const [evRes, prRes, rpRes] = await Promise.allSettled([
@@ -124,7 +143,10 @@ export default function SocietyDetailPage() {
         );
       }
     } catch (err) {
-      setError(extractServerError(err, "Failed to load society."));
+      const classified = classifyLoadError(err, "Failed to load society.");
+      setLoadStatus(classified.status);
+      setError(classified.message);
+      setSociety(null);
     } finally {
       setLoading(false);
     }
@@ -149,6 +171,7 @@ export default function SocietyDetailPage() {
           ? `${society.name} retired`
           : `${society.name} restored`,
       );
+      setConfirmOpen(false);
     } catch (err) {
       toast.error(extractServerError(err, "Failed to update society status"));
     } finally {
@@ -156,38 +179,16 @@ export default function SocietyDetailPage() {
     }
   };
 
-  if (loading) return <LoadingSpinner />;
-
-  if (error || !society) {
-    return (
-      <div className="flex flex-col gap-4 max-w-5xl">
-        <button
-          type="button"
-          onClick={() => navigate("/societies")}
-          className="inline-flex items-center gap-1.5 text-body-sm text-ink-muted hover:text-ink w-fit"
-        >
-          <ArrowLeft size={15} />
-          <span>Back to societies</span>
-        </button>
-        <div className="border border-hairline rounded-md bg-surface p-6 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-body-sm text-red-600">
-            <AlertCircle size={16} />
-            <span>{error || "Society not found."}</span>
-          </div>
-          <Button variant="secondary" size="sm" onClick={loadSociety}>
-            Retry
-          </Button>
-        </div>
-      </div>
-    );
-  }
-
   const memberCount =
-    (society as Society & { members?: unknown[] }).members?.length ??
-    society.memberIds?.length ??
+    (society as (Society & { members?: unknown[] }) | null)?.members?.length ??
+    society?.memberIds?.length ??
     0;
-  const allocatedBudget = society.budget ?? 0;
-  const currentBalance = society.balance ?? society.budget ?? 0;
+  const allocatedBudget = society?.budget ?? 0;
+  const currentBalance = society?.balance ?? society?.budget ?? 0;
+  const safeWebsiteUrl = society?.websiteUrl
+    ? safeExternalUrl(society.websiteUrl)
+    : null;
+  const isCurrentlyActive = society?.isActive !== false;
 
   const eventColumns: Column[] = [
     {
@@ -309,240 +310,299 @@ export default function SocietyDetailPage() {
     { key: "reports", label: `Reports (${reports.length})` },
     {
       key: "bearings",
-      label: `Office bearers (${society.officeBearers?.length ?? 0})`,
+      label: `Office bearers (${society?.officeBearers?.length ?? 0})`,
     },
   ];
 
   return (
-    <div className="flex flex-col gap-5">
-      <button
-        type="button"
-        onClick={() => navigate("/societies")}
-        className="inline-flex items-center gap-1.5 text-body-sm text-ink-muted hover:text-ink w-fit"
-      >
-        <ArrowLeft size={15} />
-        <span>Back to societies</span>
-      </button>
-
-      <PageHeader
-        title={society.name}
+    <>
+      <DetailPageLayout
+        backTo="/societies"
+        backLabel="Back to societies"
+        title={society?.name || "Society"}
+        fallbackTitle="Society"
         subtitle={
-          society.shortName
-            ? `${society.shortName} · ${formatStatus(society.type || "SOCIETY")}`
-            : formatStatus(society.type || "SOCIETY")
+          society
+            ? society.shortName
+              ? `${society.shortName} · ${formatStatus(society.type || "SOCIETY")}`
+              : formatStatus(society.type || "SOCIETY")
+            : undefined
         }
+        loading={loading}
+        forbidden={loadStatus === "forbidden"}
+        notFound={
+          loadStatus === "not-found" || (!loading && !error && !society)
+        }
+        notFoundTitle="Society not found"
+        notFoundMessage="This society does not exist or may have been retired."
+        error={loadStatus === "error" ? error : null}
+        onRetry={loadSociety}
         actions={
-          <div className="flex items-center gap-2">
-            {society.isActive === false && (
-              <Badge variant="danger">Retired</Badge>
-            )}
-            {society.websiteUrl && (
-              <a
-                href={society.websiteUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border border-hairline bg-surface hover:bg-surface-hover text-caption font-medium text-ink"
-              >
-                <Globe size={13} />
-                <span>Website</span>
-              </a>
-            )}
-            <PermissionGate requireSuperAdmin>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => navigate(`/societies/${society.id}/edit`)}
-              >
-                Edit
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                loading={togglingStatus}
-                onClick={handleToggleStatus}
-              >
-                {society.isActive !== false ? "Retire" : "Restore"}
-              </Button>
-            </PermissionGate>
-          </div>
-        }
-      />
-
-      {/* Stat tiles */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <StatTile
-          label="Members"
-          value={memberCount}
-          icon={<Users size={16} />}
-        />
-        <StatTile
-          label="Allocated budget"
-          value={`₹${allocatedBudget.toLocaleString()}`}
-          icon={<IndianRupee size={16} />}
-        />
-        <StatTile
-          label="Current balance"
-          value={`₹${currentBalance.toLocaleString()}`}
-          icon={<Wallet size={16} />}
-        />
-        <StatTile
-          label="Linked activities"
-          value={events.length + projects.length + reports.length}
-          icon={<Calendar size={16} />}
-        />
-      </div>
-
-      {/* Tabs */}
-      <div className="flex items-center gap-1 border-b border-hairline overflow-x-auto no-scrollbar">
-        {tabs.map((tab) => (
-          <button
-            key={tab.key}
-            type="button"
-            onClick={() => setActiveTab(tab.key)}
-            className={`px-3 py-2 text-body-sm font-medium border-b-2 whitespace-nowrap -mb-px ${
-              activeTab === tab.key
-                ? "border-primary text-primary"
-                : "border-transparent text-ink-muted hover:text-ink"
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Tab panels */}
-      {activeTab === "overview" && (
-        <section className="border border-hairline rounded-md bg-surface p-5">
-          <h2 className="text-section text-ink mb-2">About</h2>
-          <p className="text-body-sm text-ink-secondary leading-relaxed whitespace-pre-line">
-            {society.description || "No description provided."}
-          </p>
-        </section>
-      )}
-
-      {activeTab === "events" && (
-        <div className="flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-section text-ink">Events</h2>
-            <PermissionGate module="events" action="write">
-              <Button size="sm" onClick={() => navigate("/events/new")}>
-                New event
-              </Button>
-            </PermissionGate>
-          </div>
-          <DataTable
-            columns={eventColumns}
-            data={events}
-            onRowClick={(e: Event) =>
-              navigate(`/events/${e.slug || slugify(e.title)}`)
-            }
-            emptyState={
-              <EmptyState
-                className="border-0 py-8"
-                icon={<Calendar size={20} />}
-                title="No events for this society"
-                description="Events associated with this society will appear here."
-              />
-            }
-          />
-        </div>
-      )}
-
-      {activeTab === "projects" && (
-        <div className="flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-section text-ink">Projects</h2>
-            <PermissionGate module="projects" action="write">
-              <Button size="sm" onClick={() => navigate("/projects/new")}>
-                New project
-              </Button>
-            </PermissionGate>
-          </div>
-          <DataTable
-            columns={projectColumns}
-            data={projects}
-            onRowClick={(p: Project) =>
-              navigate(`/projects/${p.slug || slugify(p.title)}`)
-            }
-            emptyState={
-              <EmptyState
-                className="border-0 py-8"
-                icon={<FolderKanban size={20} />}
-                title="No projects for this society"
-                description="Projects associated with this society will appear here."
-              />
-            }
-          />
-        </div>
-      )}
-
-      {activeTab === "reports" && (
-        <div className="flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-section text-ink">Reports</h2>
-            <PermissionGate module="reports" action="write">
-              <Button size="sm" onClick={() => navigate("/reports/new")}>
-                New report
-              </Button>
-            </PermissionGate>
-          </div>
-          <DataTable
-            columns={reportColumns}
-            data={reports}
-            onRowClick={(r: Report) =>
-              navigate(`/reports/${r.slug || slugify(r.title)}`)
-            }
-            emptyState={
-              <EmptyState
-                className="border-0 py-8"
-                icon={<FileText size={20} />}
-                title="No reports for this society"
-                description="Reports submitted for this society will appear here."
-              />
-            }
-          />
-        </div>
-      )}
-
-      {activeTab === "bearings" && (
-        <section className="border border-hairline rounded-md bg-surface p-5">
-          <h2 className="text-section text-ink mb-3">Office bearers</h2>
-          {society.officeBearers && society.officeBearers.length > 0 ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {society.officeBearers.map((ob, i) => (
-                <div
-                  key={i}
-                  className="p-3.5 rounded-md border border-hairline bg-canvas-soft flex items-start gap-3"
+          society && (
+            <div className="flex flex-wrap items-center gap-2">
+              {society.isActive === false && (
+                <Badge variant="danger">Retired</Badge>
+              )}
+              {safeWebsiteUrl && (
+                <a
+                  href={safeWebsiteUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border border-hairline bg-surface hover:bg-surface-hover text-caption font-medium text-ink"
                 >
-                  <div className="w-8 h-8 rounded-md bg-primary-soft text-primary font-semibold text-body-sm flex items-center justify-center shrink-0">
-                    {ob.name?.[0] || "O"}
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-body-sm font-medium text-ink truncate">
-                      {ob.name}
-                    </p>
-                    <p className="text-caption text-primary truncate">
-                      {ob.position}
-                    </p>
-                    {ob.email && (
-                      <p className="text-caption text-ink-muted truncate mt-0.5">
-                        {ob.email}
-                      </p>
-                    )}
-                  </div>
+                  <Globe size={13} />
+                  <span>Website</span>
+                </a>
+              )}
+              <PermissionGate requireSuperAdmin>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => navigate(`/societies/${society.id}/edit`)}
+                >
+                  Edit
+                </Button>
+                <Button
+                  variant={isCurrentlyActive ? "danger" : "secondary"}
+                  size="sm"
+                  onClick={() => setConfirmOpen(true)}
+                >
+                  {isCurrentlyActive ? "Retire" : "Restore"}
+                </Button>
+              </PermissionGate>
+            </div>
+          )
+        }
+        sidePanel={
+          society && (
+            <section className="border border-hairline rounded-md bg-surface p-5 flex flex-col gap-3">
+              <h2 className="text-section text-ink">Summary</h2>
+              <dl className="flex flex-col gap-2 text-body-sm">
+                <div className="flex justify-between items-center gap-2">
+                  <dt className="text-ink-muted">Status</dt>
+                  <dd>
+                    <Badge variant={isCurrentlyActive ? "success" : "danger"}>
+                      {isCurrentlyActive ? "Active" : "Retired"}
+                    </Badge>
+                  </dd>
                 </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-ink-muted">Short code</dt>
+                  <dd className="text-ink font-medium text-right">
+                    {society.shortName || "—"}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-ink-muted">Type</dt>
+                  <dd className="text-ink capitalize text-right">
+                    {formatStatus(society.type || "SOCIETY")}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-ink-muted">Created</dt>
+                  <dd className="text-ink-secondary tabular-nums text-right">
+                    {formatDate(society.createdAt)}
+                  </dd>
+                </div>
+              </dl>
+            </section>
+          )
+        }
+      >
+        {society && (
+          <>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <StatTile
+                label="Members"
+                value={memberCount}
+                icon={<Users size={16} />}
+              />
+              <StatTile
+                label="Allocated budget"
+                value={`₹${allocatedBudget.toLocaleString()}`}
+                icon={<IndianRupee size={16} />}
+              />
+              <StatTile
+                label="Current balance"
+                value={`₹${currentBalance.toLocaleString()}`}
+                icon={<Wallet size={16} />}
+              />
+              <StatTile
+                label="Linked activities"
+                value={events.length + projects.length + reports.length}
+                icon={<Calendar size={16} />}
+              />
+            </div>
+
+            <div className="flex items-center gap-1 border-b border-hairline overflow-x-auto no-scrollbar">
+              {tabs.map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setActiveTab(tab.key)}
+                  className={`px-3 py-2 text-body-sm font-medium border-b-2 whitespace-nowrap -mb-px ${
+                    activeTab === tab.key
+                      ? "border-primary text-primary"
+                      : "border-transparent text-ink-muted hover:text-ink"
+                  }`}
+                >
+                  {tab.label}
+                </button>
               ))}
             </div>
-          ) : (
-            <EmptyState
-              className="border-0 py-6"
-              icon={<Users size={20} />}
-              title="No office bearers listed"
-              description="Office bearers for this society have not been added yet."
-            />
-          )}
-        </section>
+
+            {activeTab === "overview" && (
+              <section className="border border-hairline rounded-md bg-surface p-5">
+                <h2 className="text-section text-ink mb-2">About</h2>
+                <p className="text-body-sm text-ink-secondary leading-relaxed whitespace-pre-line">
+                  {society.description || "No description provided."}
+                </p>
+              </section>
+            )}
+
+            {activeTab === "events" && (
+              <div className="flex flex-col gap-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-section text-ink">Events</h2>
+                  <PermissionGate module="events" action="write">
+                    <Button size="sm" onClick={() => navigate("/events/new")}>
+                      New event
+                    </Button>
+                  </PermissionGate>
+                </div>
+                <DataTable
+                  columns={eventColumns}
+                  data={events}
+                  onRowClick={(e: Event) =>
+                    navigate(`/events/${e.slug || slugify(e.title)}`)
+                  }
+                  emptyState={
+                    <EmptyState
+                      className="border-0 py-8"
+                      icon={<Calendar size={20} />}
+                      title="No events for this society"
+                      description="Events associated with this society will appear here."
+                    />
+                  }
+                />
+              </div>
+            )}
+
+            {activeTab === "projects" && (
+              <div className="flex flex-col gap-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-section text-ink">Projects</h2>
+                  <PermissionGate module="projects" action="write">
+                    <Button size="sm" onClick={() => navigate("/projects/new")}>
+                      New project
+                    </Button>
+                  </PermissionGate>
+                </div>
+                <DataTable
+                  columns={projectColumns}
+                  data={projects}
+                  onRowClick={(p: Project) =>
+                    navigate(`/projects/${p.slug || slugify(p.title)}`)
+                  }
+                  emptyState={
+                    <EmptyState
+                      className="border-0 py-8"
+                      icon={<FolderKanban size={20} />}
+                      title="No projects for this society"
+                      description="Projects associated with this society will appear here."
+                    />
+                  }
+                />
+              </div>
+            )}
+
+            {activeTab === "reports" && (
+              <div className="flex flex-col gap-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-section text-ink">Reports</h2>
+                  <PermissionGate module="reports" action="write">
+                    <Button size="sm" onClick={() => navigate("/reports/new")}>
+                      New report
+                    </Button>
+                  </PermissionGate>
+                </div>
+                <DataTable
+                  columns={reportColumns}
+                  data={reports}
+                  onRowClick={(r: Report) =>
+                    navigate(`/reports/${r.slug || slugify(r.title)}`)
+                  }
+                  emptyState={
+                    <EmptyState
+                      className="border-0 py-8"
+                      icon={<FileText size={20} />}
+                      title="No reports for this society"
+                      description="Reports submitted for this society will appear here."
+                    />
+                  }
+                />
+              </div>
+            )}
+
+            {activeTab === "bearings" && (
+              <section className="border border-hairline rounded-md bg-surface p-5">
+                <h2 className="text-section text-ink mb-3">Office bearers</h2>
+                {society.officeBearers && society.officeBearers.length > 0 ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {society.officeBearers.map((ob, i) => (
+                      <div
+                        key={i}
+                        className="p-3.5 rounded-md border border-hairline bg-canvas-soft flex items-start gap-3"
+                      >
+                        <div className="w-8 h-8 rounded-md bg-primary-soft text-primary font-semibold text-body-sm flex items-center justify-center shrink-0">
+                          {ob.name?.[0] || "O"}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-body-sm font-medium text-ink truncate">
+                            {ob.name}
+                          </p>
+                          <p className="text-caption text-primary truncate">
+                            {ob.position}
+                          </p>
+                          {ob.email && (
+                            <p className="text-caption text-ink-muted truncate mt-0.5">
+                              {ob.email}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <EmptyState
+                    className="border-0 py-6"
+                    icon={<Users size={20} />}
+                    title="No office bearers listed"
+                    description="Office bearers for this society have not been added yet."
+                  />
+                )}
+              </section>
+            )}
+          </>
+        )}
+      </DetailPageLayout>
+
+      {society && (
+        <ConfirmModal
+          isOpen={confirmOpen}
+          onClose={() => setConfirmOpen(false)}
+          onConfirm={handleToggleStatus}
+          title={isCurrentlyActive ? "Retire society" : "Restore society"}
+          description={
+            isCurrentlyActive
+              ? `Retire ${society.name}? It will be hidden from active unit lists until restored.`
+              : `Restore ${society.name} to active unit lists?`
+          }
+          confirmLabel={isCurrentlyActive ? "Retire" : "Restore"}
+          variant={isCurrentlyActive ? "danger" : "primary"}
+          loading={togglingStatus}
+        />
       )}
-    </div>
+    </>
   );
 }

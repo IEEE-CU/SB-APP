@@ -1,24 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import {
-  AlertCircle,
-  ArrowLeft,
-  Calendar,
-  CheckCircle,
-  MapPin,
-  Tag,
-  Users,
-} from "lucide-react";
+import { Calendar, CheckCircle, MapPin, Tag, Users } from "lucide-react";
 import toast from "react-hot-toast";
 import { eventService } from "@/services/events";
+import { Badge, Button, ConfirmModal, EmptyState } from "@/components/ui";
 import {
-  Badge,
-  Button,
-  EmptyState,
-  LoadingSpinner,
-  PageHeader,
-} from "@/components/ui";
+  DetailPageLayout,
+  classifyLoadError,
+} from "@/components/layout/PageLayouts";
 import PermissionGate from "@/components/PermissionGate";
+import { useBreadcrumbLabel } from "@/store/breadcrumbStore";
 import { slugify } from "@/utils/slug";
 import {
   extractServerError,
@@ -35,14 +26,26 @@ export default function EventDetailPage() {
 
   const [event, setEvent] = useState<Event | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadStatus, setLoadStatus] = useState<
+    "ready" | "not-found" | "forbidden" | "error"
+  >("ready");
   const [error, setError] = useState<string | null>(null);
   const [registering, setRegistering] = useState(false);
   const [isRegistered, setIsRegistered] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  useBreadcrumbLabel(slug, event?.title, "Event");
 
   const loadEvent = useCallback(async () => {
-    if (!slug) return;
+    if (!slug) {
+      setLoadStatus("not-found");
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
+    setLoadStatus("ready");
     try {
       const listRes = await eventService.getEvents(1, 100);
       const found = listRes.data.data.find(
@@ -50,9 +53,17 @@ export default function EventDetailPage() {
       );
       const targetId = found ? found.id : slug;
       const res = await eventService.getEvent(targetId);
+      if (!res.data.data) {
+        setEvent(null);
+        setLoadStatus("not-found");
+        return;
+      }
       setEvent(res.data.data);
     } catch (err) {
-      setError(extractServerError(err, "Failed to load event."));
+      const classified = classifyLoadError(err, "Failed to load event.");
+      setLoadStatus(classified.status);
+      setError(classified.message);
+      setEvent(null);
     } finally {
       setLoading(false);
     }
@@ -90,229 +101,243 @@ export default function EventDetailPage() {
 
   const handleDelete = async () => {
     if (!event) return;
+    setDeleting(true);
     try {
       await eventService.deleteEvent(event.id);
       toast.success("Event deleted");
+      setConfirmDeleteOpen(false);
       navigate("/events");
     } catch (err) {
       toast.error(extractServerError(err, "Failed to delete event"));
+    } finally {
+      setDeleting(false);
     }
   };
 
-  if (loading) return <LoadingSpinner />;
-
-  if (error || !event) {
-    return (
-      <div className="flex flex-col gap-4 max-w-4xl">
-        <button
-          type="button"
-          onClick={() => navigate("/events")}
-          className="inline-flex items-center gap-1.5 text-body-sm text-ink-muted hover:text-ink w-fit"
-        >
-          <ArrowLeft size={15} />
-          <span>Back to events</span>
-        </button>
-        <div className="border border-hairline rounded-md bg-surface p-6 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-body-sm text-red-600">
-            <AlertCircle size={16} />
-            <span>{error || "Event not found."}</span>
-          </div>
-          <Button variant="secondary" size="sm" onClick={loadEvent}>
-            Retry
-          </Button>
-        </div>
-      </div>
-    );
-  }
-
-  const societyLabel = extractSocietyName(event.societyId, event.societyName);
-  const venueLabel = event.venue || event.location;
-  const typeLabel = event.eventType || event.type;
-  const participantCount = event.participants ?? event.capacity;
+  const societyLabel = event
+    ? extractSocietyName(event.societyId, event.societyName)
+    : "";
+  const venueLabel = event?.venue || event?.location;
+  const typeLabel = event?.eventType || event?.type;
+  const participantCount = event?.participants ?? event?.capacity;
 
   return (
-    <div className="flex flex-col gap-5 max-w-5xl">
-      <button
-        type="button"
-        onClick={() => navigate("/events")}
-        className="inline-flex items-center gap-1.5 text-body-sm text-ink-muted hover:text-ink w-fit"
-      >
-        <ArrowLeft size={15} />
-        <span>Back to events</span>
-      </button>
-
-      <PageHeader
-        title={event.title}
+    <>
+      <DetailPageLayout
+        backTo="/events"
+        backLabel="Back to events"
+        title={event?.title || "Event"}
+        fallbackTitle="Event"
+        loading={loading}
+        forbidden={loadStatus === "forbidden"}
+        notFound={loadStatus === "not-found" || (!loading && !error && !event)}
+        notFoundTitle="Event not found"
+        notFoundMessage="This event does not exist or is not accessible in your unit."
+        error={loadStatus === "error" ? error : null}
+        onRetry={loadEvent}
         actions={
-          <div className="flex items-center gap-2">
-            <Button
-              variant={isRegistered ? "secondary" : "primary"}
-              size="sm"
-              loading={registering}
-              disabled={isRegistered}
-              onClick={handleRegister}
-            >
-              {isRegistered ? (
-                <>
-                  <CheckCircle size={14} />
-                  <span>Registered</span>
-                </>
-              ) : (
-                <span>Register</span>
-              )}
-            </Button>
-            <PermissionGate module="events" action="write">
+          event && (
+            <div className="flex flex-wrap items-center gap-2">
               <Button
-                variant="secondary"
+                variant={isRegistered ? "secondary" : "primary"}
                 size="sm"
-                onClick={() =>
-                  navigate(`/events/${event.slug || slugify(event.title)}/edit`)
-                }
+                loading={registering}
+                disabled={isRegistered}
+                onClick={handleRegister}
               >
-                Edit
+                {isRegistered ? (
+                  <>
+                    <CheckCircle size={14} />
+                    <span>Registered</span>
+                  </>
+                ) : (
+                  <span>Register</span>
+                )}
               </Button>
-            </PermissionGate>
-            <PermissionGate module="events" action="delete">
-              <Button variant="danger" size="sm" onClick={handleDelete}>
-                Delete
-              </Button>
-            </PermissionGate>
-          </div>
-        }
-      />
-
-      {/* Metadata strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="border border-hairline rounded-md bg-surface p-3.5 flex items-start gap-2.5">
-          <Calendar size={16} className="text-primary mt-0.5 shrink-0" />
-          <div className="min-w-0">
-            <p className="text-caption text-ink-muted">Date & time</p>
-            <p className="text-body-sm font-medium text-ink truncate">
-              {formatDate(event.date)}
-              {event.time ? ` · ${event.time}` : ""}
-            </p>
-          </div>
-        </div>
-
-        <div className="border border-hairline rounded-md bg-surface p-3.5 flex items-start gap-2.5">
-          <MapPin size={16} className="text-primary mt-0.5 shrink-0" />
-          <div className="min-w-0">
-            <p className="text-caption text-ink-muted">Location</p>
-            <p className="text-body-sm font-medium text-ink truncate">
-              {venueLabel || "—"}
-            </p>
-          </div>
-        </div>
-
-        <div className="border border-hairline rounded-md bg-surface p-3.5 flex items-start gap-2.5">
-          <Users size={16} className="text-primary mt-0.5 shrink-0" />
-          <div className="min-w-0">
-            <p className="text-caption text-ink-muted">Expected participants</p>
-            <p className="text-body-sm font-medium text-ink tabular-nums">
-              {participantCount !== undefined ? participantCount : "—"}
-            </p>
-          </div>
-        </div>
-
-        <div className="border border-hairline rounded-md bg-surface p-3.5 flex items-start gap-2.5">
-          <Tag size={16} className="text-primary mt-0.5 shrink-0" />
-          <div className="min-w-0">
-            <p className="text-caption text-ink-muted">Status & type</p>
-            <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-              <Badge variant={statusBadgeVariant(event.status)}>
-                <span className="capitalize">{formatStatus(event.status)}</span>
-              </Badge>
-              {typeLabel && (
-                <span className="text-caption text-ink-secondary">
-                  {typeLabel}
-                </span>
-              )}
+              <PermissionGate module="events" action="write">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    navigate(
+                      `/events/${event.slug || slugify(event.title)}/edit`,
+                    )
+                  }
+                >
+                  Edit
+                </Button>
+              </PermissionGate>
+              <PermissionGate module="events" action="delete">
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() => setConfirmDeleteOpen(true)}
+                >
+                  Delete
+                </Button>
+              </PermissionGate>
             </div>
-          </div>
-        </div>
-      </div>
+          )
+        }
+        sidePanel={
+          event && (
+            <section className="border border-hairline rounded-md bg-surface p-5 flex flex-col gap-3">
+              <h2 className="text-section text-ink">Details</h2>
+              <dl className="flex flex-col gap-2 text-body-sm">
+                <div className="flex justify-between gap-2">
+                  <dt className="text-ink-muted">Society</dt>
+                  <dd className="text-ink font-medium text-right">
+                    {societyLabel || "—"}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-ink-muted">Type</dt>
+                  <dd className="text-ink font-medium text-right">
+                    {typeLabel || "—"}
+                  </dd>
+                </div>
+                <div className="flex justify-between items-center gap-2">
+                  <dt className="text-ink-muted">Status</dt>
+                  <dd>
+                    <Badge variant={statusBadgeVariant(event.status)}>
+                      <span className="capitalize">
+                        {formatStatus(event.status)}
+                      </span>
+                    </Badge>
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-ink-muted">Created</dt>
+                  <dd className="text-ink-secondary text-right tabular-nums">
+                    {formatDate(event.createdAt)}
+                  </dd>
+                </div>
+              </dl>
+            </section>
+          )
+        }
+      >
+        {event && (
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="border border-hairline rounded-md bg-surface p-3.5 flex items-start gap-2.5">
+                <Calendar size={16} className="text-primary mt-0.5 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-caption text-ink-muted">Date & time</p>
+                  <p className="text-body-sm font-medium text-ink truncate">
+                    {formatDate(event.date)}
+                    {event.time ? ` · ${event.time}` : ""}
+                  </p>
+                </div>
+              </div>
 
-      {/* Main content */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2 flex flex-col gap-4">
-          <section className="border border-hairline rounded-md bg-surface p-5">
-            <h2 className="text-section text-ink mb-2">About this event</h2>
-            <p className="text-body-sm text-ink-secondary leading-relaxed whitespace-pre-line">
-              {event.description || "No description provided."}
-            </p>
-          </section>
+              <div className="border border-hairline rounded-md bg-surface p-3.5 flex items-start gap-2.5">
+                <MapPin size={16} className="text-primary mt-0.5 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-caption text-ink-muted">Location</p>
+                  <p className="text-body-sm font-medium text-ink truncate">
+                    {venueLabel || "—"}
+                  </p>
+                </div>
+              </div>
 
-          <section className="border border-hairline rounded-md bg-surface p-5">
-            <h2 className="text-section text-ink mb-3">Speakers</h2>
-            {event.speakers && event.speakers.length > 0 ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {event.speakers.map((sp, idx) => (
-                  <div
-                    key={sp.id || idx}
-                    className="p-3 rounded-md border border-hairline bg-canvas-soft flex items-start gap-3"
-                  >
-                    <div className="w-8 h-8 rounded-md bg-primary-soft text-primary font-semibold text-body-sm flex items-center justify-center shrink-0">
-                      {sp.name?.[0] || "S"}
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-body-sm font-medium text-ink truncate">
-                        {sp.name}
-                      </p>
-                      {(sp.designation || sp.role) && (
-                        <p className="text-caption text-primary truncate">
-                          {sp.designation || sp.role}
-                        </p>
-                      )}
-                      {sp.organization && (
-                        <p className="text-caption text-ink-muted truncate">
-                          {sp.organization}
-                        </p>
-                      )}
-                      {sp.presentationTitle && (
-                        <p className="text-caption text-ink-secondary mt-1">
-                          {sp.presentationTitle}
-                        </p>
-                      )}
-                    </div>
+              <div className="border border-hairline rounded-md bg-surface p-3.5 flex items-start gap-2.5">
+                <Users size={16} className="text-primary mt-0.5 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-caption text-ink-muted">
+                    Expected participants
+                  </p>
+                  <p className="text-body-sm font-medium text-ink tabular-nums">
+                    {participantCount !== undefined ? participantCount : "—"}
+                  </p>
+                </div>
+              </div>
+
+              <div className="border border-hairline rounded-md bg-surface p-3.5 flex items-start gap-2.5">
+                <Tag size={16} className="text-primary mt-0.5 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-caption text-ink-muted">Status & type</p>
+                  <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                    <Badge variant={statusBadgeVariant(event.status)}>
+                      <span className="capitalize">
+                        {formatStatus(event.status)}
+                      </span>
+                    </Badge>
+                    {typeLabel && (
+                      <span className="text-caption text-ink-secondary">
+                        {typeLabel}
+                      </span>
+                    )}
                   </div>
-                ))}
+                </div>
               </div>
-            ) : (
-              <EmptyState
-                className="border-0 py-6"
-                title="No speakers listed"
-                description="Speakers added to this event will appear here."
-              />
-            )}
-          </section>
-        </div>
+            </div>
 
-        <aside className="flex flex-col gap-4">
-          <section className="border border-hairline rounded-md bg-surface p-5 flex flex-col gap-3">
-            <h2 className="text-section text-ink">Details</h2>
-            <dl className="flex flex-col gap-2 text-body-sm">
-              <div className="flex justify-between gap-2">
-                <dt className="text-ink-muted">Society</dt>
-                <dd className="text-ink font-medium text-right">
-                  {societyLabel || "—"}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-2">
-                <dt className="text-ink-muted">Type</dt>
-                <dd className="text-ink font-medium text-right">
-                  {typeLabel || "—"}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-2">
-                <dt className="text-ink-muted">Created</dt>
-                <dd className="text-ink-secondary text-right tabular-nums">
-                  {formatDate(event.createdAt)}
-                </dd>
-              </div>
-            </dl>
-          </section>
-        </aside>
-      </div>
-    </div>
+            <section className="border border-hairline rounded-md bg-surface p-5">
+              <h2 className="text-section text-ink mb-2">About this event</h2>
+              <p className="text-body-sm text-ink-secondary leading-relaxed whitespace-pre-line">
+                {event.description || "No description provided."}
+              </p>
+            </section>
+
+            <section className="border border-hairline rounded-md bg-surface p-5">
+              <h2 className="text-section text-ink mb-3">Speakers</h2>
+              {event.speakers && event.speakers.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {event.speakers.map((sp, idx) => (
+                    <div
+                      key={sp.id || idx}
+                      className="p-3 rounded-md border border-hairline bg-canvas-soft flex items-start gap-3"
+                    >
+                      <div className="w-8 h-8 rounded-md bg-primary-soft text-primary font-semibold text-body-sm flex items-center justify-center shrink-0">
+                        {sp.name?.[0] || "S"}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-body-sm font-medium text-ink truncate">
+                          {sp.name}
+                        </p>
+                        {(sp.designation || sp.role) && (
+                          <p className="text-caption text-primary truncate">
+                            {sp.designation || sp.role}
+                          </p>
+                        )}
+                        {sp.organization && (
+                          <p className="text-caption text-ink-muted truncate">
+                            {sp.organization}
+                          </p>
+                        )}
+                        {sp.presentationTitle && (
+                          <p className="text-caption text-ink-secondary mt-1">
+                            {sp.presentationTitle}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <EmptyState
+                  className="border-0 py-6"
+                  title="No speakers listed"
+                  description="Speakers added to this event will appear here."
+                />
+              )}
+            </section>
+          </>
+        )}
+      </DetailPageLayout>
+
+      {event && (
+        <ConfirmModal
+          isOpen={confirmDeleteOpen}
+          onClose={() => setConfirmDeleteOpen(false)}
+          onConfirm={handleDelete}
+          title="Delete event"
+          description={`Delete "${event.title}"? This action cannot be undone.`}
+          confirmLabel="Delete"
+          loading={deleting}
+        />
+      )}
+    </>
   );
 }
