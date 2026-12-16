@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Building2, CircleDot, FolderKanban } from "lucide-react";
+import {
+  Building2,
+  CalendarDays,
+  CircleDot,
+  FolderKanban,
+  IndianRupee,
+  Landmark,
+} from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -9,9 +16,12 @@ import { projectService } from "@/services/projects";
 import {
   CreateLayout,
   DatePicker,
-  Input,
   SelectChip,
-  Textarea,
+  DocumentTextarea,
+  Property,
+  PropertyInput,
+  PropertyList,
+  Section,
 } from "@/components/ui";
 import { classifyLoadError } from "@/components/layout/PageLayouts";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -275,83 +285,101 @@ export default function ProjectFormPage() {
         ...register("title"),
       }}
       titleError={errors.title?.message}
-      chips={
-        <>
-          <SelectChip
-            label="Unit"
-            placeholder="Select unit"
-            icon={<Building2 size={13} />}
-            value={watchSocietyId || ""}
-            options={societyOptions}
-            disabled={isEdit || (!seesAll && societies.length <= 1)}
-            error={errors.societyId?.message}
-            onChange={(val) =>
-              setValue("societyId", val, { shouldValidate: true })
-            }
-          />
-          <SelectChip
-            label="Category"
-            icon={<FolderKanban size={13} />}
-            value={watchCategory || "TECHNICAL_PROJECT"}
-            options={categoryOptions}
-            error={errors.category?.message}
-            onChange={(val) =>
-              setValue("category", val as ProjectCategory, {
-                shouldValidate: true,
-              })
-            }
-          />
-          <DatePicker
-            id="project-start-date"
-            label="Start date"
-            placeholder="Start date"
-            value={watchStartDate || ""}
-            clearable={false}
-            error={errors.startDate?.message}
-            onChange={(val) =>
-              setValue("startDate", val, { shouldValidate: true })
-            }
-          />
-          <SelectChip
-            label="Status"
-            icon={<CircleDot size={13} />}
-            value={watchStatus || "PROPOSED"}
-            options={statusOptions}
-            error={errors.status?.message}
-            onChange={(val) =>
-              setValue("status", val as ProjectStatus, { shouldValidate: true })
-            }
-          />
-        </>
+      properties={
+        <PropertyList>
+          <Property label="Unit" icon={<Building2 size={14} />}>
+            <SelectChip
+              label="Unit"
+              placeholder="Select unit"
+              icon={<Building2 size={13} />}
+              value={watchSocietyId || ""}
+              options={societyOptions}
+              disabled={isEdit || (!seesAll && societies.length <= 1)}
+              error={errors.societyId?.message}
+              onChange={(val) =>
+                setValue("societyId", val, { shouldValidate: true })
+              }
+            />
+          </Property>
+          <Property label="Category" icon={<FolderKanban size={14} />}>
+            <SelectChip
+              label="Category"
+              icon={<FolderKanban size={13} />}
+              value={watchCategory || "TECHNICAL_PROJECT"}
+              options={categoryOptions}
+              error={errors.category?.message}
+              onChange={(val) =>
+                setValue("category", val as ProjectCategory, {
+                  shouldValidate: true,
+                })
+              }
+            />
+          </Property>
+          <Property label="Start date *" icon={<CalendarDays size={14} />}>
+            <DatePicker
+              id="project-start-date"
+              label="Start date"
+              placeholder="Start date"
+              value={watchStartDate || ""}
+              clearable={false}
+              error={errors.startDate?.message}
+              onChange={(val) =>
+                setValue("startDate", val, { shouldValidate: true })
+              }
+            />
+          </Property>
+          <Property label="Status" icon={<CircleDot size={14} />}>
+            <SelectChip
+              label="Status"
+              icon={<CircleDot size={13} />}
+              value={watchStatus || "PROPOSED"}
+              options={statusOptions}
+              error={errors.status?.message}
+              onChange={(val) =>
+                setValue("status", val as ProjectStatus, {
+                  shouldValidate: true,
+                })
+              }
+            />
+          </Property>
+          <Property
+            label="Sanctioned by *"
+            icon={<Landmark size={14} />}
+            htmlFor="project-sanctioning-body"
+            error={errors.sanctioningBody?.message}
+          >
+            <PropertyInput
+              id="project-sanctioning-body"
+              placeholder="e.g. IEEE Region 10"
+              {...register("sanctioningBody")}
+            />
+          </Property>
+          <Property
+            label="Amount (₹) *"
+            icon={<IndianRupee size={14} />}
+            htmlFor="project-amount"
+            error={errors.amountSanctioned?.message}
+          >
+            <PropertyInput
+              id="project-amount"
+              type="number"
+              min={0}
+              step="any"
+              {...register("amountSanctioned")}
+            />
+          </Property>
+        </PropertyList>
       }
     >
-      <Textarea
-        id="project-description"
-        label="Description *"
-        rows={6}
-        placeholder="Overview of project goals and outcomes..."
-        error={errors.description?.message}
-        {...register("description")}
-      />
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <Input
-          id="project-sanctioning-body"
-          label="Sanctioning body *"
-          placeholder="e.g. IEEE Region 10"
-          error={errors.sanctioningBody?.message}
-          {...register("sanctioningBody")}
+      <Section title="About this project">
+        <DocumentTextarea
+          id="project-description"
+          aria-label="Description"
+          placeholder="Goals, scope and expected outcomes."
+          error={errors.description?.message}
+          {...register("description")}
         />
-        <Input
-          id="project-amount"
-          type="number"
-          min={0}
-          step="any"
-          label="Amount sanctioned (₹) *"
-          error={errors.amountSanctioned?.message}
-          {...register("amountSanctioned")}
-        />
-      </div>
+      </Section>
     </CreateLayout>
   );
 }

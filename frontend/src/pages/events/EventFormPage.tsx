@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Building2, Plus, Tag, Trash2 } from "lucide-react";
+import {
+  Building2,
+  CalendarDays,
+  Clock,
+  MapPin,
+  Plus,
+  Tag,
+  Trash2,
+  Users,
+} from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -10,9 +19,13 @@ import {
   Button,
   CreateLayout,
   DatePicker,
+  DocumentTextarea,
   Input,
+  Property,
+  PropertyInput,
+  PropertyList,
+  Section,
   SelectChip,
-  Textarea,
 } from "@/components/ui";
 import { classifyLoadError } from "@/components/layout/PageLayouts";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -327,83 +340,97 @@ export default function EventFormPage() {
         ...register("title"),
       }}
       titleError={errors.title?.message}
-      footerLeft={
-        <span className="hidden sm:inline font-mono text-ink-faint truncate">
-          /events/{generatedSlug}
-        </span>
-      }
-      chips={
-        <>
-          <SelectChip
-            label="Unit"
-            placeholder="Select unit"
-            icon={<Building2 size={13} />}
-            value={watchSocietyId || ""}
-            options={societyOptions}
-            disabled={isEdit || (!seesAll && societies.length <= 1)}
-            error={errors.societyId?.message}
-            onChange={(val) =>
-              setValue("societyId", val, { shouldValidate: true })
-            }
-          />
-          <SelectChip
-            label="Type"
-            icon={<Tag size={13} />}
-            value={watchEventType || "Workshop"}
-            options={eventTypeOptions}
-            error={errors.eventType?.message}
-            onChange={(val) =>
-              setValue("eventType", val as EventType, { shouldValidate: true })
-            }
-          />
-          <DatePicker
-            id="event-date"
-            label="Date"
-            placeholder="Pick date"
-            value={watchDate || ""}
-            clearable={false}
-            error={errors.date?.message}
-            onChange={(val) => setValue("date", val, { shouldValidate: true })}
-          />
-        </>
+      properties={
+        <PropertyList>
+          <Property label="Unit" icon={<Building2 size={14} />}>
+            <SelectChip
+              label="Unit"
+              placeholder="Select unit"
+              icon={<Building2 size={13} />}
+              value={watchSocietyId || ""}
+              options={societyOptions}
+              disabled={isEdit || (!seesAll && societies.length <= 1)}
+              error={errors.societyId?.message}
+              onChange={(val) =>
+                setValue("societyId", val, { shouldValidate: true })
+              }
+            />
+          </Property>
+          <Property label="Type" icon={<Tag size={14} />}>
+            <SelectChip
+              label="Type"
+              icon={<Tag size={13} />}
+              value={watchEventType || "Workshop"}
+              options={eventTypeOptions}
+              error={errors.eventType?.message}
+              onChange={(val) =>
+                setValue("eventType", val as EventType, {
+                  shouldValidate: true,
+                })
+              }
+            />
+          </Property>
+          <Property label="Date" icon={<CalendarDays size={14} />}>
+            <DatePicker
+              id="event-date"
+              label="Date"
+              placeholder="Pick date"
+              value={watchDate || ""}
+              clearable={false}
+              error={errors.date?.message}
+              onChange={(val) =>
+                setValue("date", val, { shouldValidate: true })
+              }
+            />
+          </Property>
+          <Property
+            label="Start time"
+            icon={<Clock size={14} />}
+            htmlFor="event-time"
+          >
+            <PropertyInput id="event-time" type="time" {...register("time")} />
+          </Property>
+          <Property
+            label="Venue *"
+            icon={<MapPin size={14} />}
+            htmlFor="event-venue"
+            error={errors.venue?.message}
+          >
+            <PropertyInput
+              id="event-venue"
+              placeholder="Add a venue"
+              {...register("venue")}
+            />
+          </Property>
+          <Property
+            label="Participants *"
+            icon={<Users size={14} />}
+            htmlFor="event-participants"
+            error={errors.participants?.message}
+          >
+            <PropertyInput
+              id="event-participants"
+              type="number"
+              min={0}
+              {...register("participants")}
+            />
+          </Property>
+        </PropertyList>
       }
     >
-      <Textarea
-        id="event-description"
-        label="Description *"
-        rows={5}
-        placeholder="Session goals, agenda, and prerequisites..."
-        error={errors.description?.message}
-        {...register("description")}
-      />
+      <Section title="About this event">
+        <DocumentTextarea
+          id="event-description"
+          aria-label="Description"
+          placeholder="What is the session about? Add goals, agenda and prerequisites."
+          error={errors.description?.message}
+          {...register("description")}
+        />
+      </Section>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <Input
-          id="event-venue"
-          label="Venue *"
-          placeholder="e.g. Central Campus Auditorium"
-          error={errors.venue?.message}
-          {...register("venue")}
-        />
-        <Input
-          id="event-time"
-          type="time"
-          label="Start time"
-          {...register("time")}
-        />
-        <Input
-          id="event-participants"
-          type="number"
-          min={0}
-          label="Expected participants *"
-          error={errors.participants?.message}
-          {...register("participants")}
-        />
-      </div>
-
-      <div className="flex flex-col gap-3 pt-2 border-t border-hairline">
-        <div className="flex items-center justify-between">
-          <span className="text-section text-ink">Speakers</span>
+      <Section
+        title="Speakers"
+        action={
           <Button
             type="button"
             variant="secondary"
@@ -413,14 +440,16 @@ export default function EventFormPage() {
             <Plus size={14} />
             <span>Add speaker</span>
           </Button>
-        </div>
-
+        }
+      >
         {speakerError && (
           <p className="text-caption text-red-600">{speakerError}</p>
         )}
 
         {speakers.length === 0 ? (
-          <p className="text-caption text-ink-muted">No speakers added yet.</p>
+          <p className="rounded-md border border-dashed border-hairline px-4 py-3 text-caption text-ink-muted">
+            Optional. Add anyone presenting at this event.
+          </p>
         ) : (
           <div className="flex flex-col gap-3">
             {speakers.map((sp, i) => (
@@ -477,7 +506,7 @@ export default function EventFormPage() {
             ))}
           </div>
         )}
-      </div>
+      </Section>
     </CreateLayout>
   );
 }

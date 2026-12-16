@@ -7,6 +7,7 @@ import { z } from "zod";
 import toast from "react-hot-toast";
 import { reportService } from "@/services/reports";
 import { CreateLayout, RichTextEditor, SelectChip } from "@/components/ui";
+import { Property, PropertyList, Section } from "@/components/ui";
 import { classifyLoadError } from "@/components/layout/PageLayouts";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useHeldSocieties } from "@/hooks/useHeldSocieties";
@@ -229,55 +230,64 @@ export default function ReportFormPage() {
         ...register("title"),
       }}
       titleError={errors.title?.message}
-      chips={
-        <>
-          <SelectChip
-            label="Unit"
-            placeholder="Select unit"
-            icon={<Building2 size={13} />}
-            value={watchSocietyId || ""}
-            options={societyOptions}
-            disabled={isEdit || (!seesAll && societies.length <= 1)}
-            error={errors.societyId?.message}
-            onChange={(val) =>
-              setValue("societyId", val, { shouldValidate: true })
-            }
-          />
-          <SelectChip
-            label="Category"
-            icon={<Tag size={13} />}
-            value={watchType || "general"}
-            options={typeOptions}
-            error={errors.type?.message}
-            onChange={(val) =>
-              setValue("type", val as "general" | "financial" | "activity", {
-                shouldValidate: true,
-              })
-            }
-          />
-          {isEdit && (
+      properties={
+        <PropertyList>
+          <Property label="Unit" icon={<Building2 size={14} />}>
             <SelectChip
-              label="Status"
-              icon={<CircleDot size={13} />}
-              value={reportStatus}
-              options={statusOptions}
+              label="Unit"
+              placeholder="Select unit"
+              icon={<Building2 size={13} />}
+              value={watchSocietyId || ""}
+              options={societyOptions}
+              disabled={isEdit || (!seesAll && societies.length <= 1)}
+              error={errors.societyId?.message}
               onChange={(val) =>
-                setReportStatus(val === "DRAFT" ? "DRAFT" : "SUBMITTED")
+                setValue("societyId", val, { shouldValidate: true })
               }
             />
+          </Property>
+          <Property label="Category" icon={<Tag size={14} />}>
+            <SelectChip
+              label="Category"
+              icon={<Tag size={13} />}
+              value={watchType || "general"}
+              options={typeOptions}
+              error={errors.type?.message}
+              onChange={(val) =>
+                setValue("type", val as "general" | "financial" | "activity", {
+                  shouldValidate: true,
+                })
+              }
+            />
+          </Property>
+          {isEdit && (
+            <Property label="Status" icon={<CircleDot size={14} />}>
+              <SelectChip
+                label="Status"
+                icon={<CircleDot size={13} />}
+                value={reportStatus}
+                options={statusOptions}
+                onChange={(val) =>
+                  setReportStatus(val === "DRAFT" ? "DRAFT" : "SUBMITTED")
+                }
+              />
+            </Property>
           )}
-        </>
+        </PropertyList>
       }
     >
-      <RichTextEditor
-        id="report-content"
-        label="Report body *"
-        value={contentValue || ""}
-        onChange={(html) => setValue("content", html, { shouldValidate: true })}
-        placeholder="Write report details, financial line items, or executive summary..."
-        error={errors.content?.message}
-        minHeight={260}
-      />
+      <Section title="Report">
+        <RichTextEditor
+          id="report-content"
+          value={contentValue || ""}
+          onChange={(html) =>
+            setValue("content", html, { shouldValidate: true })
+          }
+          placeholder="Write report details, financial line items, or executive summary..."
+          error={errors.content?.message}
+          minHeight={360}
+        />
+      </Section>
     </CreateLayout>
   );
 }

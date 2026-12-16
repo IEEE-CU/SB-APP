@@ -171,7 +171,7 @@ export function RichTextEditor({
         <div
           role="toolbar"
           aria-label="Text formatting"
-          className="flex flex-wrap items-center gap-0.5 px-2 py-1.5 border-b border-hairline bg-canvas-soft"
+          className="sticky top-0 z-[1] flex flex-wrap items-center gap-0.5 px-2 py-1.5 border-b border-hairline bg-canvas-soft"
         >
           <button
             type="button"
@@ -313,7 +313,7 @@ export function RichTextEditor({
           {isEmpty && (
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute top-3 left-3 right-3 text-body-sm text-ink-faint select-none"
+              className="pointer-events-none absolute top-3 left-4 right-4 text-body-sm text-ink-faint select-none"
             >
               {placeholder}
             </div>
@@ -329,7 +329,7 @@ export function RichTextEditor({
             onInput={emitChange}
             onBlur={emitChange}
             style={{ minHeight }}
-            className="p-3 text-body-sm text-ink outline-none prose prose-sm max-w-none dark:prose-invert [&_h2]:text-[16px] [&_h2]:font-semibold [&_h2]:mt-3 [&_h2]:mb-1.5 [&_h3]:text-[14px] [&_h3]:font-semibold [&_h3]:mt-2.5 [&_h3]:mb-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_a]:text-primary [&_a]:underline"
+            className="px-4 py-3 leading-relaxed text-body-sm text-ink outline-none prose prose-sm max-w-none dark:prose-invert [&_h2]:text-[16px] [&_h2]:font-semibold [&_h2]:mt-3 [&_h2]:mb-1.5 [&_h3]:text-[14px] [&_h3]:font-semibold [&_h3]:mt-2.5 [&_h3]:mb-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_a]:text-primary [&_a]:underline"
           />
         </div>
       </div>
