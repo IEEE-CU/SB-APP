@@ -6,16 +6,32 @@ const UserRole = require("../../models/UserRole");
 const { invalidateCache } = require("../../services/resolvePermissions");
 const { logAudit } = require("../../services/auditLogger");
 
+/** "cs-webmaster", "sb-chair-elect": how a person's position is written. */
+const roleKey = (roleName, shortName) => {
+  if (!roleName) return null;
+  const position = roleName.replace(/^(society|sb)_/, "").replace(/_/g, "-");
+  if (!roleName.startsWith("society_")) return roleName.replace(/_/g, "-");
+  const society = String(shortName || "society")
+    .toLowerCase()
+    .replace(/^ieee\s+/, "")
+    .replace(/\s+/g, "-");
+  return `${society}-${position}`;
+};
+
 const fail = (res, status, code, message) =>
   res.status(status).json({ success: false, error: { code, message } });
 
 /** GET /user-roles - every user with their current role and society. */
 const listUserRoles = async (req, res, next) => {
   try {
-    const [users, assignments] = await Promise.all([
+    const [users, assignments, societies] = await Promise.all([
       User.find({}).select("name email").sort({ name: 1 }).lean(),
       UserRole.find({}).populate("role").lean(),
+      Society.find({}).select("shortName").lean(),
     ]);
+    const shortNames = new Map(
+      societies.map((s) => [String(s._id), s.shortName]),
+    );
     const byUser = new Map(assignments.map((a) => [String(a.user), a]));
     res.json({
       success: true,
@@ -27,6 +43,7 @@ const listUserRoles = async (req, res, next) => {
           email: u.email,
           role: a?.role?.name || null,
           societyId: a?.society ? String(a.society) : null,
+          roleKey: roleKey(a?.role?.name, shortNames.get(String(a?.society))),
         };
       }),
     });

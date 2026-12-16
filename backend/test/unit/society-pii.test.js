@@ -76,16 +76,19 @@ const chain = (value) => {
 };
 
 beforeEach(() => {
-  docs = { [OWN]: makeSociety(OWN, "OWN"), [OTHER]: makeSociety(OTHER, "OTHER") };
+  docs = {
+    [OWN]: makeSociety(OWN, "OWN"),
+    [OTHER]: makeSociety(OTHER, "OTHER"),
+  };
   realFind = Society.find;
   realFindById = Society.findById;
   realCount = Society.countDocuments;
   realAggregate = Transaction.aggregate;
 
   // Fresh copies per query, as a real query would produce.
-  Society.find = () => chain(Object.values(docs).map((d) => structuredClone(d)));
-  Society.findById = (id) =>
-    chain(docs[id] ? structuredClone(docs[id]) : null);
+  Society.find = () =>
+    chain(Object.values(docs).map((d) => structuredClone(d)));
+  Society.findById = (id) => chain(docs[id] ? structuredClone(docs[id]) : null);
   Society.countDocuments = async () => Object.keys(docs).length;
   Transaction.aggregate = async () => [];
 });
@@ -141,7 +144,11 @@ test("AUD-025: list omits members and phones for other societies, keeps public b
   const res = await get("/", { user: obOf(OWN) });
   const other = res.body.data.find((s) => s._id === OTHER);
 
-  assert.equal("members" in other, false, "members present for another society");
+  assert.equal(
+    "members" in other,
+    false,
+    "members present for another society",
+  );
   assert.equal(hasMemberPii(other), false);
   assert.equal(hasPhones(other), false);
   assert.deepEqual(
@@ -151,7 +158,10 @@ test("AUD-025: list omits members and phones for other societies, keeps public b
       ["OTHER Secretary", "Secretary", "sec@OTHER.example"],
     ],
   );
-  assert.equal(other.officeBearers.every((o) => !("phone" in o)), true);
+  assert.equal(
+    other.officeBearers.every((o) => !("phone" in o)),
+    true,
+  );
 });
 
 test("AUD-025: detail omits members and phones for a cross-society caller", async () => {
@@ -209,7 +219,10 @@ test("own-society caller keeps roster and phones in list (own entry) while other
 
 test("own-society caller keeps full detail, members and office-bearer phones", async () => {
   const detail = await get("/:id", { user: obOf(OWN), params: { id: OWN } });
-  const members = await get("/:id/members", { user: obOf(OWN), params: { id: OWN } });
+  const members = await get("/:id/members", {
+    user: obOf(OWN),
+    params: { id: OWN },
+  });
   const bearers = await get("/:id/office-bearers", {
     user: obOf(OWN),
     params: { id: OWN },
@@ -225,7 +238,10 @@ test("own-society caller keeps full detail, members and office-bearer phones", a
 test("ADMIN keeps everything everywhere", async () => {
   const list = await get("/", { user: ADMIN });
   const detail = await get("/:id", { user: ADMIN, params: { id: OTHER } });
-  const members = await get("/:id/members", { user: ADMIN, params: { id: OTHER } });
+  const members = await get("/:id/members", {
+    user: ADMIN,
+    params: { id: OTHER },
+  });
   const bearers = await get("/:id/office-bearers", {
     user: ADMIN,
     params: { id: OTHER },
@@ -290,7 +306,7 @@ test("a society record with no identifier is redacted for non-admins", async () 
 
 // ---- unchanged behavior -------------------------------------------------------------
 
-test("non-sensitive fields, balance, ids and pagination metadata are unchanged", async () => {
+test("non-sensitive fields, ids and pagination metadata are unchanged", async () => {
   const res = await get("/", { user: obOf(OWN) });
   const other = res.body.data.find((s) => s._id === OTHER);
 
@@ -308,8 +324,10 @@ test("non-sensitive fields, balance, ids and pagination metadata are unchanged",
   assert.equal(other.shortName, "OTHER");
   assert.equal(other.description, "About OTHER");
   assert.equal(other.type, "SOCIETY");
-  assert.equal(other.budget, 100);
-  assert.equal(other.balance, 100);
+  // Money belongs to the society: another society's user sees neither figure.
+  assert.equal(other.budget, undefined);
+  assert.equal(other.balance, undefined);
+  assert.equal(res.body.data.find((s) => s._id === OWN).balance, 100);
   assert.equal(other.officeBearers[0].termYear, 2026);
   assert.equal(other.officeBearers[0]._id, `${OTHER}-ob1`);
 });

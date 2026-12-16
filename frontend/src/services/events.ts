@@ -15,4 +15,6 @@ export const eventService = {
   updateEvent: (id: string, data: UpdateEventPayload) =>
     api.patch<ApiResponse<Event>>(`/events/${id}`, data),
   deleteEvent: (id: string) => api.delete<ApiResponse<null>>(`/events/${id}`),
+  registerEvent: (id: string) =>
+    api.post<ApiResponse<unknown>>(`/events/${id}/register`),
 };

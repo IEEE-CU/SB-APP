@@ -1,124 +1,191 @@
-import { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import DOMPurify from 'dompurify';
-import { reportService } from '@/services/reports';
-import { Button, LoadingSpinner } from '@/components/ui';
-import { PageTransition, AnimatedCard, AnimatedBadge } from '@/components/ui/WatermelonMotion';
-import PermissionGate from '@/components/PermissionGate';
-import { ArrowLeft, Download, Printer, ShieldCheck, FileText, Calendar, Building } from 'lucide-react';
-import { slugify } from '@/utils/slug';
-import type { Report } from '@/types/models';
-import toast from 'react-hot-toast';
+import { useCallback, useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import DOMPurify from "dompurify";
+import {
+  AlertCircle,
+  ArrowLeft,
+  Building2,
+  Calendar,
+  FileText,
+  Printer,
+} from "lucide-react";
+import toast from "react-hot-toast";
+import { reportService } from "@/services/reports";
+import { Badge, Button, LoadingSpinner, PageHeader } from "@/components/ui";
+import PermissionGate from "@/components/PermissionGate";
+import { slugify } from "@/utils/slug";
+import {
+  extractServerError,
+  extractSocietyName,
+  formatDate,
+  formatStatus,
+  statusBadgeVariant,
+} from "@/lib/format";
+import type { PopulatedSocietyRef, Report } from "@/types/models";
 
 export default function ReportDetailPage() {
   const { slug } = useParams<{ slug: string }>();
-  const [report, setReport] = useState<Report | null>(null);
-  const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
 
-  useEffect(() => {
+  const [report, setReport] = useState<Report | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadReport = useCallback(async () => {
     if (!slug) return;
     setLoading(true);
-    reportService
-      .getReports(1, 100)
-      .then((res) => {
-        const found = res.data.data.find(
-          (r) => r.id === slug || slugify(r.title) === slug || r.slug === slug,
-        );
-        const targetId = found ? found.id : slug;
-        return reportService.getReport(targetId).then((resp) => setReport(resp.data.data));
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
+    setError(null);
+    try {
+      const listRes = await reportService.getReports(1, 100);
+      const found = listRes.data.data.find(
+        (r) => r.id === slug || slugify(r.title) === slug || r.slug === slug,
+      );
+      const targetId = found ? found.id : slug;
+      const res = await reportService.getReport(targetId);
+      setReport(res.data.data);
+    } catch (err) {
+      setError(extractServerError(err, "Failed to load report."));
+    } finally {
+      setLoading(false);
+    }
   }, [slug]);
 
-  const handlePrint = () => {
-    window.print();
-  };
-
-  const handleDownload = () => {
-    toast.success(`Exporting ${report?.title || 'Report'} as PDF...`);
-  };
+  useEffect(() => {
+    loadReport();
+  }, [loadReport]);
 
   const handleDelete = async () => {
     if (!report) return;
     try {
       await reportService.deleteReport(report.id);
-      toast.success('Report deleted');
-      navigate('/reports');
-    } catch {
-      toast.error('Failed to delete report');
+      toast.success("Report deleted");
+      navigate("/reports");
+    } catch (err) {
+      toast.error(extractServerError(err, "Failed to delete report"));
     }
   };
 
   if (loading) return <LoadingSpinner />;
-  if (!report) return <div className="p-8 text-body-sm text-ink-muted">Report not found</div>;
+
+  if (error || !report) {
+    return (
+      <div className="flex flex-col gap-4 max-w-4xl">
+        <button
+          type="button"
+          onClick={() => navigate("/reports")}
+          className="inline-flex items-center gap-1.5 text-body-sm text-ink-muted hover:text-ink w-fit print:hidden"
+        >
+          <ArrowLeft size={15} />
+          <span>Back to reports</span>
+        </button>
+        <div className="border border-hairline rounded-md bg-surface p-6 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-body-sm text-red-600">
+            <AlertCircle size={16} />
+            <span>{error || "Report not found."}</span>
+          </div>
+          <Button variant="secondary" size="sm" onClick={loadReport}>
+            Retry
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const societyLabel = extractSocietyName(
+    report.societyId as PopulatedSocietyRef,
+    report.societyName,
+  );
+  const bodyContent =
+    report.content ||
+    (report as unknown as { description?: string }).description;
 
   return (
-    <PageTransition>
-      <div className="space-y-6 max-w-4xl">
-        <button onClick={() => navigate('/reports')} className="flex items-center gap-2 text-body-sm text-ink-muted hover:text-ink transition-colors print:hidden">
-          <ArrowLeft size={16} /> Back to Reports
-        </button>
+    <div className="flex flex-col gap-5 max-w-4xl">
+      <button
+        type="button"
+        onClick={() => navigate("/reports")}
+        className="inline-flex items-center gap-1.5 text-body-sm text-ink-muted hover:text-ink w-fit print:hidden"
+      >
+        <ArrowLeft size={15} />
+        <span>Back to reports</span>
+      </button>
 
-        {/* Header Banner */}
-        <AnimatedCard className="bg-surface/60 backdrop-blur-xl border border-white/20 dark:border-white/5 rounded-2xl p-6 shadow-sm space-y-4">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2 mb-2">
-                <AnimatedBadge variant="info">
-                  {report.type || 'General'} Report
-                </AnimatedBadge>
-                <AnimatedBadge variant="success" className="flex items-center gap-1">
-                  <ShieldCheck size={14} /> AI Verified
-                </AnimatedBadge>
-              </div>
-              <h1 className="text-heading-1 font-bold text-ink">{report.title}</h1>
-            </div>
-
-            <div className="flex items-center gap-3 print:hidden">
-              <Button variant="secondary" onClick={handlePrint} className="flex items-center gap-1.5">
-                <Printer size={16} /> Print
+      <PageHeader
+        title={report.title}
+        actions={
+          <div className="flex items-center gap-2 print:hidden">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => window.print()}
+            >
+              <Printer size={14} />
+              <span>Print</span>
+            </Button>
+            <PermissionGate module="reports" action="write">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() =>
+                  navigate(
+                    `/reports/${report.slug || slugify(report.title)}/edit`,
+                  )
+                }
+              >
+                Edit
               </Button>
-              <Button variant="secondary" onClick={handleDownload} className="flex items-center gap-1.5">
-                <Download size={16} /> Export PDF
+            </PermissionGate>
+            <PermissionGate module="reports" action="delete">
+              <Button variant="danger" size="sm" onClick={handleDelete}>
+                Delete
               </Button>
-              <PermissionGate module="reports" action="write">
-                <Button variant="secondary" onClick={() => navigate(`/reports/${report.slug || slugify(report.title)}/edit`)}>Edit</Button>
-              </PermissionGate>
-              <PermissionGate module="reports" action="delete">
-                <Button variant="danger" onClick={handleDelete}>Delete</Button>
-              </PermissionGate>
-            </div>
+            </PermissionGate>
           </div>
+        }
+      />
 
-          {/* Metadata Footer Bar */}
-          <div className="flex flex-wrap items-center gap-6 pt-4 border-t border-hairline text-body-xs text-ink-muted">
-            <div className="flex items-center gap-1.5">
-              <Calendar size={14} /> Submitted: <span className="font-semibold text-ink">{new Date(report.createdAt).toLocaleDateString()}</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <Building size={14} /> Society: <span className="font-semibold text-ink">{report.societyName || 'Christ University IEEE SB'}</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <FileText size={14} /> Report ID: <span className="font-mono text-ink font-semibold">{report.id.substring(0, 8)}</span>
-            </div>
-          </div>
-        </AnimatedCard>
+      {/* Metadata strip */}
+      <div className="flex flex-wrap items-center gap-4 border border-hairline rounded-md bg-surface px-4 py-3 text-caption text-ink-muted">
+        <div className="flex items-center gap-1.5">
+          <Badge variant="neutral">
+            <span className="capitalize">{report.type || "general"}</span>
+          </Badge>
+          <Badge variant={statusBadgeVariant(report.status || "DRAFT")}>
+            <span className="capitalize">
+              {formatStatus(report.status || "DRAFT")}
+            </span>
+          </Badge>
+        </div>
 
-        {/* Main Report Body */}
-        <AnimatedCard className="bg-surface/60 backdrop-blur-xl border border-white/20 dark:border-white/5 rounded-xl p-8 shadow-sm space-y-6">
-          <div className="border-b border-hairline pb-4 mb-4">
-            <div className="text-eyebrow text-ink-muted uppercase font-semibold">Official Submission Document</div>
-            <h2 className="text-heading-2 font-bold text-ink mt-1">{report.title}</h2>
-          </div>
+        <span className="inline-flex items-center gap-1.5">
+          <Calendar size={14} />
+          <span>Submitted {formatDate(report.createdAt)}</span>
+        </span>
 
-          <div
-            className="text-body-md text-ink leading-relaxed prose max-w-none dark:prose-invert"
-            dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(report.content || '<p>No content provided for this report document.</p>') }}
-          />
-        </AnimatedCard>
+        {societyLabel && (
+          <span className="inline-flex items-center gap-1.5">
+            <Building2 size={14} />
+            <span>{societyLabel}</span>
+          </span>
+        )}
+
+        <span className="inline-flex items-center gap-1.5 font-mono">
+          <FileText size={14} />
+          <span>{report.id.slice(0, 8)}</span>
+        </span>
       </div>
-    </PageTransition>
+
+      {/* Document body */}
+      <section className="border border-hairline rounded-md bg-surface p-6">
+        <div
+          className="text-body-sm text-ink leading-relaxed prose prose-sm max-w-none dark:prose-invert"
+          dangerouslySetInnerHTML={{
+            __html: DOMPurify.sanitize(
+              bodyContent || "<p>No content provided for this report.</p>",
+            ),
+          }}
+        />
+      </section>
+    </div>
   );
 }

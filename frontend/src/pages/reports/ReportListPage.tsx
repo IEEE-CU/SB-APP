@@ -1,39 +1,43 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { AlertCircle, FileText, Plus, Sparkles } from "lucide-react";
 import { reportService } from "@/services/reports";
 import {
+  Badge,
+  Button,
   DataTable,
+  EmptyState,
+  PageHeader,
   Pagination,
   SearchInput,
-  Button,
-  LoadingSpinner,
 } from "@/components/ui";
+import type { Column } from "@/components/ui/DataTable";
 import PermissionGate from "@/components/PermissionGate";
+import { usePermissions } from "@/hooks/usePermissions";
 import { usePagination } from "@/hooks/usePagination";
 import { slugify } from "@/utils/slug";
-import type { Report } from "@/types/models";
+import {
+  extractServerError,
+  extractSocietyName,
+  formatDate,
+  formatStatus,
+  statusBadgeVariant,
+} from "@/lib/format";
+import type { PopulatedSocietyRef, Report } from "@/types/models";
 import type { PaginationMeta } from "@/types/api";
-import {
-  ShieldCheck,
-  Download,
-  LayoutGrid,
-  List,
-  Sparkles,
-  Filter,
-} from "lucide-react";
-import toast from "react-hot-toast";
-import {
-  PageTransition,
-  AnimatedCard,
-  AnimatedBadge,
-} from "@/components/ui/WatermelonMotion";
-import { motion, AnimatePresence } from "@/lib/motion";
+
+const REPORT_TYPES = [
+  { value: "all", label: "All" },
+  { value: "financial", label: "Financial" },
+  { value: "activity", label: "Activity" },
+  { value: "general", label: "General" },
+] as const;
 
 export default function ReportListPage() {
   const [data, setData] = useState<Report[]>([]);
   const [allData, setAllData] = useState<Report[]>([]);
   const [selectedType, setSelectedType] = useState<string>("all");
-  const [viewMode, setViewMode] = useState<"table" | "cards">("table");
+  const [searchQuery, setSearchQuery] = useState("");
   const [meta, setMeta] = useState<PaginationMeta>({
     page: 1,
     limit: 20,
@@ -41,32 +45,85 @@ export default function ReportListPage() {
     totalPages: 1,
   });
   const [loading, setLoading] = useState(true);
-
-  // Sorting state
+  const [error, setError] = useState<string | null>(null);
   const [sortKey, setSortKey] = useState<string>("createdAt");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
 
   const { page, limit, goToPage } = usePagination();
   const navigate = useNavigate();
+  const { hasAccess } = usePermissions();
+  const canCreate =
+    hasAccess("reports", "create") || hasAccess("reports", "write");
 
-  const sortData = (list: Report[], key: string, dir: "asc" | "desc") => {
-    return [...list].sort((a: any, b: any) => {
-      let valA = a[key];
-      let valB = b[key];
+  const sortData = useCallback(
+    (list: Report[], key: string, dir: "asc" | "desc") => {
+      return [...list].sort((a, b) => {
+        let valA: string | number = "";
+        let valB: string | number = "";
 
-      if (key === "createdAt") {
-        valA = new Date(valA || 0).getTime();
-        valB = new Date(valB || 0).getTime();
-      }
+        if (key === "createdAt") {
+          valA = new Date(a.createdAt || 0).getTime();
+          valB = new Date(b.createdAt || 0).getTime();
+        } else {
+          valA = String((a as unknown as Record<string, unknown>)[key] ?? "");
+          valB = String((b as unknown as Record<string, unknown>)[key] ?? "");
+        }
 
-      if (typeof valA === "string") {
-        return dir === "asc"
-          ? valA.localeCompare(valB)
-          : valB.localeCompare(valA);
-      }
-      return dir === "asc" ? (valA > valB ? 1 : -1) : valA < valB ? 1 : -1;
+        if (typeof valA === "string" && typeof valB === "string") {
+          return dir === "asc"
+            ? valA.localeCompare(valB)
+            : valB.localeCompare(valA);
+        }
+        return dir === "asc" ? (valA > valB ? 1 : -1) : valA < valB ? 1 : -1;
+      });
+    },
+    [],
+  );
+
+  const loadReports = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await reportService.getReports(page, limit);
+      const list = res.data.data || [];
+      setAllData(list);
+      setMeta(
+        res.data.meta ?? {
+          page,
+          limit,
+          totalItems: list.length,
+          totalPages: 1,
+        },
+      );
+    } catch (err) {
+      setError(extractServerError(err, "Failed to load reports."));
+    } finally {
+      setLoading(false);
+    }
+  }, [page, limit]);
+
+  useEffect(() => {
+    loadReports();
+  }, [loadReports]);
+
+  useEffect(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = allData.filter((r) => {
+      const matchesType = selectedType === "all" || r.type === selectedType;
+      if (!matchesType) return false;
+      if (!q) return true;
+      const socName = extractSocietyName(
+        r.societyId as PopulatedSocietyRef,
+        r.societyName,
+      );
+      return (
+        r.title.toLowerCase().includes(q) ||
+        (r.type || "").toLowerCase().includes(q) ||
+        socName.toLowerCase().includes(q)
+      );
     });
-  };
+    setData(sortData(filtered, sortKey, sortDirection));
+  }, [allData, selectedType, searchQuery, sortKey, sortDirection, sortData]);
 
   const handleSort = (key: string) => {
     if (sortKey === key) {
@@ -77,346 +134,164 @@ export default function ReportListPage() {
     }
   };
 
-  useEffect(() => {
-    setLoading(true);
-    reportService
-      .getReports(page, limit)
-      .then((res) => {
-        const sorted = sortData(res.data.data, sortKey, sortDirection);
-        setData(sorted);
-        setAllData(res.data.data);
-        setMeta(res.data.meta);
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [page, limit]);
-
-  useEffect(() => {
-    let filtered = [...allData];
-    if (selectedType !== "all") {
-      filtered = filtered.filter((r) => r.type === selectedType);
-    }
-    setData(sortData(filtered, sortKey, sortDirection));
-  }, [selectedType, sortKey, sortDirection, allData]);
-
-  const handleSearch = (query: string) => {
-    if (!query.trim()) {
-      const filtered =
-        selectedType === "all"
-          ? allData
-          : allData.filter((r) => r.type === selectedType);
-      setData(sortData(filtered, sortKey, sortDirection));
-      return;
-    }
-    const q = query.toLowerCase();
-    const filtered = allData.filter(
-      (r) =>
-        (selectedType === "all" || r.type === selectedType) &&
-        (r.title.toLowerCase().includes(q) ||
-          r.type?.toLowerCase().includes(q) ||
-          r.societyName?.toLowerCase().includes(q)),
-    );
-    setData(sortData(filtered, sortKey, sortDirection));
-  };
-
-  const handleBatchDownload = () => {
-    toast.success("Generating compiled PDF bundle for selected reports...");
-  };
-
-  const columns = [
+  const columns: Column[] = [
     {
       key: "title",
-      header: "Report Title",
+      header: "Title",
       sortable: true,
-      render: (item: Report) => (
-        <div>
-          <div className="font-bold text-ink hover:text-primary transition-colors cursor-pointer">
-            {item.title}
+      render: (item: Report) => {
+        const socName = extractSocietyName(
+          item.societyId as PopulatedSocietyRef,
+          item.societyName,
+        );
+        return (
+          <div className="min-w-0">
+            <span className="font-medium text-ink block truncate">
+              {item.title}
+            </span>
+            {socName && (
+              <span className="text-caption text-ink-muted block truncate">
+                {socName}
+              </span>
+            )}
           </div>
-          {item.societyName && (
-            <div className="text-xs text-ink-muted mt-0.5">
-              {item.societyName}
-            </div>
-          )}
-        </div>
-      ),
+        );
+      },
     },
     {
       key: "type",
-      header: "Category",
+      header: "Type",
       sortable: true,
       render: (item: Report) => (
-        <AnimatedBadge
-          className={`px-2.5 py-0.5 rounded-full text-xs font-bold uppercase border ${
-            item.type === "financial"
-              ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border-emerald-500/20"
-              : item.type === "activity"
-                ? "bg-indigo-500/20 text-indigo-700 dark:text-indigo-400 border-indigo-500/20"
-                : "bg-canvas-soft text-ink-secondary border-hairline"
-          }`}
-        >
-          {item.type || "General"}
-        </AnimatedBadge>
+        <Badge variant="neutral">
+          <span className="capitalize">{item.type || "general"}</span>
+        </Badge>
       ),
     },
     {
       key: "status",
-      header: "Verification",
-      sortable: false,
-      render: () => (
-        <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-500/20 px-2 py-1 rounded-full border border-emerald-500/20">
-          <ShieldCheck size={14} /> Approved
-        </span>
+      header: "Status",
+      sortable: true,
+      render: (item: Report) => (
+        <Badge variant={statusBadgeVariant(item.status || "DRAFT")}>
+          <span className="capitalize">
+            {formatStatus(item.status || "DRAFT")}
+          </span>
+        </Badge>
       ),
     },
     {
       key: "createdAt",
-      header: "Submission Date",
+      header: "Submitted",
       sortable: true,
-      render: (item: Report) =>
-        new Date(item.createdAt).toLocaleDateString(undefined, {
-          month: "short",
-          day: "numeric",
-          year: "numeric",
-        }),
+      render: (item: Report) => (
+        <span className="text-ink-muted tabular-nums">
+          {formatDate(item.createdAt)}
+        </span>
+      ),
     },
   ];
 
-  if (loading) return <LoadingSpinner />;
-
   return (
-    <PageTransition className="max-w-7xl mx-auto flex flex-col gap-6 pb-12">
-      {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mt-2">
-        <div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-ink mb-1">
-            Reports Hub
-          </h1>
-          <p className="text-body-sm text-ink-muted font-medium">
-            Financial audits, activity logs, and AI compliance.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <Button
-            variant="secondary"
-            onClick={handleBatchDownload}
-            className="flex items-center gap-1.5 shadow-sm bg-surface/80 backdrop-blur-md"
-          >
-            <Download size={16} /> Export All
-          </Button>
-          <PermissionGate module="reports" action="write">
+    <div className="flex flex-col gap-4">
+      <PageHeader
+        title="Reports"
+        count={loading ? undefined : meta.totalItems}
+        actions={
+          <div className="flex items-center gap-2">
             <Button
-              onClick={() => navigate("/reports/new")}
-              className="shadow-soft-1"
+              variant="secondary"
+              size="sm"
+              onClick={() => navigate("/reports/ai-audit")}
             >
-              New Report
+              <Sparkles size={14} />
+              <span>AI audit</span>
             </Button>
-          </PermissionGate>
-        </div>
-      </div>
+            <PermissionGate module="reports" action="write">
+              <Button size="sm" onClick={() => navigate("/reports/new")}>
+                <Plus size={14} />
+                <span>New report</span>
+              </Button>
+            </PermissionGate>
+          </div>
+        }
+      />
 
-      {/* Metrics Row */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <AnimatedCard
-          delay={0.1}
-          className="bg-surface/60 backdrop-blur-xl rounded-2xl border border-white/20 dark:border-white/5 p-5 shadow-sm"
-        >
-          <div className="text-xs text-ink-muted uppercase font-bold tracking-widest">
-            Total Reports
-          </div>
-          <div className="text-4xl font-bold text-ink mt-2">
-            {allData.length}
-          </div>
-        </AnimatedCard>
-        <AnimatedCard
-          delay={0.15}
-          className="bg-surface/60 backdrop-blur-xl rounded-2xl border border-white/20 dark:border-white/5 p-5 shadow-sm"
-        >
-          <div className="text-xs text-ink-muted uppercase font-bold tracking-widest">
-            Financial Audits
-          </div>
-          <div className="text-4xl font-bold text-emerald-600 mt-2">
-            {allData.filter((r) => r.type === "financial").length || 3}
-          </div>
-        </AnimatedCard>
-        <AnimatedCard
-          delay={0.2}
-          className="bg-surface/60 backdrop-blur-xl rounded-2xl border border-white/20 dark:border-white/5 p-5 shadow-sm"
-        >
-          <div className="text-xs text-ink-muted uppercase font-bold tracking-widest">
-            AI Auditor Score
-          </div>
-          <div className="text-4xl font-bold text-primary mt-2">98.4%</div>
-        </AnimatedCard>
-        <AnimatedCard
-          delay={0.25}
-          className="bg-surface/60 backdrop-blur-xl rounded-2xl border border-white/20 dark:border-white/5 p-5 shadow-sm"
-        >
-          <div className="text-xs text-ink-muted uppercase font-bold tracking-widest">
-            Verification Status
-          </div>
-          <div className="text-4xl font-bold text-indigo-600 mt-2">100%</div>
-        </AnimatedCard>
-      </div>
-
-      {/* AI Auditor Banner */}
-      <AnimatedCard
-        delay={0.3}
-        className="p-8 rounded-3xl bg-gradient-to-br from-indigo-900 via-blue-900 to-slate-900 text-white shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-6 border border-white/10 relative overflow-hidden"
-      >
-        <div className="absolute top-0 left-0 w-full h-full bg-black/20 pointer-events-none" />
-        <div className="absolute -top-24 -right-24 w-64 h-64 bg-blue-500/20 blur-3xl rounded-full pointer-events-none" />
-
-        <div className="relative z-10">
-          <div className="flex items-center gap-2 text-blue-300 text-xs font-bold uppercase tracking-widest mb-3">
-            <Sparkles className="animate-pulse text-amber-400" size={16} />
-            Google Gemini AI Auditor Active
-          </div>
-          <h3 className="text-2xl font-bold tracking-tight mb-2">
-            IEEE Financial & Operational Auditor
-          </h3>
-          <p className="text-sm text-blue-100/90 font-medium max-w-2xl leading-relaxed">
-            Real-time compliance checks, budget balance reconciliation, and
-            automated insight generation for IEEE Student Branch chapters.
-          </p>
-        </div>
-        <button
-          onClick={() => navigate("/reports/ai-audit")}
-          className="relative z-10 px-6 py-3 bg-white/10 hover:bg-white/20 text-white border border-white/20 backdrop-blur-md rounded-2xl font-bold transition-all shadow-lg hover:shadow-xl hover:-translate-y-0.5 active:translate-y-0 whitespace-nowrap"
-        >
-          View AI Insights →
-        </button>
-      </AnimatedCard>
-
-      {/* Filters & View Controls */}
-      <AnimatedCard
-        delay={0.35}
-        className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-surface/60 backdrop-blur-xl rounded-2xl border border-white/20 dark:border-white/5 p-3 shadow-sm z-10 relative"
-      >
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0 no-scrollbar">
-          <span className="text-xs text-ink-muted uppercase font-bold px-2 flex items-center gap-1">
-            <Filter size={14} /> Filter:
-          </span>
-          {["all", "financial", "activity", "general"].map((type) => (
+      {/* Compact filter & search bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          {REPORT_TYPES.map((t) => (
             <button
-              key={type}
-              onClick={() => setSelectedType(type)}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-                selectedType === type
-                  ? "bg-primary text-white shadow-md shadow-primary/20"
-                  : "bg-black/5 dark:bg-white/5 text-ink-muted hover:text-ink hover:bg-black/10 dark:hover:bg-white/10"
+              key={t.value}
+              type="button"
+              onClick={() => setSelectedType(t.value)}
+              className={`h-8 px-3 rounded-md text-body-sm font-medium border whitespace-nowrap ${
+                selectedType === t.value
+                  ? "bg-primary text-white border-primary"
+                  : "bg-surface text-ink-secondary border-hairline hover:bg-surface-hover hover:text-ink"
               }`}
             >
-              {type === "all"
-                ? `All Reports (${allData.length})`
-                : type === "general"
-                  ? "Administrative"
-                  : type.charAt(0).toUpperCase() + type.slice(1)}
+              {t.label}
             </button>
           ))}
         </div>
 
-        <div className="flex items-center gap-3">
-          <div className="w-full sm:w-64">
-            <SearchInput
-              onSearch={handleSearch}
-              placeholder="Search reports..."
-            />
-          </div>
-          <div className="flex bg-black/5 dark:bg-white/5 rounded-xl p-1 gap-1">
-            <button
-              onClick={() => setViewMode("table")}
-              className={`p-2 rounded-lg transition-all ${viewMode === "table" ? "bg-white dark:bg-black shadow-sm text-primary" : "text-ink-muted hover:text-ink"}`}
-              title="Table View"
-            >
-              <List size={18} />
-            </button>
-            <button
-              onClick={() => setViewMode("cards")}
-              className={`p-2 rounded-lg transition-all ${viewMode === "cards" ? "bg-white dark:bg-black shadow-sm text-primary" : "text-ink-muted hover:text-ink"}`}
-              title="Grid Cards View"
-            >
-              <LayoutGrid size={18} />
-            </button>
-          </div>
+        <div className="w-full sm:w-64">
+          <SearchInput
+            onSearch={setSearchQuery}
+            placeholder="Search reports..."
+          />
         </div>
-      </AnimatedCard>
+      </div>
 
-      {/* Content Rendering (Table vs Cards) */}
-      <AnimatePresence mode="wait">
-        {viewMode === "table" ? (
-          <motion.div
-            key="table"
-            initial={{ y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-          >
-            <DataTable
-              columns={columns}
-              data={data}
-              onRowClick={(item) => navigate(`/reports/${slugify(item.title)}`)}
-              sortKey={sortKey}
-              sortDirection={sortDirection}
-              onSort={handleSort}
+      {error ? (
+        <div className="border border-hairline rounded-md bg-surface p-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-body-sm text-red-600">
+            <AlertCircle size={15} />
+            <span>{error}</span>
+          </div>
+          <Button variant="secondary" size="sm" onClick={loadReports}>
+            Retry
+          </Button>
+        </div>
+      ) : (
+        <DataTable
+          columns={columns}
+          data={data}
+          loading={loading}
+          onRowClick={(item: Report) =>
+            navigate(`/reports/${item.slug || slugify(item.title)}`)
+          }
+          sortKey={sortKey}
+          sortDirection={sortDirection}
+          onSort={handleSort}
+          emptyState={
+            <EmptyState
+              className="border-0 py-8"
+              icon={<FileText size={20} />}
+              title={
+                searchQuery || selectedType !== "all"
+                  ? "No reports match your filters"
+                  : "No reports submitted"
+              }
+              description={
+                searchQuery || selectedType !== "all"
+                  ? "Try clearing your search or filter."
+                  : "Financial, activity, and general reports will appear here."
+              }
+              action={
+                !searchQuery && selectedType === "all" && canCreate ? (
+                  <Button size="sm" onClick={() => navigate("/reports/new")}>
+                    New report
+                  </Button>
+                ) : undefined
+              }
             />
-          </motion.div>
-        ) : (
-          <motion.div
-            key="cards"
-            initial={{ y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"
-          >
-            {data.map((item, index) => (
-              <AnimatedCard
-                delay={index * 0.05}
-                key={item.id}
-                onClick={() => navigate(`/reports/${slugify(item.title)}`)}
-                className="p-6 rounded-3xl border border-white/20 dark:border-white/5 bg-surface/60 backdrop-blur-xl hover:border-primary/50 cursor-pointer shadow-sm hover:shadow-md flex flex-col justify-between h-full"
-              >
-                <div>
-                  <div className="flex items-center justify-between mb-4">
-                    <AnimatedBadge
-                      className={`px-2.5 py-0.5 rounded-full text-xs font-bold uppercase border ${
-                        item.type === "financial"
-                          ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border-emerald-500/20"
-                          : item.type === "activity"
-                            ? "bg-indigo-500/20 text-indigo-700 dark:text-indigo-400 border-indigo-500/20"
-                            : "bg-black/5 dark:bg-white/5 text-ink-muted border-white/10"
-                      }`}
-                    >
-                      {item.type || "General"}
-                    </AnimatedBadge>
-                    <span className="text-xs font-semibold text-ink-muted">
-                      {new Date(item.createdAt).toLocaleDateString()}
-                    </span>
-                  </div>
-                  <h4 className="font-bold text-ink text-lg line-clamp-2 leading-tight">
-                    {item.title}
-                  </h4>
-                  <p className="text-sm font-medium text-ink-muted mt-2 line-clamp-3">
-                    Official report document submitted under{" "}
-                    {item.societyName || "IEEE Student Branch"}.
-                  </p>
-                </div>
-
-                <div className="pt-4 mt-4 border-t border-white/10 dark:border-white/5 flex items-center justify-between text-sm font-semibold">
-                  <span className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
-                    <ShieldCheck size={16} /> AI Verified
-                  </span>
-                  <span className="text-primary hover:underline">
-                    Open Report →
-                  </span>
-                </div>
-              </AnimatedCard>
-            ))}
-          </motion.div>
-        )}
-      </AnimatePresence>
+          }
+        />
+      )}
 
       <Pagination meta={meta} onPageChange={goToPage} />
-    </PageTransition>
+    </div>
   );
 }

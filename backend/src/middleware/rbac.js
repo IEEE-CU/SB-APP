@@ -188,7 +188,11 @@ const requireRole = (...roleNames) => {
  * Shortcut middleware to require Super Admin (SB Faculty Advisor) role.
  */
 const requireSuperAdmin = async (req, res, next) => {
-  return requireRole("sb_faculty_advisor")(req, res, next);
+  return requireRole("sb_faculty_advisor", "local_advisory_committee")(
+    req,
+    res,
+    next,
+  );
 };
 
 /**

@@ -47,7 +47,9 @@ const createPermission = async (req, res, next) => {
       });
     }
 
-    if (req.userRole !== "sb_faculty_advisor") {
+    if (
+      !["sb_faculty_advisor", "local_advisory_committee"].includes(req.userRole)
+    ) {
       return res.status(403).json({
         success: false,
         error: {

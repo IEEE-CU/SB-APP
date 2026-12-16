@@ -372,8 +372,43 @@ const generateEmail = (shortName) => {
 // ==========================================
 const systemRoles = [
   {
+    name: "local_advisory_committee",
+    displayName: "Local Advisory Committee",
+    level: "super_admin",
+    scope: "global",
+    description: "Deans, directors and the fathers: full access",
+  },
+  {
+    name: "society_joint_secretary",
+    displayName: "Society Joint Secretary",
+    level: "office_bearer",
+    scope: "society",
+    description: "Assists the society secretary",
+  },
+  {
+    name: "society_junior_webmaster",
+    displayName: "Society Junior Webmaster",
+    level: "office_bearer",
+    scope: "society",
+    description: "Assists the society webmaster",
+  },
+  {
+    name: "sb_joint_secretary",
+    displayName: "SB Joint Secretary",
+    level: "office_bearer",
+    scope: "student_branch",
+    description: "Assists the SB secretary",
+  },
+  {
+    name: "sb_junior_webmaster",
+    displayName: "SB Junior Webmaster",
+    level: "office_bearer",
+    scope: "student_branch",
+    description: "Assists the SB webmaster",
+  },
+  {
     name: "sb_faculty_advisor",
-    displayName: "SB Faculty Advisor",
+    displayName: "SB Branch Counselor",
     level: "super_admin",
     scope: "global",
     description:
@@ -395,11 +430,11 @@ const systemRoles = [
       "Admin of their society: manage members/OBs, reports, finance and settings",
   },
   {
-    name: "society_vice_chair",
-    displayName: "Society Vice Chair",
+    name: "society_chair_elect",
+    displayName: "Society Chair Elect",
     level: "office_bearer",
     scope: "society",
-    description: "Society vice chair with access per role and clearance level",
+    description: "Society chair elect with access per role and clearance level",
   },
   {
     name: "society_secretary",
@@ -440,12 +475,12 @@ const systemRoles = [
       "Branch-wide chair with administrative access across the entire student branch",
   },
   {
-    name: "sb_vice_chair",
-    displayName: "SB Vice Chair",
+    name: "sb_chair_elect",
+    displayName: "SB Chair Elect",
     level: "office_bearer",
     scope: "student_branch",
     description:
-      "Branch-wide vice chair with administrative access across the student branch",
+      "Branch-wide chair elect with administrative access across the student branch",
   },
   {
     name: "sb_secretary",
@@ -530,7 +565,7 @@ const defaultMatrixMapping = {
     "settings:*": "limited_own_scope",
     "roles_access:view": "limited_own_scope",
   },
-  society_vice_chair: {
+  society_chair_elect: {
     "finance:view": "limited_own_scope",
     "events:*": "limited_own_scope",
     "projects:*": "limited_own_scope",
@@ -597,7 +632,7 @@ const defaultMatrixMapping = {
     "settings:*": "limited_own_scope",
     "roles_access:view": "limited_own_scope",
   },
-  sb_vice_chair: {
+  sb_chair_elect: {
     "finance:view": "limited_own_scope",
     "events:*": "limited_own_scope",
     "projects:*": "limited_own_scope",
@@ -653,6 +688,14 @@ const defaultMatrixMapping = {
     "dashboard:view": "limited_own_scope",
   },
 };
+
+defaultMatrixMapping.local_advisory_committee = { "*": "full" };
+for (const prefix of ["society", "sb"]) {
+  defaultMatrixMapping[`${prefix}_joint_secretary`] =
+    defaultMatrixMapping[`${prefix}_secretary`];
+  defaultMatrixMapping[`${prefix}_junior_webmaster`] =
+    defaultMatrixMapping[`${prefix}_webmaster`];
+}
 
 async function seed({ env = process.env } = {}) {
   // Seeding wipes users, societies, roles and permissions. Validate and
@@ -778,11 +821,18 @@ async function seed({ env = process.env } = {}) {
 
     // Assign Super Admin roles
     const sbAdvisorRole = await Role.findOne({ name: "sb_faculty_advisor" });
+    const committeeRole = await Role.findOne({
+      name: "local_advisory_committee",
+    });
     if (sbAdvisorRole) {
       for (const admin of createdAdmins) {
         await UserRole.create({
           user: admin._id,
-          role: sbAdvisorRole._id,
+          // admin@ is the Branch Counselor; the rest are the advisory committee.
+          role:
+            admin.email === "admin@ieee.org"
+              ? sbAdvisorRole._id
+              : committeeRole._id,
           assignedBy: admin._id,
         });
       }

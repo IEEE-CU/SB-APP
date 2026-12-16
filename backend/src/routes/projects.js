@@ -4,6 +4,8 @@ const { authenticate, societyAccess } = require("../middleware/auth");
 const { requirePermission } = require("../middleware/rbac");
 const { parseLimit } = require("../utils/pagination");
 
+const { societyFilter, canSeeSociety } = require("../utils/societyScope");
+
 const router = express.Router();
 
 // All routes require authentication
@@ -18,8 +20,7 @@ router.get("/", async (req, res, next) => {
   try {
     const { societyId, category, status, limit = 100, page = 1 } = req.query;
 
-    const filter = {};
-    if (societyId) filter.societyId = societyId;
+    const filter = await societyFilter(req.user, societyId);
     if (category) filter.category = category;
     if (status) filter.status = status;
 
@@ -33,7 +34,7 @@ router.get("/", async (req, res, next) => {
         .sort({ startDate: -1 })
         .skip(skip)
         .limit(parsedLimit),
-      Project.countDocuments(filter)
+      Project.countDocuments(filter),
     ]);
 
     res.json({
@@ -45,7 +46,7 @@ router.get("/", async (req, res, next) => {
         limit: parsedLimit,
         totalItems,
         totalPages: Math.ceil(totalItems / parsedLimit) || 1,
-      }
+      },
     });
   } catch (error) {
     next(error);
@@ -64,7 +65,8 @@ router.get("/:id", async (req, res, next) => {
       "name shortName",
     );
 
-    if (!project) {
+    // Another society's record is reported as missing, so an id reveals nothing.
+    if (!project || !(await canSeeSociety(req.user, project.societyId))) {
       return res.status(404).json({
         success: false,
         message: "Project not found",
