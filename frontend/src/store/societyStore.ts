@@ -1,10 +1,12 @@
 import { create } from "zustand";
+import type { SocietyType } from "@/types/models";
 
 export interface Society {
   id: string;
   name: string;
   shortName: string;
-  type: "SOCIETY" | "AFFINITY_GROUP" | "COUNCIL";
+  type: SocietyType;
+  isActive?: boolean;
   logoUrl?: string;
 }
 
@@ -25,8 +27,14 @@ export const useSocietyStore = create<SocietyState>((set) => ({
     set({ activeSocietyId: society.id, activeSociety: society });
   },
   setSocieties: (societies) => {
+    const activeOnly = societies.filter((s) => s.isActive !== false);
     const savedId = localStorage.getItem("activeSocietyId");
-    const active = societies.find((s) => s.id === savedId) || societies[0] || null;
-    set({ societies, activeSociety: active, activeSocietyId: active?.id || null });
+    const active =
+      activeOnly.find((s) => s.id === savedId) || activeOnly[0] || null;
+    set({
+      societies: activeOnly,
+      activeSociety: active,
+      activeSocietyId: active?.id || null,
+    });
   },
 }));

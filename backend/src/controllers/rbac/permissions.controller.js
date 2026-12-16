@@ -1,6 +1,5 @@
 const Permission = require("../../models/Permission");
 const { logAudit } = require("../../services/auditLogger");
-const { invalidateCache } = require("../../services/resolvePermissions");
 
 /**
  * GET /api/permissions
@@ -78,8 +77,6 @@ const createPermission = async (req, res, next) => {
     });
 
     await newPermission.save();
-
-    invalidateCache();
 
     const ipAddress =
       req.ip || req.headers["x-forwarded-for"] || req.socket.remoteAddress;

@@ -75,7 +75,7 @@ router.get("/", async (req, res, next) => {
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(parsedLimit),
-      ProjectReport.countDocuments(filter)
+      ProjectReport.countDocuments(filter),
     ]);
 
     res.json({
@@ -87,7 +87,7 @@ router.get("/", async (req, res, next) => {
         limit: parsedLimit,
         totalItems,
         totalPages: Math.ceil(totalItems / parsedLimit) || 1,
-      }
+      },
     });
   } catch (error) {
     next(error);
@@ -187,6 +187,8 @@ router.post(
         highlights,
         takeaways,
         followUpPlan,
+        beneficiaries,
+        actualAmountSpent,
       } = req.body;
 
       const finalSocietyId = societyId || req.user.societyId;
@@ -227,6 +229,9 @@ router.post(
         highlights,
         takeaways,
         followUpPlan,
+        beneficiaries,
+        actualAmountSpent,
+        createdBy: req.user._id,
         status: "SUBMITTED",
       });
 
@@ -262,6 +267,8 @@ router.patch(
         highlights,
         takeaways,
         followUpPlan,
+        beneficiaries,
+        actualAmountSpent,
         status,
       } = req.body;
 
@@ -276,6 +283,26 @@ router.patch(
         return outOfScope(res);
       }
 
+      if (report.status === "APPROVED") {
+        return res.status(422).json({
+          success: false,
+          error: {
+            code: "INVALID_STATE",
+            message: "Approved reports cannot be edited",
+          },
+        });
+      }
+
+      if (status === "APPROVED" || status === "REJECTED") {
+        return res.status(403).json({
+          success: false,
+          error: {
+            code: "PERMISSION_DENIED",
+            message: "Reports cannot be approved or rejected through PATCH",
+          },
+        });
+      }
+
       // Update fields if provided
       if (title !== undefined) report.title = title;
       if (description !== undefined) report.description = description;
@@ -287,6 +314,9 @@ router.patch(
       if (highlights !== undefined) report.highlights = highlights;
       if (takeaways !== undefined) report.takeaways = takeaways;
       if (followUpPlan !== undefined) report.followUpPlan = followUpPlan;
+      if (beneficiaries !== undefined) report.beneficiaries = beneficiaries;
+      if (actualAmountSpent !== undefined)
+        report.actualAmountSpent = actualAmountSpent;
       if (status !== undefined) report.status = status;
 
       await report.save();
@@ -327,11 +357,85 @@ router.delete(
         return outOfScope(res);
       }
 
+      if (report.status === "APPROVED") {
+        return res.status(422).json({
+          success: false,
+          error: {
+            code: "INVALID_STATE",
+            message: "Approved reports cannot be deleted",
+          },
+        });
+      }
+
       await ProjectReport.findByIdAndDelete(req.params.id);
 
       res.json({
         success: true,
         message: "Report deleted successfully",
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+/**
+ * @route   POST /api/project-reports/:id/approve
+ * @desc    Approve a project report (requires reports:approve, own society, not author)
+ * @access  reports:approve AND (Admin or Own Society)
+ */
+router.post(
+  "/:id/approve",
+  requirePermission("reports", "approve"),
+  societyAccess,
+  async (req, res, next) => {
+    try {
+      const report = await ProjectReport.findById(req.params.id);
+      if (!report) {
+        return res
+          .status(404)
+          .json({ success: false, message: "Report not found" });
+      }
+
+      if (!isReportInCallerScope(req.user, report)) {
+        return outOfScope(res);
+      }
+
+      if (
+        report.createdBy &&
+        String(report.createdBy) === String(req.user._id)
+      ) {
+        return res.status(403).json({
+          success: false,
+          error: {
+            code: "PERMISSION_DENIED",
+            message: "You cannot approve your own report",
+          },
+        });
+      }
+
+      if (report.status === "APPROVED") {
+        return res.status(422).json({
+          success: false,
+          error: {
+            code: "INVALID_STATE",
+            message: "Report is already approved",
+          },
+        });
+      }
+
+      report.status = "APPROVED";
+      report.approvedBy = req.user._id;
+      report.approvedAt = new Date();
+      await report.save();
+
+      const populated = await ProjectReport.findById(report._id)
+        .populate("societyId", "name shortName")
+        .populate("projectId", "title category");
+
+      res.json({
+        success: true,
+        data: populated,
       });
     } catch (error) {
       next(error);

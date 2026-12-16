@@ -5,7 +5,7 @@ const Permission = require("../../models/Permission");
 const UserRole = require("../../models/UserRole");
 const { logAudit } = require("../../services/auditLogger");
 const { reauthorizeLiveSockets } = require("../../services/presenceService");
-const { invalidateCache } = require("../../services/resolvePermissions");
+const { invalidateCacheForRole } = require("../../services/resolvePermissions");
 
 /**
  * GET /api/role-permissions
@@ -110,19 +110,15 @@ const updateRolePermission = async (req, res, next) => {
     const currentUserRole = await UserRole.findOne({
       user: req.user._id,
     }).populate("role");
-    const isAuthorized =
-      currentUserRole &&
-      currentUserRole.role &&
-      (currentUserRole.role.level === "super_admin" ||
-        currentUserRole.role.level === "faculty_advisor");
+    // The matrix is shared by every society, so only the super admin may change it.
+    const isAuthorized = currentUserRole?.role?.level === "super_admin";
 
     if (!isAuthorized) {
       return res.status(403).json({
         success: false,
         error: {
           code: "PERMISSION_DENIED",
-          message:
-            "Only Super Admin or Faculty Advisors can assign or update role permissions",
+          message: "Only Super Admin can assign or update role permissions",
         },
       });
     }
@@ -161,7 +157,8 @@ const updateRolePermission = async (req, res, next) => {
 
     let permissionId;
     if (mongoose.isValidObjectId(permissionInput)) {
-      const permissionDoc = await Permission.findById(permissionInput).select("_id");
+      const permissionDoc =
+        await Permission.findById(permissionInput).select("_id");
       if (!permissionDoc) {
         return res.status(404).json({
           success: false,
@@ -196,15 +193,19 @@ const updateRolePermission = async (req, res, next) => {
       .populate("role")
       .populate("permission");
 
-    invalidateCache();
+    await invalidateCacheForRole(roleId);
 
     // Live sockets keep the rooms they joined; re-check them now so a revoked permission
     // also stops real-time delivery before this request is answered (AUD-007).
     try {
-      const io = req.app && typeof req.app.get === "function" ? req.app.get("io") : null;
+      const io =
+        req.app && typeof req.app.get === "function" ? req.app.get("io") : null;
       if (io) await reauthorizeLiveSockets(io);
     } catch (reauthError) {
-      console.error("Could not re-check live sockets after a permission change:", reauthError.message);
+      console.error(
+        "Could not re-check live sockets after a permission change:",
+        reauthError.message,
+      );
     }
 
     const ipAddress =

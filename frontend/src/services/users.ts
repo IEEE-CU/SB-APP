@@ -1,13 +1,54 @@
-import api from '@/lib/api';
-import type { ApiResponse, PaginatedResponse } from '@/types/api';
-import type { User } from '@/types/models';
+import api from "@/lib/api";
+import type { ApiResponse, PaginatedResponse } from "@/types/api";
+import type { User } from "@/types/models";
+
+export interface UserRoleEntry {
+  id: string;
+  name: string;
+  email: string;
+  role: string | null;
+  societyId: string | null;
+}
+
+export interface RoleDefinition {
+  _id?: string;
+  id?: string;
+  name: string;
+  displayName: string;
+  level: string;
+  scope: string;
+  description?: string;
+  isSystemRole?: boolean;
+}
+
+export interface InviteUserResponse {
+  token: string;
+  user: {
+    id: string;
+    email: string;
+    name: string;
+    role: string;
+  };
+}
 
 export const userService = {
   getUsers: (page = 1, limit = 20) =>
-    api.get<PaginatedResponse<User>>('/users', { params: { page, limit } }),
+    api.get<PaginatedResponse<User>>("/users", { params: { page, limit } }),
   getUser: (id: string) => api.get<ApiResponse<User>>(`/users/${id}`),
-  updateUser: (
-    id: string,
-    data: Partial<Pick<User, 'name' | 'avatarUrl'>>,
-  ) => api.patch<ApiResponse<User>>(`/users/${id}`, data),
+  updateUser: (id: string, data: Partial<Pick<User, "name" | "avatarUrl">>) =>
+    api.patch<ApiResponse<User>>(`/users/${id}`, data),
+  getUserRoles: () => api.get<ApiResponse<UserRoleEntry[]>>("/user-roles"),
+  assignUserRole: (
+    userId: string,
+    data: { role: string; societyId?: string | null },
+  ) =>
+    api.put<
+      ApiResponse<{ id: string; role: string; societyId: string | null }>
+    >(`/user-roles/${userId}`, data),
+  getRoles: (limit = 100) =>
+    api.get<PaginatedResponse<RoleDefinition>>("/roles", {
+      params: { page: 1, limit },
+    }),
+  inviteUser: (data: { name: string; email: string; password: string }) =>
+    api.post<ApiResponse<InviteUserResponse>>("/auth/register", data),
 };

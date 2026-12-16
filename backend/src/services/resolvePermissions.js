@@ -2,10 +2,10 @@ const UserRole = require("../models/UserRole");
 const RolePermission = require("../models/RolePermission");
 
 const Permission = require("../models/Permission");
+const { TtlCache } = require("../utils/cache");
 
-// In-memory cache
-const cache = new Map();
 const CACHE_TTL_MS = 10000; // 10 seconds
+const cache = new TtlCache(CACHE_TTL_MS);
 
 /**
  * Maps access level strings to numerical priority for calculating the highest level.
@@ -32,8 +32,8 @@ async function resolvePermissions(userId, bypassCache = false) {
   const cacheKey = userId.toString();
   if (!bypassCache) {
     const cached = cache.get(cacheKey);
-    if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
-      return cached.data;
+    if (cached) {
+      return cached;
     }
   }
 
@@ -135,22 +135,34 @@ async function resolvePermissions(userId, bypassCache = false) {
  * Set cache entry
  */
 function setCache(key, data) {
-  cache.set(key, {
-    timestamp: Date.now(),
-    data: data,
-  });
+  cache.set(key, data);
 }
 
 /**
  * Clear the permissions cache for a specific user, or clear everything.
- * Call this when user roles or role permissions are updated.
+ * Prefer invalidateCache(userId) or invalidateCacheForRole(roleId) - both
+ * invalidate only the affected users. Call clear() with no argument only
+ * when every cached entry is genuinely suspect.
  */
 function invalidateCache(userId) {
   if (userId) {
-    cache.delete(userId.toString());
+    cache.invalidate(userId.toString());
   } else {
     cache.clear();
   }
+}
+
+/**
+ * Invalidate the cached permissions of every user currently assigned the
+ * given role. Use this when a Role's definition or its RolePermission
+ * mappings change - those changes affect every holder of that role, not a
+ * single user, so a plain invalidateCache(userId) can't target them, but a
+ * global clear() would also punish every unrelated user's still-valid cache.
+ */
+async function invalidateCacheForRole(roleId) {
+  if (!roleId) return;
+  const holders = await UserRole.find({ role: roleId }).select("user").lean();
+  holders.forEach((holder) => cache.invalidate(holder.user.toString()));
 }
 
 /**
@@ -170,4 +182,5 @@ function getGuestPermissions() {
 module.exports = {
   resolvePermissions,
   invalidateCache,
+  invalidateCacheForRole,
 };

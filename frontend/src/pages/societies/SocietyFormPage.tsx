@@ -7,18 +7,22 @@ import { societyService } from "@/services/societies";
 import { Button, LoadingSpinner } from "@/components/ui";
 import { usePermissions } from "@/hooks/usePermissions";
 import { slugify } from "@/utils/slug";
+import type { SocietyType } from "@/types/models";
 import toast from "react-hot-toast";
+
+const SOCIETY_TYPES: { value: SocietyType; label: string }[] = [
+  { value: "SOCIETY", label: "Society" },
+  { value: "COUNCIL", label: "Council" },
+  { value: "CHAPTER", label: "Chapter" },
+  { value: "AFFINITY_GROUP", label: "Affinity Group" },
+  { value: "BRANCH", label: "Branch" },
+];
 
 const schema = z.object({
   name: z.string().min(1, "Society name is required"),
   shortName: z.string().optional(),
-  category: z.string().optional(),
+  type: z.enum(["SOCIETY", "COUNCIL", "CHAPTER", "AFFINITY_GROUP", "BRANCH"]),
   budget: z.coerce.number().min(0, "Budget must be a positive number"),
-  balance: z.coerce.number().min(0, "Balance must be a positive number"),
-  memberCount: z.coerce
-    .number()
-    .min(0, "Member count must be a positive number"),
-  websiteUrl: z.string().optional(),
   description: z.string().optional(),
 });
 
@@ -35,10 +39,7 @@ export default function SocietyFormPage() {
   const [societyId, setSocietyId] = useState<string | null>(null);
   const navigate = useNavigate();
 
-  const { hasAccess } = usePermissions();
-  const canEdit = hasAccess("societies", "write");
-  const canCreate = hasAccess("societies", "create");
-  const isAuthorized = isEdit ? canEdit : canCreate;
+  const { isSuperAdmin } = usePermissions();
 
   const {
     register,
@@ -48,10 +49,8 @@ export default function SocietyFormPage() {
   } = useForm<FormInput, any, Form>({
     resolver: zodResolver(schema),
     defaultValues: {
-      budget: 50000,
-      balance: 35000,
-      memberCount: 15,
-      category: "Technical Chapter",
+      type: "SOCIETY",
+      budget: 0,
     },
   });
 
@@ -59,7 +58,7 @@ export default function SocietyFormPage() {
     if (!targetIdentifier) return;
     setLoading(true);
     societyService
-      .getSocieties(1, 100)
+      .getSocieties(1, 100, true)
       .then((res) => {
         const found = res.data.data.find(
           (s) =>
@@ -75,42 +74,48 @@ export default function SocietyFormPage() {
           reset({
             name: s.name,
             shortName: s.shortName || "",
-            category: s.category || "Technical Chapter",
-            budget: s.budget ?? 50000,
-            balance: s.balance ?? s.budget ?? 35000,
-            memberCount: s.memberIds?.length || 15,
-            websiteUrl: s.websiteUrl || "",
+            type: s.type || "SOCIETY",
+            budget: s.budget ?? 0,
             description: s.description || "",
           });
         });
       })
-      .catch(() => toast.error("Failed to load society parameters"))
+      .catch((err) => {
+        toast.error(
+          err?.response?.data?.message || "Failed to load society parameters",
+        );
+      })
       .finally(() => setLoading(false));
   }, [targetIdentifier, reset]);
 
-  if (!isAuthorized) return <Navigate to="/societies" replace />;
+  if (!isSuperAdmin) return <Navigate to="/societies" replace />;
 
   const onSubmit = async (data: Form) => {
     setSubmitting(true);
     try {
       const payload = {
-        ...data,
-        memberIds: Array.from(
-          { length: data.memberCount },
-          (_, i) => `m-${i + 1}`,
-        ),
+        name: data.name,
+        shortName: data.shortName?.trim() || undefined,
+        type: data.type,
+        budget: data.budget,
+        description: data.description || "",
       };
 
       if (isEdit && societyId) {
-        await societyService.updateSociety(societyId, payload as any);
+        await societyService.updateSociety(societyId, payload);
         toast.success("Society parameters updated successfully!");
       } else {
-        await societyService.createSociety(payload as any);
+        await societyService.createSociety(payload);
         toast.success("New IEEE Society registered!");
       }
+      window.dispatchEvent(new Event("societies-updated"));
       navigate("/societies");
-    } catch {
-      toast.error("Failed to save society details");
+    } catch (err: any) {
+      toast.error(
+        err?.response?.data?.message ||
+          err?.response?.data?.error?.message ||
+          "Failed to save society details",
+      );
     } finally {
       setSubmitting(false);
     }
@@ -153,7 +158,8 @@ export default function SocietyFormPage() {
             <input
               {...register("shortName")}
               placeholder="e.g. CS"
-              className="w-full px-3.5 py-2.5 bg-surface border border-hairline rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 font-bold uppercase"
+              disabled={isEdit}
+              className="w-full px-3.5 py-2.5 bg-surface border border-hairline rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 font-bold uppercase disabled:opacity-60"
             />
           </div>
         </div>
@@ -161,40 +167,20 @@ export default function SocietyFormPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
-              Chapter Category
+              Type
             </label>
             <select
-              {...register("category")}
+              {...register("type")}
               className="w-full px-3.5 py-2.5 bg-surface border border-hairline rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30"
             >
-              <option value="Technical Chapter">Technical Chapter</option>
-              <option value="Affinity Group">Affinity Group</option>
-              <option value="Student Branch">Student Branch Main</option>
-              <option value="Special Interest Group">
-                Special Interest Group
-              </option>
+              {SOCIETY_TYPES.map((t) => (
+                <option key={t.value} value={t.value}>
+                  {t.label}
+                </option>
+              ))}
             </select>
           </div>
 
-          <div>
-            <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
-              Active Members Count (Headcount)
-            </label>
-            <input
-              type="number"
-              {...register("memberCount")}
-              placeholder="15"
-              className="w-full px-3.5 py-2.5 bg-surface border border-hairline rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30"
-            />
-            {errors.memberCount && (
-              <p className="text-caption text-red-500 mt-1">
-                {errors.memberCount.message}
-              </p>
-            )}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
               Allocated Annual Budget (₹)
@@ -202,7 +188,7 @@ export default function SocietyFormPage() {
             <input
               type="number"
               {...register("budget")}
-              placeholder="50000"
+              placeholder="0"
               className="w-full px-3.5 py-2.5 bg-surface border border-hairline rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 font-semibold"
             />
             {errors.budget && (
@@ -211,34 +197,6 @@ export default function SocietyFormPage() {
               </p>
             )}
           </div>
-
-          <div>
-            <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
-              Current Operating Balance (₹)
-            </label>
-            <input
-              type="number"
-              {...register("balance")}
-              placeholder="35000"
-              className="w-full px-3.5 py-2.5 bg-surface border border-hairline rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 font-semibold text-emerald-600"
-            />
-            {errors.balance && (
-              <p className="text-caption text-red-500 mt-1">
-                {errors.balance.message}
-              </p>
-            )}
-          </div>
-        </div>
-
-        <div>
-          <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
-            Official Website / Portal URL
-          </label>
-          <input
-            {...register("websiteUrl")}
-            placeholder="https://cs.ieee.org"
-            className="w-full px-3.5 py-2.5 bg-surface border border-hairline rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30"
-          />
         </div>
 
         <div>

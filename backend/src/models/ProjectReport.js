@@ -31,6 +31,22 @@ const projectReportSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    participants: {
+      type: Number,
+      default: 0,
+    },
+    highlights: {
+      type: String,
+      default: "",
+    },
+    takeaways: {
+      type: String,
+      default: "",
+    },
+    followUpPlan: {
+      type: String,
+      default: "",
+    },
     beneficiaries: {
       type: Number,
       default: 0,
@@ -48,6 +64,20 @@ const projectReportSchema = new mongoose.Schema(
       type: String,
       enum: ["DRAFT", "SUBMITTED", "APPROVED", "REJECTED"],
       default: "DRAFT",
+    },
+    createdBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    approvedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    approvedAt: {
+      type: Date,
+      default: null,
     },
   },
   {

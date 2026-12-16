@@ -56,7 +56,10 @@ const SOCIETY_ID_ROUTES = [
 // check (requirePermission): [guard, requirePermission, handler]. PATCH /:id
 // needs settings:edit in addition to the society scope; so does the term handover
 // PATCH (D-23), through an administrator-or-permission wrapper around requirePermission.
-const WITH_PERMISSION_CHECK = new Set(["patch /:id", "patch /:id/terms/:termId/handover"]);
+// Every society write now carries a permission check as well as the society guard.
+const WITH_PERMISSION_CHECK = new Set(
+  SOCIETY_ID_ROUTES.map(([method, path]) => `${method} ${path}`),
+);
 
 // Returns the guard (first handler) of a route in the real societies router,
 // asserting the exact shape of the route: the guard comes first and is followed

@@ -6,14 +6,16 @@ import { useEffect, useState } from "react";
 interface ProtectedRouteProps {
   requiredModule?: string;
   requiredAction?: string;
+  requireSuperAdmin?: boolean;
 }
 
 export default function ProtectedRoute({
   requiredModule,
   requiredAction = "read",
+  requireSuperAdmin = false,
 }: ProtectedRouteProps) {
   const { isAuthenticated, fetchPermissions } = useAuthStore();
-  const { hasAccess } = usePermissions();
+  const { hasAccess, isSuperAdmin } = usePermissions();
   const [isVerifying, setIsVerifying] = useState(true);
 
   useEffect(() => {
@@ -25,7 +27,9 @@ export default function ProtectedRoute({
     } else {
       setIsVerifying(false);
     }
-    return () => { mounted = false; };
+    return () => {
+      mounted = false;
+    };
   }, [isAuthenticated, fetchPermissions]);
 
   if (isVerifying) {
@@ -38,6 +42,10 @@ export default function ProtectedRoute({
 
   if (!isAuthenticated) return <Navigate to="/login" replace />;
 
+  if (requireSuperAdmin && !isSuperAdmin) {
+    return <Navigate to="/dashboard" replace />;
+  }
+
   if (requiredModule) {
     const allowed = hasAccess(requiredModule, requiredAction);
     if (!allowed) return <Navigate to="/dashboard" replace />;
@@ -45,4 +53,3 @@ export default function ProtectedRoute({
 
   return <Outlet />;
 }
-

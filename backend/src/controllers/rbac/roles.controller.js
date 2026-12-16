@@ -1,6 +1,5 @@
 const Role = require("../../models/Role");
 const { logAudit } = require("../../services/auditLogger");
-const { invalidateCache } = require("../../services/resolvePermissions");
 
 /**
  * GET /api/roles
@@ -68,13 +67,16 @@ const createRole = async (req, res, next) => {
       typeof displayName !== "string" ||
       typeof level !== "string" ||
       typeof scope !== "string" ||
-      (description !== undefined && description !== null && typeof description !== "string")
+      (description !== undefined &&
+        description !== null &&
+        typeof description !== "string")
     ) {
       return res.status(400).json({
         success: false,
         error: {
           code: "VALIDATION_ERROR",
-          message: "name, displayName, level, scope and description must be strings",
+          message:
+            "name, displayName, level, scope and description must be strings",
         },
       });
     }
@@ -129,8 +131,6 @@ const createRole = async (req, res, next) => {
     });
 
     await newRole.save();
-
-    invalidateCache();
 
     const ipAddress =
       req.ip || req.headers["x-forwarded-for"] || req.socket.remoteAddress;

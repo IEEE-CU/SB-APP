@@ -10,6 +10,7 @@ const permissionsController = require("../controllers/rbac/permissions.controlle
 const rolePermissionsController = require("../controllers/rbac/rolePermissions.controller");
 const auditLogsController = require("../controllers/rbac/auditLogs.controller");
 const accessCheckController = require("../controllers/rbac/accessCheck.controller");
+const userRolesController = require("../controllers/rbac/userRoles.controller");
 
 const router = express.Router();
 
@@ -66,6 +67,21 @@ router.post(
   "/role-permissions",
   authenticate,
   rolePermissionsController.updateRolePermission,
+);
+
+// User role assignment (super admin only)
+router.get(
+  "/user-roles",
+  authenticate,
+  requireSuperAdmin,
+  userRolesController.listUserRoles,
+);
+
+router.put(
+  "/user-roles/:userId",
+  authenticate,
+  requireSuperAdmin,
+  userRolesController.assignUserRole,
 );
 
 // Resolved User Permissions Endpoint

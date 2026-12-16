@@ -17,12 +17,17 @@ export interface OfficeBearer {
   phone?: string;
 }
 
+export type SocietyType =
+  "SOCIETY" | "COUNCIL" | "CHAPTER" | "AFFINITY_GROUP" | "BRANCH";
+
 export interface Society {
   id: string;
   name: string;
   shortName?: string; // e.g. "CS", "WIE" — used in society logo cards
   logoSlug?: string; // lowercase slug matching /public/logos/{slug}_logo.{ext}
   description?: string;
+  type?: SocietyType;
+  isActive?: boolean;
   chairId?: string;
   budget?: number;
   balance?: number;
@@ -34,34 +39,105 @@ export interface Society {
   websiteUrl?: string;
 }
 
+export type EventType =
+  | "Workshop"
+  | "Seminar"
+  | "Conference"
+  | "Competition"
+  | "Field Trip"
+  | "Outreach"
+  | "Social Event"
+  | "Other";
+
+export type EventStatus =
+  | "DRAFT"
+  | "PROPOSED"
+  | "APPROVED"
+  | "PUBLISHED"
+  | "REGISTRATION_OPEN"
+  | "ONGOING"
+  | "COMPLETED"
+  | "ARCHIVED"
+  | "CANCELLED";
+
+export interface EventSpeaker {
+  id?: string;
+  name: string;
+  designation?: string;
+  role?: string;
+  organization?: string;
+  presentationTitle?: string;
+  profileText?: string;
+}
+
+export type PopulatedSocietyRef =
+  | string
+  | { id?: string; _id?: string; name?: string; shortName?: string }
+  | null;
+
 export interface Event {
   id: string;
   title: string;
   slug?: string;
   description?: string;
-  societyId?: string;
+  societyId?: PopulatedSocietyRef;
   societyName?: string;
   date?: string;
   time?: string;
+  venue?: string;
   location?: string;
-  status: "upcoming" | "ongoing" | "completed" | "cancelled";
+  eventType?: EventType;
+  type?: EventType;
+  participants?: number;
+  status: EventStatus | "upcoming" | "ongoing" | "completed" | "cancelled";
   createdAt: string;
   capacity?: number;
   rsvpCount?: number;
-  speakers?: { name: string; role: string; organization?: string }[];
+  speakers?: EventSpeaker[];
   budget?: number;
   category?: string;
 }
+
+export interface CreateEventPayload {
+  societyId?: string;
+  title: string;
+  date: string;
+  time?: string;
+  venue: string;
+  eventType: EventType;
+  status?: EventStatus;
+  participants: number;
+  description: string;
+  speakers?: {
+    name: string;
+    designation: string;
+    organization: string;
+    presentationTitle: string;
+    profileText?: string;
+  }[];
+}
+
+export type UpdateEventPayload = Partial<CreateEventPayload>;
+
+export type ProjectCategory =
+  "TECHNICAL_PROJECT" | "TRAVEL_GRANT" | "SCHOLARSHIP" | "AWARD";
+
+export type ProjectStatus =
+  "PROPOSED" | "ONGOING" | "COMPLETED" | "CANCELLED" | "ANNOUNCED" | "AWARDED";
 
 export interface Project {
   id: string;
   title: string;
   slug?: string;
   description?: string;
-  societyId?: string;
+  societyId?: PopulatedSocietyRef;
   societyName?: string;
-  status: "planning" | "active" | "completed" | "on_hold";
-  memberIds: string[];
+  category?: ProjectCategory;
+  sanctioningBody?: string;
+  amountSanctioned?: number;
+  startDate?: string;
+  status: ProjectStatus | "planning" | "active" | "completed" | "on_hold";
+  memberIds?: string[];
   createdAt: string;
   techStack?: string[];
   githubUrl?: string;
@@ -69,6 +145,19 @@ export interface Project {
   progress?: number;
   milestones?: { title: string; completed: boolean }[];
 }
+
+export interface CreateProjectPayload {
+  societyId?: string;
+  title: string;
+  category: ProjectCategory;
+  sanctioningBody: string;
+  amountSanctioned: number;
+  startDate: string;
+  status: ProjectStatus;
+  description: string;
+}
+
+export type UpdateProjectPayload = Partial<CreateProjectPayload>;
 
 export interface Report {
   id: string;
@@ -90,7 +179,10 @@ export interface Announcement {
   id: string;
   title: string;
   content: string;
-  societyId?: string | { id?: string; _id?: string; name?: string; shortName?: string } | null;
+  societyId?:
+    | string
+    | { id?: string; _id?: string; name?: string; shortName?: string }
+    | null;
   targetAudience?: "ALL" | "SOCIETY" | "LEADERSHIP";
   authorId?: string;
   priority: "low" | "medium" | "high";
@@ -107,7 +199,7 @@ export interface CommunityMessage {
 
 export interface Permission {
   module: string;
-  action: string;
+  action?: string;
   accessLevel: AccessLevel;
 }
 

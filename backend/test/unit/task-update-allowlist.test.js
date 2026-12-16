@@ -37,7 +37,9 @@ function freshLoad(relPath) {
 }
 
 function stubAuthenticate() {
-  const file = require.resolve(path.join(__dirname, "../../src/middleware/auth.js"));
+  const file = require.resolve(
+    path.join(__dirname, "../../src/middleware/auth.js"),
+  );
   delete require.cache[file];
   const auth = require(file);
   require.cache[file] = {
@@ -93,28 +95,39 @@ function mockRes() {
   return res;
 }
 
-async function put(body, { id = TASK_ID, userId = OWNER } = {}) {
+async function send(method, body, { id = TASK_ID, userId = OWNER } = {}) {
   const router = freshLoad("../../src/routes/tasks.js");
-  const layer = router.stack.find((l) => l.route && l.route.path === "/:id" && l.route.methods.put);
+  const layer = router.stack.find(
+    (l) => l.route && l.route.path === "/:id" && l.route.methods[method],
+  );
+  assert.ok(layer, `route ${method.toUpperCase()} /:id not found`);
   const req = { user: { _id: userId }, params: { id }, body, query: {} };
   const res = mockRes();
   let error = null;
   for (const handlerLayer of layer.route.stack) {
     if (res.sent || error) break;
     await new Promise((resolve) => {
-      Promise.resolve(handlerLayer.handle(req, res, (err) => {
-        if (err) error = err;
-        resolve();
-      })).then(() => {
-        if (res.sent) resolve();
-      }, (err) => {
-        error = err;
-        resolve();
-      });
+      Promise.resolve(
+        handlerLayer.handle(req, res, (err) => {
+          if (err) error = err;
+          resolve();
+        }),
+      ).then(
+        () => {
+          if (res.sent) resolve();
+        },
+        (err) => {
+          error = err;
+          resolve();
+        },
+      );
     });
   }
   return { res, error };
 }
+
+const put = (body, opts) => send("put", body, opts);
+const patch = (body, opts) => send("patch", body, opts);
 
 const unchangedOwnership = () => {
   assert.equal(String(doc.userId), OWNER, "ownership changed");
@@ -164,7 +177,10 @@ test("the only thing the frontend sends, a status change, works and COMPLETED ma
 });
 
 test("ownership and society cannot be changed through the body", async () => {
-  const { res, error } = await put({ userId: OTHER_USER, societyId: SOCIETY_B });
+  const { res, error } = await put({
+    userId: OTHER_USER,
+    societyId: SOCIETY_B,
+  });
 
   assert.equal(error, null);
   assert.equal(res.statusCode, 200);
@@ -211,7 +227,9 @@ test("protected and internal fields in the body are ignored, while allowed ones 
 });
 
 test("a __proto__ key cannot reach the document", async () => {
-  const body = JSON.parse('{"title":"Proto","__proto__":{"userId":"x","societyId":"y"}}');
+  const body = JSON.parse(
+    '{"title":"Proto","__proto__":{"userId":"x","societyId":"y"}}',
+  );
   const prototypeBefore = Object.getPrototypeOf(doc);
 
   const { res } = await put(body);
@@ -220,11 +238,15 @@ test("a __proto__ key cannot reach the document", async () => {
   assert.equal(Object.getPrototypeOf(doc), prototypeBefore);
   unchangedOwnership();
   assert.equal(doc.title, "Proto");
-  assert.equal(({}).userId, undefined, "Object.prototype was polluted");
+  assert.equal({}.userId, undefined, "Object.prototype was polluted");
 });
 
 test("a body with only protected fields changes nothing and still succeeds", async () => {
-  const { res } = await put({ userId: OTHER_USER, societyId: SOCIETY_B, createdAt: "2001-01-01" });
+  const { res } = await put({
+    userId: OTHER_USER,
+    societyId: SOCIETY_B,
+    createdAt: "2001-01-01",
+  });
 
   assert.equal(res.statusCode, 200);
   assert.deepEqual(doc.modifiedPaths(), []);
@@ -247,7 +269,10 @@ test("invalid values for allowed fields are still rejected by the schema", async
 });
 
 test("the owner-only lookup is unchanged: another user's task is 404 and is never loaded", async () => {
-  const { res } = await put({ title: "Hijack", userId: OTHER_USER }, { userId: OTHER_USER });
+  const { res } = await put(
+    { title: "Hijack", userId: OTHER_USER },
+    { userId: OTHER_USER },
+  );
 
   assert.equal(res.statusCode, 404);
   assert.equal(res.body.message, "Task not found");
@@ -260,4 +285,33 @@ test("an unknown task id is 404", async () => {
   const { res } = await put({ title: "x" }, { id: "64b7f8f2a1b2c3d4e5f6f0ff" });
 
   assert.equal(res.statusCode, 404);
+});
+
+test("moving a completed task out of COMPLETED via PUT or PATCH resets completed to false", async () => {
+  doc.status = "COMPLETED";
+  doc.completed = true;
+
+  const { res: putRes } = await put({ status: "IN_PROGRESS" });
+  assert.equal(putRes.statusCode, 200);
+  assert.equal(doc.status, "IN_PROGRESS");
+  assert.equal(doc.completed, false);
+
+  doc.status = "COMPLETED";
+  doc.completed = true;
+
+  const { res: patchRes } = await patch({ status: "NOT_STARTED" });
+  assert.equal(patchRes.statusCode, 200);
+  assert.equal(doc.status, "NOT_STARTED");
+  assert.equal(doc.completed, false);
+});
+
+test("un-ticking a completed task via PATCH (completed: false) resets status out of COMPLETED", async () => {
+  doc.status = "COMPLETED";
+  doc.completed = true;
+
+  const { res } = await patch({ completed: false });
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(doc.completed, false);
+  assert.notEqual(doc.status, "COMPLETED");
 });
