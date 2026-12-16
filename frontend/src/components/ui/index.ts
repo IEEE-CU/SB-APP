@@ -16,3 +16,4 @@ export { default as PropertyChip, SelectChip } from "./PropertyChip";
 export { default as DatePicker } from "./DatePicker";
 export { default as RichTextEditor } from "./RichTextEditor";
 export * from "./WatermelonMotion";
+export * from "./CreateSections";

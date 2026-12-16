@@ -27,6 +27,8 @@ export interface CreateLayoutProps {
   titleSlot?: ReactNode;
   // Property chips row
   chips?: ReactNode;
+  // Labelled property rows (document pages)
+  properties?: ReactNode;
   // Body fields
   children?: ReactNode;
   // Footer
@@ -63,6 +65,7 @@ export function CreateLayout({
   titleError,
   titleSlot,
   chips,
+  properties,
   children,
   submitLabel = "Create",
   cancelLabel = "Cancel",
@@ -177,7 +180,7 @@ export function CreateLayout({
       className={
         isDialog
           ? "w-full flex flex-col"
-          : "max-w-[760px] mx-auto w-full flex flex-col min-h-[calc(100vh-7.5rem)]"
+          : "max-w-[880px] mx-auto w-full flex flex-col pb-8"
       }
     >
       {!isDialog && (backTo || onBack || contextLabel) && (
@@ -206,21 +209,29 @@ export function CreateLayout({
         id={formId}
         onSubmit={onSubmit}
         noValidate
-        className="flex flex-col flex-1 min-w-0"
+        className={`flex flex-col min-w-0 ${
+          isDialog
+            ? ""
+            : "rounded-lg border border-hairline bg-surface shadow-sm"
+        }`}
       >
         {serverError && (
-          <div className="mb-3 p-2.5 rounded-md border border-red-200 dark:border-red-800/60 bg-red-50 dark:bg-red-950/30 text-caption text-red-700 dark:text-red-300">
+          <div
+            className={`${isDialog ? "" : "mx-5 sm:mx-10 mt-5"} mb-3 p-2.5 rounded-md border border-red-200 dark:border-red-800/60 bg-red-50 dark:bg-red-950/30 text-caption text-red-700 dark:text-red-300`}
+          >
             {serverError}
           </div>
         )}
 
         {(titleSlot || titleInputProps) && (
-          <div className="flex flex-col gap-1 pb-2">
+          <div
+            className={`flex flex-col gap-1 pb-2 ${isDialog ? "" : "px-5 sm:px-10 pt-7"}`}
+          >
             {titleSlot ?? (
               <input
                 type="text"
                 {...titleInputProps}
-                className={`w-full bg-transparent border-0 px-0 py-1 text-[22px] sm:text-[26px] font-semibold tracking-tight text-ink placeholder:text-ink-faint focus:outline-none focus:ring-0 ${
+                className={`w-full bg-transparent border-0 px-0 py-1 text-[24px] sm:text-[30px] font-semibold tracking-tight text-ink placeholder:text-ink-faint focus:outline-none focus:ring-0 ${
                   titleInputProps?.className || ""
                 }`}
               />
@@ -237,15 +248,23 @@ export function CreateLayout({
           </div>
         )}
 
-        <div className="flex-1 flex flex-col gap-4 py-4 min-w-0">
+        {properties && (
+          <div className="mx-5 sm:mx-10 pt-1 pb-5 border-b border-hairline">
+            {properties}
+          </div>
+        )}
+
+        <div
+          className={`flex flex-col min-w-0 ${isDialog ? "gap-4 py-4" : "gap-7 px-5 sm:px-10 py-6"}`}
+        >
           {children}
         </div>
 
         <div
-          className={`sticky bottom-0 z-10 mt-auto border-t border-hairline py-3 flex flex-wrap items-center justify-between gap-2 ${
+          className={`sticky bottom-0 z-10 border-t border-hairline py-3 flex flex-wrap items-center justify-between gap-2 ${
             isDialog
               ? "bg-surface -mx-4 sm:-mx-5 px-4 sm:px-5 -mb-4 sm:-mb-5"
-              : "bg-canvas"
+              : "bg-canvas-soft rounded-b-lg px-5 sm:px-10"
           }`}
         >
           <div className="text-caption text-ink-muted min-w-0">
