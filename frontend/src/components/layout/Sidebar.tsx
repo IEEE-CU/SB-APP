@@ -4,6 +4,7 @@ import {
   Building2,
   Calendar,
   FolderKanban,
+  LayoutGrid,
   FileText,
   Megaphone,
   MessageCircle,
@@ -16,7 +17,9 @@ import {
   X,
 } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
+import { useSocietyStore } from "@/store/societyStore";
 import { usePermissions } from "@/hooks/usePermissions";
+import { formatRoleKey } from "@/lib/format";
 import SocietySwitcher from "./SocietySwitcher";
 import CollapsibleChannelMenu from "./CollapsibleChannelMenu";
 
@@ -40,6 +43,12 @@ const workspaceItems: NavItem[] = [
     icon: FolderKanban,
     label: "Projects",
     module: "projects",
+  },
+  {
+    to: "/boards",
+    icon: LayoutGrid,
+    label: "Boards",
+    module: "community_hub",
   },
   { to: "/reports", icon: FileText, label: "Reports", module: "reports" },
   {
@@ -78,9 +87,15 @@ export default function Sidebar({
   collapsed = false,
   onToggleCollapse,
 }: SidebarProps) {
-  const { user, userRole, logout } = useAuthStore();
+  const { user, userRole, userScope, logout } = useAuthStore();
+  const { societies, activeSociety } = useSocietyStore();
   const { hasAccess, isSuperAdmin } = usePermissions();
   const navigate = useNavigate();
+
+  const userSocietyShortName =
+    societies.find((s) => s.id === userScope?.societyId)?.shortName ||
+    activeSociety?.shortName;
+  const formattedRole = formatRoleKey(userRole, userSocietyShortName);
 
   const canAccess = (module: string | null) => {
     if (!module) return true;
@@ -223,8 +238,8 @@ export default function Sidebar({
               <p className="text-body-sm font-medium text-ink truncate">
                 {user?.name || "Profile"}
               </p>
-              <p className="text-caption text-ink-muted truncate capitalize">
-                {userRole ? userRole.replace(/_/g, " ") : "Member"}
+              <p className="text-caption text-ink-muted truncate">
+                {formattedRole}
               </p>
             </div>
           )}

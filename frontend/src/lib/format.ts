@@ -106,3 +106,32 @@ export function extractServerError(err: unknown, fallback: string): string {
   }
   return data?.error?.message || data?.message || axiosErr?.message || fallback;
 }
+
+/**
+ * Formats an RBAC role name into `society-position` (e.g., `cs-webmaster`, `sb-chair-elect`).
+ */
+export function formatRoleKey(
+  roleName?: string | null,
+  societyShortName?: string | null,
+): string {
+  if (!roleName) return "member";
+  const position = roleName.replace(/^(society|sb)_/, "").replace(/_/g, "-");
+  if (!roleName.startsWith("society_")) return roleName.replace(/_/g, "-");
+  const society = String(societyShortName || "society")
+    .toLowerCase()
+    .replace(/^ieee\s+/, "")
+    .replace(/\s+/g, "-");
+  return `${society}-${position}`;
+}
+
+/**
+ * Formats a Date (or ISO string) as local YYYY-MM-DD so calendar cells match local timezone (e.g. IST).
+ */
+export function toLocalDateKey(value: Date | string): string {
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}

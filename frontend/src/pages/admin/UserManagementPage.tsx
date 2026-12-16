@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { UserPlus, X } from "lucide-react";
+import { AlertCircle, UserPlus, Users } from "lucide-react";
 import {
   userService,
   type RoleDefinition,
@@ -9,26 +9,25 @@ import {
 import { societyService } from "@/services/societies";
 import { useAuthStore } from "@/store/authStore";
 import {
+  Badge,
   Button,
   DataTable,
+  EmptyState,
+  Input,
   LoadingSpinner,
+  Modal,
+  PageHeader,
   SearchInput,
+  Select,
 } from "@/components/ui";
-import { AnimatedCard, PageTransition } from "@/components/ui/WatermelonMotion";
+import type { Column } from "@/components/ui/DataTable";
+import { extractServerError } from "@/lib/format";
 import type { Society } from "@/types/models";
 import toast from "react-hot-toast";
 
 interface RowDraft {
   role: string;
   societyId: string;
-}
-
-function getApiErrorMessage(err: any, fallback: string): string {
-  return (
-    err?.response?.data?.error?.message ||
-    err?.response?.data?.message ||
-    fallback
-  );
 }
 
 export default function UserManagementPage() {
@@ -86,8 +85,8 @@ export default function UserManagementPage() {
         };
       }
       setDrafts(initialDrafts);
-    } catch (err: any) {
-      setLoadError(getApiErrorMessage(err, "Failed to load users and roles"));
+    } catch (err) {
+      setLoadError(extractServerError(err, "Failed to load users and roles"));
     } finally {
       setLoading(false);
     }
@@ -108,7 +107,8 @@ export default function UserManagementPage() {
         (u) =>
           u.name.toLowerCase().includes(q) ||
           u.email.toLowerCase().includes(q) ||
-          (u.role && u.role.toLowerCase().includes(q)),
+          (u.role && u.role.toLowerCase().includes(q)) ||
+          (u.roleKey && u.roleKey.toLowerCase().includes(q)),
       ),
     );
   }, [users, searchQuery]);
@@ -143,8 +143,8 @@ export default function UserManagementPage() {
       });
       toast.success(`Updated role for ${user.name}`);
       await loadAll();
-    } catch (err: any) {
-      toast.error(getApiErrorMessage(err, "Failed to update user role"));
+    } catch (err) {
+      toast.error(extractServerError(err, "Failed to update user role"));
     } finally {
       setSavingUserId(null);
     }
@@ -197,8 +197,8 @@ export default function UserManagementPage() {
       resetInviteForm();
       setInviteOpen(false);
       await loadAll();
-    } catch (err: any) {
-      setInviteError(getApiErrorMessage(err, "Failed to invite user"));
+    } catch (err) {
+      setInviteError(extractServerError(err, "Failed to invite user"));
     } finally {
       setInviting(false);
     }
@@ -206,7 +206,7 @@ export default function UserManagementPage() {
 
   const selectedInviteRoleDef = inviteRole ? roleByName.get(inviteRole) : null;
 
-  const columns = [
+  const columns: Column[] = [
     {
       key: "name",
       header: "Name",
@@ -218,15 +218,20 @@ export default function UserManagementPage() {
           >
             {item.name}
           </Link>
-          {item.id === currentUserId && (
-            <span className="text-[11px] font-semibold text-ink-muted">
-              (You)
-            </span>
-          )}
+          {item.id === currentUserId && <Badge variant="neutral">You</Badge>}
         </div>
       ),
     },
     { key: "email", header: "Email" },
+    {
+      key: "roleKey",
+      header: "Position",
+      render: (item: UserRoleEntry) => (
+        <Badge variant={item.roleKey ? "primary" : "neutral"}>
+          {item.roleKey || "unassigned"}
+        </Badge>
+      ),
+    },
     {
       key: "role",
       header: "Role",
@@ -237,7 +242,8 @@ export default function UserManagementPage() {
         };
         const isSelf = item.id === currentUserId;
         return (
-          <select
+          <Select
+            aria-label={`Role for ${item.name}`}
             value={draft.role}
             disabled={isSelf}
             onChange={(e) => {
@@ -248,7 +254,7 @@ export default function UserManagementPage() {
                 societyId: def?.scope === "society" ? draft.societyId : "",
               });
             }}
-            className="px-2.5 py-1.5 bg-surface border border-hairline rounded-lg text-body-sm text-ink disabled:opacity-60"
+            className="min-w-[170px]"
           >
             <option value="">Unassigned</option>
             {roles.map((r) => (
@@ -256,7 +262,7 @@ export default function UserManagementPage() {
                 {r.displayName || r.name}
               </option>
             ))}
-          </select>
+          </Select>
         );
       },
     },
@@ -270,13 +276,14 @@ export default function UserManagementPage() {
         };
         const isSelf = item.id === currentUserId;
         return (
-          <select
+          <Select
+            aria-label={`Society for ${item.name}`}
             value={draft.societyId}
             disabled={isSelf}
             onChange={(e) =>
               updateDraft(item.id, { societyId: e.target.value })
             }
-            className="px-2.5 py-1.5 bg-surface border border-hairline rounded-lg text-body-sm text-ink disabled:opacity-60"
+            className="min-w-[160px]"
           >
             <option value="">None</option>
             {societies.map((s) => (
@@ -284,7 +291,7 @@ export default function UserManagementPage() {
                 {s.name}
               </option>
             ))}
-          </select>
+          </Select>
         );
       },
     },
@@ -315,165 +322,166 @@ export default function UserManagementPage() {
     },
   ];
 
-  if (loading) return <LoadingSpinner />;
-
   return (
-    <PageTransition>
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-        <div>
-          <h1 className="text-heading-1 font-bold text-ink">User Management</h1>
-          <p className="text-body-sm text-ink-muted mt-1">
-            Invite users and assign roles and active societies
-          </p>
-        </div>
-        <Button
-          onClick={() => {
-            resetInviteForm();
-            setInviteOpen(true);
-          }}
-        >
-          <UserPlus size={16} className="mr-2" />
-          Invite User
-        </Button>
-      </div>
-
-      {loadError && (
-        <div className="mb-4 p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-600 text-body-sm flex items-center justify-between">
-          <span>{loadError}</span>
-          <Button size="sm" variant="secondary" onClick={loadAll}>
-            Retry
+    <div className="space-y-4">
+      <PageHeader
+        title="Users & roles"
+        count={users.length}
+        actions={
+          <Button
+            size="sm"
+            onClick={() => {
+              resetInviteForm();
+              setInviteOpen(true);
+            }}
+          >
+            <UserPlus size={14} />
+            Invite user
           </Button>
-        </div>
-      )}
+        }
+      />
 
-      {inviteOpen && (
-        <AnimatedCard className="bg-surface/80 backdrop-blur-xl border border-hairline rounded-3xl p-6 mb-6 shadow-xl">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-heading-3 font-bold text-ink">Invite User</h2>
-            <button
-              type="button"
-              onClick={() => setInviteOpen(false)}
-              className="p-1.5 rounded-lg hover:bg-canvas-soft text-ink-muted hover:text-ink"
-            >
-              <X size={18} />
-            </button>
-          </div>
-          <form onSubmit={handleInviteSubmit} className="space-y-4">
-            {inviteError && (
-              <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-red-600 text-body-sm">
-                {inviteError}
-              </div>
-            )}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
-                <label className="block text-body-sm font-medium text-ink-secondary mb-1">
-                  Full Name *
-                </label>
-                <input
-                  type="text"
-                  value={inviteName}
-                  onChange={(e) => setInviteName(e.target.value)}
-                  placeholder="Jane Doe"
-                  className="w-full px-3.5 py-2 bg-surface border border-hairline rounded-lg text-body-sm text-ink"
-                />
-              </div>
-              <div>
-                <label className="block text-body-sm font-medium text-ink-secondary mb-1">
-                  Email *
-                </label>
-                <input
-                  type="email"
-                  value={inviteEmail}
-                  onChange={(e) => setInviteEmail(e.target.value)}
-                  placeholder="jane@ieee.org"
-                  className="w-full px-3.5 py-2 bg-surface border border-hairline rounded-lg text-body-sm text-ink"
-                />
-              </div>
-              <div>
-                <label className="block text-body-sm font-medium text-ink-secondary mb-1">
-                  Temporary Password * (min 15 chars)
-                </label>
-                <input
-                  type="password"
-                  value={invitePassword}
-                  onChange={(e) => setInvitePassword(e.target.value)}
-                  placeholder="At least 15 characters"
-                  className="w-full px-3.5 py-2 bg-surface border border-hairline rounded-lg text-body-sm text-ink"
-                />
-              </div>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-body-sm font-medium text-ink-secondary mb-1">
-                  Initial Role (optional)
-                </label>
-                <select
-                  value={inviteRole}
-                  onChange={(e) => {
-                    setInviteRole(e.target.value);
-                    const def = roleByName.get(e.target.value);
-                    if (def?.scope !== "society") {
-                      setInviteSocietyId("");
-                    }
-                  }}
-                  className="w-full px-3.5 py-2 bg-surface border border-hairline rounded-lg text-body-sm text-ink"
-                >
-                  <option value="">Default (No RBAC role yet)</option>
-                  {roles.map((r) => (
-                    <option key={r.name} value={r.name}>
-                      {r.displayName || r.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-body-sm font-medium text-ink-secondary mb-1">
-                  Society{" "}
-                  {selectedInviteRoleDef?.scope === "society"
-                    ? "*"
-                    : "(optional)"}
-                </label>
-                <select
-                  value={inviteSocietyId}
-                  onChange={(e) => setInviteSocietyId(e.target.value)}
-                  className="w-full px-3.5 py-2 bg-surface border border-hairline rounded-lg text-body-sm text-ink"
-                >
-                  <option value="">None</option>
-                  {societies.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <div className="flex gap-3 pt-1">
-              <Button type="submit" loading={inviting}>
-                Create User
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => setInviteOpen(false)}
-              >
-                Cancel
-              </Button>
-            </div>
-          </form>
-        </AnimatedCard>
-      )}
-
-      <AnimatedCard className="bg-surface/60 backdrop-blur-xl border border-white/20 dark:border-white/5 rounded-3xl p-6 shadow-2xl">
-        <div className="mb-6 max-w-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="w-full sm:w-72">
           <SearchInput
             onSearch={setSearchQuery}
-            placeholder="Search users..."
+            placeholder="Search by name, email, or role..."
           />
         </div>
-        <div className="rounded-2xl overflow-hidden border border-white/10 dark:border-white/5">
-          <DataTable columns={columns} data={filteredUsers} />
-        </div>
-      </AnimatedCard>
-    </PageTransition>
+      </div>
+
+      {loading ? (
+        <LoadingSpinner />
+      ) : loadError ? (
+        <EmptyState
+          icon={<AlertCircle size={20} />}
+          title="Could not load users"
+          description={loadError}
+          action={
+            <Button size="sm" variant="secondary" onClick={loadAll}>
+              Retry
+            </Button>
+          }
+        />
+      ) : filteredUsers.length === 0 ? (
+        <EmptyState
+          icon={<Users size={20} />}
+          title={searchQuery ? "No matching users" : "No users yet"}
+          description={
+            searchQuery
+              ? "Try a different name, email, or role."
+              : "Invite your first branch member to assign roles."
+          }
+          action={
+            !searchQuery ? (
+              <Button
+                size="sm"
+                onClick={() => {
+                  resetInviteForm();
+                  setInviteOpen(true);
+                }}
+              >
+                <UserPlus size={14} />
+                Invite user
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <DataTable columns={columns} data={filteredUsers} />
+      )}
+
+      <Modal
+        isOpen={inviteOpen}
+        onClose={() => setInviteOpen(false)}
+        title="Invite user"
+      >
+        <form onSubmit={handleInviteSubmit} className="space-y-3">
+          {inviteError && (
+            <div className="p-2.5 rounded-md border border-red-200 dark:border-red-800/60 bg-red-50 dark:bg-red-950/30 text-caption text-red-700 dark:text-red-300">
+              {inviteError}
+            </div>
+          )}
+
+          <Input
+            id="invite-name"
+            label="Full name *"
+            type="text"
+            value={inviteName}
+            onChange={(e) => setInviteName(e.target.value)}
+            placeholder="Jane Doe"
+            required
+          />
+
+          <Input
+            id="invite-email"
+            label="Email *"
+            type="email"
+            value={inviteEmail}
+            onChange={(e) => setInviteEmail(e.target.value)}
+            placeholder="jane@ieee.org"
+            required
+          />
+
+          <Input
+            id="invite-password"
+            label="Temporary password * (min 15 chars)"
+            type="password"
+            value={invitePassword}
+            onChange={(e) => setInvitePassword(e.target.value)}
+            placeholder="At least 15 characters"
+            required
+          />
+
+          <Select
+            id="invite-role"
+            label="Initial role (optional)"
+            value={inviteRole}
+            onChange={(e) => {
+              setInviteRole(e.target.value);
+              const def = roleByName.get(e.target.value);
+              if (def?.scope !== "society") {
+                setInviteSocietyId("");
+              }
+            }}
+          >
+            <option value="">Default (No RBAC role yet)</option>
+            {roles.map((r) => (
+              <option key={r.name} value={r.name}>
+                {r.displayName || r.name}
+              </option>
+            ))}
+          </Select>
+
+          <Select
+            id="invite-society"
+            label={`Society ${selectedInviteRoleDef?.scope === "society" ? "*" : "(optional)"}`}
+            value={inviteSocietyId}
+            onChange={(e) => setInviteSocietyId(e.target.value)}
+          >
+            <option value="">None</option>
+            {societies.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </Select>
+
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-hairline">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => setInviteOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" loading={inviting}>
+              Create user
+            </Button>
+          </div>
+        </form>
+      </Modal>
+    </div>
   );
 }

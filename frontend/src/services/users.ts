@@ -8,6 +8,7 @@ export interface UserRoleEntry {
   email: string;
   role: string | null;
   societyId: string | null;
+  roleKey?: string | null;
 }
 
 export interface RoleDefinition {

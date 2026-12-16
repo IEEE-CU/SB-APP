@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { ChevronDown, Building2, Check } from "lucide-react";
+import { ChevronDown, Building2, Check, AlertCircle } from "lucide-react";
 import { useSocietyStore, Society } from "@/store/societyStore";
+import { useAuthStore } from "@/store/authStore";
+import { usePermissions } from "@/hooks/usePermissions";
 import api from "@/lib/api";
 
 interface SocietySwitcherProps {
@@ -12,10 +14,22 @@ export default function SocietySwitcher({
 }: SocietySwitcherProps) {
   const { activeSociety, societies, setActiveSociety, setSocieties } =
     useSocietyStore();
+  const { user, userScope } = useAuthStore();
+  const { isSuperAdmin, userRole } = usePermissions();
   const [isOpen, setIsOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  const canSwitchAll = isSuperAdmin || userRole.toLowerCase().startsWith("sb_");
+  const rawUserSociety = (user as { societyId?: unknown } | null)?.societyId;
+  const ownSocietyId =
+    userScope?.societyId ||
+    (typeof rawUserSociety === "string"
+      ? rawUserSociety
+      : ((rawUserSociety as { id?: string; _id?: string } | null)?.id ??
+        (rawUserSociety as { _id?: string } | null)?._id)) ||
+    null;
 
   const fetchSocieties = useCallback(async () => {
     try {
@@ -24,15 +38,22 @@ export default function SocietySwitcher({
       const res = await api.get("/societies", {
         params: { page: 1, limit: 100 },
       });
-      const list = (res.data?.data || res.data || []) as Society[];
-      setSocieties(list.filter((s) => s.isActive !== false));
+      const list = ((res.data?.data || res.data || []) as Society[]).filter(
+        (s) => s.isActive !== false,
+      );
+      const visible = canSwitchAll
+        ? list
+        : ownSocietyId
+          ? list.filter((s) => s.id === ownSocietyId)
+          : [];
+      setSocieties(visible);
     } catch {
       setSocieties([]);
       setError("Failed to load societies");
     } finally {
       setLoading(false);
     }
-  }, [setSocieties]);
+  }, [setSocieties, canSwitchAll, ownSocietyId]);
 
   useEffect(() => {
     fetchSocieties();
@@ -70,12 +91,20 @@ export default function SocietySwitcher({
         }`}
       >
         <div className="flex items-center gap-2 min-w-0">
-          <Building2 size={15} className="text-primary flex-shrink-0" />
+          {error ? (
+            <AlertCircle size={15} className="text-red-500 flex-shrink-0" />
+          ) : (
+            <Building2 size={15} className="text-primary flex-shrink-0" />
+          )}
           {!compact && (
             <span className="text-body-sm font-medium truncate">
-              {activeSociety
-                ? activeSociety.shortName || activeSociety.name
-                : "All workspaces"}
+              {error
+                ? "Error loading"
+                : activeSociety
+                  ? activeSociety.shortName || activeSociety.name
+                  : canSwitchAll
+                    ? "All workspaces"
+                    : "No workspace"}
             </span>
           )}
         </div>

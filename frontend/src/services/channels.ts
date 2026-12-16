@@ -34,6 +34,15 @@ export const channelsService = {
   getChannelMessages: (channelId: string) =>
     api.get<ApiResponse<Message[]>>(`/channels/${channelId}/messages`),
 
+  getMessageReplies: (messageId: string) =>
+    api.get<ApiResponse<Message[]>>(`/channels/messages/${messageId}/replies`),
+
+  sendMessageReply: (messageId: string, body: string) =>
+    api.post<ApiResponse<Message>>(`/channels/messages/${messageId}/replies`, {
+      body,
+      plainText: body,
+    }),
+
   sendChannelMessage: (
     channelId: string,
     content: string,

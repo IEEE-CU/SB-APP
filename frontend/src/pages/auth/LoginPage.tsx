@@ -2,10 +2,11 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { useAuthStore } from "@/store/authStore";
+import { Button, Input } from "@/components/ui";
+import { extractServerError } from "@/lib/format";
 import toast from "react-hot-toast";
-import { PageTransition, AnimatedCard } from "@/components/ui/WatermelonMotion";
 
 const loginSchema = z.object({
   email: z.string().email("Invalid email address").min(1, "Email is required"),
@@ -16,6 +17,7 @@ type LoginForm = z.infer<typeof loginSchema>;
 
 export default function LoginPage() {
   const [isLoading, setIsLoading] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const { login } = useAuthStore();
   const navigate = useNavigate();
 
@@ -29,14 +31,14 @@ export default function LoginPage() {
 
   const onSubmit = async (data: LoginForm) => {
     setIsLoading(true);
+    setFormError(null);
     try {
       await login(data.email, data.password);
       toast.success("Welcome back!");
       navigate("/dashboard");
-    } catch (err: any) {
-      const message =
-        err?.response?.data?.message ||
-        (err instanceof Error ? err.message : "Login failed");
+    } catch (err) {
+      const message = extractServerError(err, "Login failed");
+      setFormError(message);
       toast.error(message);
     } finally {
       setIsLoading(false);
@@ -44,64 +46,41 @@ export default function LoginPage() {
   };
 
   return (
-    <PageTransition>
-      <div className="flex flex-col items-center justify-center min-h-[70vh]">
-        <AnimatedCard className="w-full max-w-md p-8 bg-surface/60 backdrop-blur-xl border border-white/20 dark:border-white/5 rounded-2xl shadow-xl">
-          <h2 className="text-heading-2 font-bold text-ink mb-6 text-center">
-            Sign in
-          </h2>
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-            <div>
-              <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
-                Email
-              </label>
-              <input
-                type="email"
-                {...register("email")}
-                className="w-full px-4 py-2.5 bg-surface/50 border border-white/10 dark:border-white/5 rounded-xl text-body-sm text-ink placeholder:text-ink-faint focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
-                placeholder="you@example.com"
-              />
-              {errors.email && (
-                <p className="text-caption text-red-500 mt-1">
-                  {errors.email.message}
-                </p>
-              )}
-            </div>
-            <div>
-              <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
-                Password
-              </label>
-              <input
-                type="password"
-                {...register("password")}
-                className="w-full px-4 py-2.5 bg-surface/50 border border-white/10 dark:border-white/5 rounded-xl text-body-sm text-ink placeholder:text-ink-faint focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
-                placeholder="Your password"
-              />
-              {errors.password && (
-                <p className="text-caption text-red-500 mt-1">
-                  {errors.password.message}
-                </p>
-              )}
-            </div>
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="w-full mt-6 py-2.5 bg-primary text-on-primary text-button font-medium rounded-xl hover:bg-primary-active transition-all disabled:opacity-50 shadow-lg shadow-primary/20"
-            >
-              {isLoading ? "Signing in..." : "Sign in"}
-            </button>
-          </form>
-          <p className="text-body-sm text-ink-muted text-center mt-6">
-            Don't have an account?{" "}
-            <Link
-              to="/register"
-              className="text-primary font-medium hover:underline"
-            >
-              Sign up
-            </Link>
-          </p>
-        </AnimatedCard>
+    <div className="space-y-4">
+      <div>
+        <h2 className="text-section text-ink">Sign in</h2>
+        <p className="text-caption text-ink-muted mt-0.5">
+          Use your IEEE branch account credentials.
+        </p>
       </div>
-    </PageTransition>
+
+      {formError && (
+        <div className="p-2.5 rounded-md border border-red-200 dark:border-red-800/60 bg-red-50 dark:bg-red-950/30 text-caption text-red-700 dark:text-red-300">
+          {formError}
+        </div>
+      )}
+
+      <form onSubmit={handleSubmit(onSubmit)} className="space-y-3">
+        <Input
+          id="login-email"
+          label="Email"
+          type="email"
+          placeholder="you@example.com"
+          error={errors.email?.message}
+          {...register("email")}
+        />
+        <Input
+          id="login-password"
+          label="Password"
+          type="password"
+          placeholder="Your password"
+          error={errors.password?.message}
+          {...register("password")}
+        />
+        <Button type="submit" loading={isLoading} className="w-full">
+          {isLoading ? "Signing in..." : "Sign in"}
+        </Button>
+      </form>
+    </div>
   );
 }

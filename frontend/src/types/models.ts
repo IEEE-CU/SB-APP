@@ -264,7 +264,7 @@ export interface UnifiedCalendarEvent {
   date: string; // ISO string format
   time?: string;
   venue?: string;
-  source?: "CalendarEvent" | "Event" | "Message" | "BoardCard";
+  source?: "CalendarEvent" | "Event" | "Message" | "BoardCard" | "Task";
   sourceType?: string;
   status?: string;
   priority?: string;
