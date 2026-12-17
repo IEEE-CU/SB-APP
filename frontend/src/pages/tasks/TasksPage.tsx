@@ -14,6 +14,7 @@ import {
   LoadingSpinner,
   Modal,
   PageHeader,
+  Select,
   Textarea,
 } from "@/components/ui";
 import {
@@ -36,7 +37,7 @@ export interface TaskItem {
 }
 
 export default function TasksPage() {
-  const { activeSocietyId, societies } = useSocietyStore();
+  const { activeSocietyId, societies, setActiveSociety } = useSocietyStore();
   const user = useAuthStore((state) => state.user);
   const { isSuperAdmin } = usePermissions();
   const taskSociety = resolveTaskSociety({
@@ -161,16 +162,39 @@ export default function TasksPage() {
       <PageHeader
         title="My Tasks"
         count={tasks.length}
-        subtitle={societyNotice || undefined}
+        subtitle={
+          taskSocietyStatus === "ready" ? societyNotice || undefined : undefined
+        }
         actions={
-          <Button
-            size="sm"
-            onClick={() => setIsAddModalOpen(true)}
-            disabled={!taskSocietyId}
-          >
-            <Plus size={14} />
-            New task
-          </Button>
+          <div className="flex items-center gap-2">
+            {isSuperAdmin && societies.length > 0 && (
+              <Select
+                aria-label="Select society"
+                value={activeSocietyId || ""}
+                onChange={(e) => {
+                  const next =
+                    societies.find((s) => s.id === e.target.value) || null;
+                  setActiveSociety(next);
+                }}
+                className="w-40 sm:w-48 h-8 text-body-sm"
+              >
+                <option value="">Select society...</option>
+                {societies.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.shortName || s.name}
+                  </option>
+                ))}
+              </Select>
+            )}
+            <Button
+              size="sm"
+              onClick={() => setIsAddModalOpen(true)}
+              disabled={!taskSocietyId}
+            >
+              <Plus size={14} />
+              New task
+            </Button>
+          </div>
         }
       />
 
@@ -195,14 +219,6 @@ export default function TasksPage() {
             taskSocietyId
               ? "Create your first task to track personal or team work."
               : societyNotice || "Select a society workspace to view tasks."
-          }
-          action={
-            taskSocietyId ? (
-              <Button size="sm" onClick={() => setIsAddModalOpen(true)}>
-                <Plus size={14} />
-                New task
-              </Button>
-            ) : undefined
           }
         />
       ) : (
