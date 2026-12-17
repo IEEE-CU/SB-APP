@@ -100,7 +100,9 @@ const createRole = async (req, res, next) => {
       isSystemRole ||
       level === "super_admin" ||
       level === "faculty_advisor" ||
-      normalizedName === "sb_branch_counselor";
+      ["sb_branch_counselor", "local_advisory_committee"].includes(
+        normalizedName,
+      );
 
     if (touchesPrivilegedTier && !isSuperAdmin) {
       return res.status(403).json({
