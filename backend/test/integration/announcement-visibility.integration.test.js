@@ -46,7 +46,8 @@ const USER_KEYS = ["admin", "chairA", "memberA", "chairB", "loner"];
 const seeded = {}; // name -> { id, title, message }
 
 const get = (key, route) => session.request(key, "GET", route);
-const nameOf = (title) => Object.keys(seeded).find((n) => seeded[n].title === title);
+const nameOf = (title) =>
+  Object.keys(seeded).find((n) => seeded[n].title === title);
 
 async function visibleByList(key) {
   const res = await get(key, "/announcements?limit=100");
@@ -90,14 +91,23 @@ before(async () => {
     for (const [name, fields] of Object.entries(defs)) {
       const doc = record(name, fields);
       const inserted = await db.collection("announcements").insertOne(doc);
-      seeded[name] = { id: String(inserted.insertedId), title: doc.title, message: doc.message };
+      seeded[name] = {
+        id: String(inserted.insertedId),
+        title: doc.title,
+        message: doc.message,
+      };
     }
   });
 });
 
 after(async () => {
   await withDatabase(target, (db, ObjectId) =>
-    db.collection("users").updateOne({ _id: new ObjectId(users.chairA.id) }, { $set: { societyId: new ObjectId(A) } }),
+    db
+      .collection("appointments")
+      .updateOne(
+        { user: new ObjectId(users.chairA.id) },
+        { $set: { society: new ObjectId(A) } },
+      ),
   );
 });
 
@@ -106,9 +116,9 @@ after(async () => {
 describe("who can read which announcement by id", () => {
   const EXPECTED = {
     chairA: ["all", "leadership", "societyA"],
-    memberA: ["all", "leadership", "societyA"],
+    memberA: ["all", "societyA"],
     chairB: ["all", "leadership", "societyB"],
-    loner: ["all", "leadership"],
+    loner: [],
   };
 
   for (const [key, names] of Object.entries(EXPECTED)) {
@@ -116,7 +126,11 @@ describe("who can read which announcement by id", () => {
       for (const name of ["all", "leadership", "societyA", "societyB"]) {
         const res = await get(key, `/announcements/${seeded[name].id}`);
 
-        assert.equal(res.status, names.includes(name) ? 200 : 404, `${key} -> ${name}: ${res.text.slice(0, 160)}`);
+        assert.equal(
+          res.status,
+          names.includes(name) ? 200 : 404,
+          `${key} -> ${name}: ${res.text.slice(0, 160)}`,
+        );
       }
     });
   }
@@ -134,8 +148,14 @@ describe("who can read which announcement by id", () => {
     const res = await get("chairB", `/announcements/${seeded.societyA.id}`);
 
     assert.equal(res.status, 404);
-    assert.deepEqual(res.body, { success: false, message: "Announcement not found" });
-    assert.ok(!res.text.includes(seeded.societyA.title) && !res.text.includes(seeded.societyA.message));
+    assert.deepEqual(res.body, {
+      success: false,
+      message: "Announcement not found",
+    });
+    assert.ok(
+      !res.text.includes(seeded.societyA.title) &&
+        !res.text.includes(seeded.societyA.message),
+    );
     assert.ok(!res.text.includes(A), "the society id leaked");
   });
 
@@ -159,7 +179,11 @@ describe("announcements with incomplete audience metadata", () => {
 
         assert.equal(res.status, 404, `${key} -> ${name}`);
       }
-      assert.equal((await get("admin", `/announcements/${seeded[name].id}`)).status, 200, name);
+      assert.equal(
+        (await get("admin", `/announcements/${seeded[name].id}`)).status,
+        200,
+        name,
+      );
     }
   });
 
@@ -170,7 +194,11 @@ describe("announcements with incomplete audience metadata", () => {
 
         assert.equal(res.status, 404, `${key} -> ${name}`);
       }
-      assert.equal((await get("admin", `/announcements/${seeded[name].id}`)).status, 200, name);
+      assert.equal(
+        (await get("admin", `/announcements/${seeded[name].id}`)).status,
+        200,
+        name,
+      );
     }
   });
 });
@@ -180,10 +208,10 @@ describe("announcements with incomplete audience metadata", () => {
 describe("users without a society", () => {
   const ORPHANS = ["societyNullSociety", "societyNoSocietyField"];
 
-  test("the list shows ALL and LEADERSHIP only, and no orphaned SOCIETY announcement", async () => {
+  test("the list shows nothing for an unappointed user, and no orphaned SOCIETY announcement", async () => {
     const visible = await visibleByList("loner");
 
-    assert.deepEqual(sorted(visible), ["all", "leadership"]);
+    assert.deepEqual(sorted(visible), []);
     for (const name of ORPHANS) assert.ok(!visible.has(name), name);
   });
 
@@ -195,21 +223,29 @@ describe("users without a society", () => {
 
       assert.equal(res.status, 404, name);
       assert.deepEqual(res.body, missing.body, name);
-      assert.ok(!res.text.includes(seeded[name].title) && !res.text.includes(seeded[name].message), name);
+      assert.ok(
+        !res.text.includes(seeded[name].title) &&
+          !res.text.includes(seeded[name].message),
+        name,
+      );
     }
   });
 
-  test("they can still read ALL and LEADERSHIP announcements by id", async () => {
+  test("unappointed users cannot read ALL and LEADERSHIP announcements by id", async () => {
     for (const name of ["all", "leadership"]) {
       const res = await get("loner", `/announcements/${seeded[name].id}`);
 
-      assert.equal(res.status, 200, name);
-      assert.equal(res.body.data.title, seeded[name].title);
+      assert.equal(res.status, 404, name);
     }
   });
 
   test("every other record with a society or an incomplete audience stays hidden from them", async () => {
-    for (const name of ["societyA", "societyB", "noAudience", "unknownAudience"]) {
+    for (const name of [
+      "societyA",
+      "societyB",
+      "noAudience",
+      "unknownAudience",
+    ]) {
       const res = await get("loner", `/announcements/${seeded[name].id}`);
 
       assert.equal(res.status, 404, name);
@@ -218,10 +254,18 @@ describe("users without a society", () => {
 
   test("administrators still see the orphaned records, and users with a society still do not", async () => {
     for (const name of ORPHANS) {
-      assert.equal((await get("admin", `/announcements/${seeded[name].id}`)).status, 200, name);
+      assert.equal(
+        (await get("admin", `/announcements/${seeded[name].id}`)).status,
+        200,
+        name,
+      );
       assert.ok((await visibleByList("admin")).has(name), name);
       for (const key of ["chairA", "memberA", "chairB"]) {
-        assert.equal((await get(key, `/announcements/${seeded[name].id}`)).status, 404, `${key} -> ${name}`);
+        assert.equal(
+          (await get(key, `/announcements/${seeded[name].id}`)).status,
+          404,
+          `${key} -> ${name}`,
+        );
       }
     }
   });
@@ -235,16 +279,34 @@ describe("the detail and the list apply the same rule", () => {
       const byList = await visibleByList(key);
       const byDetail = await visibleByDetail(key);
 
-      assert.deepEqual(sorted(byDetail), sorted(byList), `${key}: list=${sorted(byList)} detail=${sorted(byDetail)}`);
+      assert.deepEqual(
+        sorted(byDetail),
+        sorted(byList),
+        `${key}: list=${sorted(byList)} detail=${sorted(byDetail)}`,
+      );
     });
   }
 
   test("the list's filtering is unchanged for users who have a society", async () => {
-    assert.deepEqual(sorted(await visibleByList("chairA")), ["all", "leadership", "societyA"]);
-    assert.deepEqual(sorted(await visibleByList("chairB")), ["all", "leadership", "societyB"]);
-    assert.deepEqual(sorted(await visibleByList("admin")), Object.keys(seeded).sort());
-    assert.deepEqual(sorted(await visibleByList("loner")), ["all", "leadership"]);
-    assert.deepEqual(sorted(await visibleByList("memberA")), ["all", "leadership", "societyA"]);
+    assert.deepEqual(sorted(await visibleByList("chairA")), [
+      "all",
+      "leadership",
+      "societyA",
+    ]);
+    assert.deepEqual(sorted(await visibleByList("chairB")), [
+      "all",
+      "leadership",
+      "societyB",
+    ]);
+    assert.deepEqual(
+      sorted(await visibleByList("admin")),
+      Object.keys(seeded).sort(),
+    );
+    assert.deepEqual(sorted(await visibleByList("loner")), []);
+    assert.deepEqual(sorted(await visibleByList("memberA")), [
+      "all",
+      "societyA",
+    ]);
   });
 });
 
@@ -263,7 +325,11 @@ describe("ids, authentication and the response", () => {
   });
 
   test("anonymous callers get 401 on the detail and the list", async () => {
-    const detail = await session.request(null, "GET", `/announcements/${seeded.all.id}`);
+    const detail = await session.request(
+      null,
+      "GET",
+      `/announcements/${seeded.all.id}`,
+    );
     const list = await session.request(null, "GET", "/announcements");
 
     assert.equal(detail.status, 401);
@@ -276,7 +342,16 @@ describe("ids, authentication and the response", () => {
 
     assert.equal(res.status, 200, res.text.slice(0, 200));
     assert.deepEqual(Object.keys(res.body).sort(), ["data", "success"]);
-    for (const field of ["id", "title", "message", "content", "senderName", "targetAudience", "date", "societyId"]) {
+    for (const field of [
+      "id",
+      "title",
+      "message",
+      "content",
+      "senderName",
+      "targetAudience",
+      "date",
+      "societyId",
+    ]) {
       assert.ok(field in res.body.data, field);
     }
     assert.equal(res.body.data.content, seeded.societyA.message);
@@ -289,21 +364,36 @@ describe("ids, authentication and the response", () => {
 describe("ownership and visibility are separate", () => {
   test("a creator who is no longer in the announcement's society cannot read it by id", async () => {
     const created = await session.request("chairA", "POST", "/announcements", {
-      body: { title: `vis-${RUN}-owned`, message: "owned", targetAudience: "SOCIETY", societyId: A },
+      body: {
+        title: `vis-${RUN}-owned`,
+        message: "owned",
+        targetAudience: "SOCIETY",
+        societyId: A,
+      },
     });
     assert.equal(created.status, 201, created.text.slice(0, 200));
     const id = created.body.data.id;
     assert.equal((await get("chairA", `/announcements/${id}`)).status, 200);
 
     await withDatabase(target, (db, ObjectId) =>
-      db.collection("users").updateOne({ _id: new ObjectId(users.chairA.id) }, { $set: { societyId: new ObjectId(B) } }),
+      db
+        .collection("appointments")
+        .updateOne(
+          { user: new ObjectId(users.chairA.id) },
+          { $set: { society: new ObjectId(B) } },
+        ),
     );
     try {
       const asCreator = await get("chairA", `/announcements/${id}`);
       assert.equal(asCreator.status, 404, "ownership granted read access");
     } finally {
       await withDatabase(target, (db, ObjectId) =>
-        db.collection("users").updateOne({ _id: new ObjectId(users.chairA.id) }, { $set: { societyId: new ObjectId(A) } }),
+        db
+          .collection("appointments")
+          .updateOne(
+            { user: new ObjectId(users.chairA.id) },
+            { $set: { society: new ObjectId(A) } },
+          ),
       );
     }
     assert.equal((await get("chairA", `/announcements/${id}`)).status, 200);
@@ -311,14 +401,37 @@ describe("ownership and visibility are separate", () => {
 
   test("the AUD-022 mutation rules still apply", async () => {
     const created = await session.request("chairA", "POST", "/announcements", {
-      body: { title: `vis-${RUN}-mutation`, message: "m", targetAudience: "SOCIETY", societyId: A },
+      body: {
+        title: `vis-${RUN}-mutation`,
+        message: "m",
+        targetAudience: "SOCIETY",
+        societyId: A,
+      },
     });
     const id = created.body.data.id;
 
-    const byOther = await session.request("chairB", "PATCH", `/announcements/${id}`, { body: { title: "Hijacked" } });
-    const deleteByOther = await session.request("chairB", "DELETE", `/announcements/${id}`);
-    const byOwner = await session.request("chairA", "PATCH", `/announcements/${id}`, { body: { title: "Edited" } });
-    const deleteByOwner = await session.request("chairA", "DELETE", `/announcements/${id}`);
+    const byOther = await session.request(
+      "chairB",
+      "PATCH",
+      `/announcements/${id}`,
+      { body: { title: "Hijacked" } },
+    );
+    const deleteByOther = await session.request(
+      "chairB",
+      "DELETE",
+      `/announcements/${id}`,
+    );
+    const byOwner = await session.request(
+      "chairA",
+      "PATCH",
+      `/announcements/${id}`,
+      { body: { title: "Edited" } },
+    );
+    const deleteByOwner = await session.request(
+      "chairA",
+      "DELETE",
+      `/announcements/${id}`,
+    );
 
     assert.equal(byOther.status, 403);
     assert.equal(deleteByOther.status, 403);

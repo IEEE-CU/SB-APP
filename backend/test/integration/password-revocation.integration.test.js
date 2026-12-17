@@ -233,7 +233,7 @@ describe("self-service password change", () => {
     assert.equal(fresh.json.user.email, u.email);
     const c = claims(u.replacement);
     assert.equal(c.id, u.id);
-    assert.equal(c.role, "OFFICE_BEARER");
+    assert.equal("role" in c, false);
     assert.equal(
       c.exp - c.iat,
       3600,

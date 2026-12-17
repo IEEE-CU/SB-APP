@@ -61,14 +61,12 @@ const storedTerm = (id) =>
   );
 const handoverAudits = (termId) =>
   withDatabase(target, (db) =>
-    db
-      .collection("auditlogs")
-      .countDocuments({
-        action: "UPDATE_TERM_HANDOVER",
-        "details.termId": {
-          $in: [termId, new (require("mongodb").ObjectId)(termId)],
-        },
-      }),
+    db.collection("auditlogs").countDocuments({
+      action: "UPDATE_TERM_HANDOVER",
+      "details.termId": {
+        $in: [termId, new (require("mongodb").ObjectId)(termId)],
+      },
+    }),
   );
 const termRows = (societyId) =>
   withDatabase(target, (db, ObjectId) =>
@@ -78,12 +76,10 @@ const termRows = (societyId) =>
   );
 const creationAudits = (societyId) =>
   withDatabase(target, (db) =>
-    db
-      .collection("auditlogs")
-      .countDocuments({
-        action: "CREATE_SOCIETY_TERM",
-        "details.societyId": societyId,
-      }),
+    db.collection("auditlogs").countDocuments({
+      action: "CREATE_SOCIETY_TERM",
+      "details.societyId": societyId,
+    }),
   );
 
 before(async () => {
@@ -91,20 +87,18 @@ before(async () => {
     await session.tokenFor(key);
 
   await withDatabase(target, async (db) => {
-    await db
-      .collection("permissions")
-      .updateOne(
-        { key: "settings:edit" },
-        {
-          $setOnInsert: {
-            key: "settings:edit",
-            module: "settings",
-            action: "edit",
-            description: "Allows edit actions in settings module",
-          },
+    await db.collection("permissions").updateOne(
+      { key: "settings:edit" },
+      {
+        $setOnInsert: {
+          key: "settings:edit",
+          module: "settings",
+          action: "edit",
+          description: "Allows edit actions in settings module",
         },
-        { upsert: true },
-      );
+      },
+      { upsert: true },
+    );
     const permission = await db
       .collection("permissions")
       .findOne({ key: "settings:edit" });
@@ -180,7 +174,7 @@ describe("D-23: who may change a term's handover", () => {
     assert.equal(await handoverAudits(termA), audits + 1);
   });
 
-  test("administrators can: the fixture administrator and a legacy ADMIN with no RBAC role", async () => {
+  test("administrators can, while a legacy ADMIN with no appointment is denied", async () => {
     const viaFixture = await handover("admin", A.id, termA, {
       assetsTransferred: true,
     });
@@ -189,10 +183,10 @@ describe("D-23: who may change a term's handover", () => {
     });
 
     assert.equal(viaFixture.status, 200, viaFixture.text.slice(0, 160));
-    assert.equal(viaLegacy.status, 200, viaLegacy.text.slice(0, 160));
+    assert.equal(viaLegacy.status, 403, viaLegacy.text.slice(0, 160));
     const after = await storedTerm(termA);
     assert.equal(after.handoverChecklist.assetsTransferred, true);
-    assert.equal(after.handoverChecklist.balanceReconciled, true);
+    assert.equal(after.handoverChecklist.balanceReconciled, false);
   });
 
   test("an ordinary member of the society (no settings:edit) is 403: nothing is written or audited", async () => {

@@ -79,19 +79,17 @@ const names = (res) => res.body.data.map((u) => u.name);
 const ids = (res) => res.body.data.map((u) => u.id);
 
 before(async () => {
-  peerA = await makeUser("peerA", { societyId: A });
-  peerB = await makeUser("peerB", { societyId: B });
+  peerA = await makeUser("peerA", { societyId: A, role: "ieee_member" });
+  peerB = await makeUser("peerB", { societyId: B, role: "ieee_member" });
   roamer = await makeUser("roamer", { role: "ieee_member" });
   const emptySociety = await withDatabase(target, async (db) => {
     const now = new Date();
-    const inserted = await db
-      .collection("societies")
-      .insertOne({
-        name: `DM empty ${RUN}`,
-        shortName: `D${String(RUN).slice(-6)}`,
-        createdAt: now,
-        updatedAt: now,
-      });
+    const inserted = await db.collection("societies").insertOne({
+      name: `DM empty ${RUN}`,
+      shortName: `D${String(RUN).slice(-6)}`,
+      createdAt: now,
+      updatedAt: now,
+    });
     return String(inserted.insertedId);
   });
   lonelyMember = await makeUser("lonely", {

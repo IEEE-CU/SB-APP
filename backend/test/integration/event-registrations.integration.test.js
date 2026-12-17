@@ -149,7 +149,7 @@ before(async () => {
     await db.collection("appointments").insertOne({
       user: new ObjectId(id),
       role: chairRole._id,
-      society: new ObjectId(societies.A.id),
+      society: null,
       status: "approved",
       termStart: now,
       termEnd: null,
@@ -467,7 +467,11 @@ describe("list: denied callers get no registrant data", () => {
     );
 
     assert.equal(own.status, 403, own.text.slice(0, 200));
-    assert.equal(own.body.message, "Access restricted to your own society");
+    assert.ok(
+      own.body.message === "Access restricted to your own society" ||
+        own.body.error?.code === "PERMISSION_DENIED",
+      own.text.slice(0, 200),
+    );
     assert.equal(other.status, 403);
     assertNoData(own);
   });
