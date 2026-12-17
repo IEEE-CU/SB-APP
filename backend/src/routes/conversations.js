@@ -4,10 +4,12 @@ const Message = require("../models/Message");
 const Reaction = require("../models/Reaction");
 const Society = require("../models/Society");
 const User = require("../models/User");
+const Appointment = require("../models/Appointment");
 const { authenticate } = require("../middleware/auth");
 const { requirePermission } = require("../middleware/rbac");
 const {
   selectAppointment,
+  isActive,
   isSuper,
   unitOf,
 } = require("../services/appointments");
@@ -60,7 +62,21 @@ router.get(
         return res.json({ success: true, count: 0, data: [] });
       }
 
-      const filter = { societyId, _id: { $ne: req.user._id } };
+      // Same rule as starting a conversation: the recipient must hold an
+      // active appointment in this unit.
+      const appointments = await Appointment.find({
+        society: societyId,
+        status: "approved",
+      })
+        .select("user status termStart termEnd")
+        .lean();
+      const recipientIds = [
+        ...new Set(
+          appointments.filter((a) => isActive(a)).map((a) => String(a.user)),
+        ),
+      ].filter((id) => id !== String(req.user._id));
+
+      const filter = { _id: { $in: recipientIds } };
       const term = typeof q === "string" ? q.trim() : "";
       if (term) filter.name = new RegExp(escapeRegex(term), "i");
 
