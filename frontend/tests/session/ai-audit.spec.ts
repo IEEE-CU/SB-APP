@@ -3,7 +3,12 @@
 // finance:view), so the backend answers are exercised for real (403) or stubbed at the network
 // edge (200 / 503) to check how the page renders each.
 import { test, expect } from "@playwright/test";
-import { disposableMember, OLD_PASSWORD, signIn } from "./support";
+import {
+  disposableAdmin,
+  disposableMember,
+  OLD_PASSWORD,
+  signIn,
+} from "./support";
 
 test.describe.configure({ mode: "serial" });
 
@@ -52,7 +57,7 @@ test.describe("AI audit page", () => {
   test("a generated report is shown; choosing a society sends only its id", async ({
     page,
   }) => {
-    const me = await disposableMember("aiok");
+    const me = await disposableAdmin("aiok");
     await page.route(ENDPOINT, (route) =>
       route.fulfill({
         status: 200,
@@ -89,7 +94,7 @@ test.describe("AI audit page", () => {
   test('"not configured" and "too many requests" are reported without a crash', async ({
     page,
   }) => {
-    const me = await disposableMember("aierr");
+    const me = await disposableAdmin("aierr");
     let status = 503;
     await page.route(ENDPOINT, (route) =>
       route.fulfill({
