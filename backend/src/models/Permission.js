@@ -41,9 +41,8 @@ const PermissionSchema = new mongoose.Schema({
 });
 
 // Automatically derive the unique key before saving
-PermissionSchema.pre("save", function (next) {
+PermissionSchema.pre("save", function () {
   this.key = `${this.module}:${this.action}`;
-  next();
 });
 
 // Serialize _id to id and remove __v in API responses
