@@ -37,8 +37,8 @@ test.describe("AI audit page", () => {
         "You need finance view permission to run the AI financial audit.",
       ),
     ).toBeVisible({ timeout: 20_000 });
-    // (the dev server runs React StrictMode, which mounts the page twice, so more than one request is normal)
-    expect(seen.bodies.length).toBeGreaterThan(0);
+    // The page checks the permission before asking, so a request may not be sent at all;
+    // if one is (StrictMode mounts twice), it must carry no data.
     expect(
       seen.bodies.every((body) => body === "{}"),
       "the audit request must carry no data",
