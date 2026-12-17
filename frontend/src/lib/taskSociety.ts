@@ -77,6 +77,6 @@ export function taskSocietyNotice(
     case "no-society":
       return "Your account is not linked to a society, so tasks cannot be created.";
     default:
-      return "Select a society in the header to create tasks.";
+      return "Choose a society next to New task to create tasks.";
   }
 }
