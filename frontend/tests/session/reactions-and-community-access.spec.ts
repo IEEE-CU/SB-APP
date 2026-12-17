@@ -125,8 +125,9 @@ test.describe("reactions", () => {
     await page.goto("/channels/general");
     await expect(page.getByText(text)).toBeVisible({ timeout: 20_000 });
     const row = page
-      .locator('div[class*="group/msg"]', { hasText: text })
-      .first();
+      .locator("div", { has: page.getByText(text, { exact: true }) })
+      .filter({ has: page.getByTitle("Add reaction") })
+      .last();
     await row.getByTitle("Add reaction").click();
     const addRequest = page.waitForRequest((r) =>
       r.url().includes("/reactions"),
@@ -167,8 +168,9 @@ test.describe("reactions", () => {
     await page.goto("/channels/general");
     await expect(page.getByText(text)).toBeVisible({ timeout: 20_000 });
     const row = page
-      .locator('div[class*="group/msg"]', { hasText: text })
-      .first();
+      .locator("div", { has: page.getByText(text, { exact: true }) })
+      .filter({ has: page.getByTitle("Add reaction") })
+      .last();
     await row.getByTitle("Add reaction").click();
     await row.getByRole("button", { name: "🔥", exact: true }).click();
 

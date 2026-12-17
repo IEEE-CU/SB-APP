@@ -141,7 +141,8 @@ test.describe("announcement creation", () => {
     await audienceChip(page).click();
     await expect(audienceOptions(page)).toHaveText(["My society"]);
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("button", { name: /^Unit/ })).toHaveCount(0);
+    // The unit picker is locked: a chair with one society cannot pick another.
+    await expect(page.getByRole("button", { name: /^Unit/ })).toBeDisabled();
     await page.getByRole("button", { name: "Publish", exact: true }).click();
     await expect(page).toHaveURL(/\/announcements$/);
 
