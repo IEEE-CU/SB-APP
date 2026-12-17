@@ -304,7 +304,10 @@ test.describe("Community for a non-administrator", () => {
       )
       .toBe(200);
     await page.getByRole("button", { name: "Direct Messages" }).click();
-    await page.locator("button:has(svg.lucide-plus)").first().click();
+    await page
+      .getByRole("button", { name: /New DM/i })
+      .first()
+      .click();
 
     await expect(page.getByText("New Direct Message")).toBeVisible();
     await expect(
