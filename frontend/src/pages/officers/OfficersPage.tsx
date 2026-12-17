@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  AlertCircle,
   Building2,
   Check,
   Plus,
   Shield,
+  ShieldAlert,
   User as UserIcon,
   UserCheck,
   XCircle,
@@ -19,14 +21,13 @@ import {
   EmptyState,
   Input,
   Modal,
+  PageHeader,
+  SearchInput,
   SelectChip,
 } from "@/components/ui";
 import type { Column } from "@/components/ui/DataTable";
 import type { BadgeVariant } from "@/components/ui/Badge";
-import {
-  DetailPageLayout,
-  classifyLoadError,
-} from "@/components/layout/PageLayouts";
+import { classifyLoadError } from "@/components/layout/PageLayouts";
 import { appointmentService, type Appointment } from "@/services/appointments";
 import { userService, type RoleDefinition } from "@/services/users";
 import { useHeldSocieties } from "@/hooks/useHeldSocieties";
@@ -40,6 +41,32 @@ function appointmentStatusVariant(status: Appointment["status"]): BadgeVariant {
   if (status === "approved") return "success";
   if (status === "pending") return "warning";
   return "neutral";
+}
+
+function formatPositionName(
+  item: Pick<Appointment, "role" | "roleKey">,
+): string {
+  const rawRole = item.role?.trim();
+  const rawKey = item.roleKey?.trim();
+  let cleaned = "";
+  if (rawRole) {
+    cleaned = rawRole.replace(/^(society|sb)_/i, "").replace(/[_-]+/g, " ");
+  } else if (rawKey) {
+    cleaned = rawKey.includes("-")
+      ? rawKey.replace(/^[a-z0-9]+-/i, "").replace(/[-_]+/g, " ")
+      : rawKey.replace(/[_-]+/g, " ");
+  }
+  if (!cleaned) return "Officer";
+  return cleaned
+    .trim()
+    .split(/\s+/)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(" ");
+}
+
+function formatAppointmentStatus(status: Appointment["status"]): string {
+  if (!status) return "Unknown";
+  return status.charAt(0).toUpperCase() + status.slice(1).toLowerCase();
 }
 
 export default function OfficersPage() {
@@ -64,6 +91,7 @@ export default function OfficersPage() {
   );
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmEndItem, setConfirmEndItem] = useState<Appointment | null>(
     null,
@@ -209,6 +237,27 @@ export default function OfficersPage() {
     }
   };
 
+  const filteredAppointments = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return appointments;
+    return appointments.filter((item) => {
+      const userName =
+        typeof item.user === "string" ? item.user : item.user.name || "";
+      const userEmail =
+        typeof item.user === "string" ? "" : item.user.email || "";
+      const position = formatPositionName(item);
+      const unit = item.societyName || "Student Branch";
+      return (
+        userName.toLowerCase().includes(q) ||
+        userEmail.toLowerCase().includes(q) ||
+        position.toLowerCase().includes(q) ||
+        (item.roleKey || "").toLowerCase().includes(q) ||
+        unit.toLowerCase().includes(q) ||
+        item.status.toLowerCase().includes(q)
+      );
+    });
+  }, [appointments, searchQuery]);
+
   const columns: Column[] = [
     {
       key: "user",
@@ -234,13 +283,14 @@ export default function OfficersPage() {
       header: "Position",
       render: (item: Appointment) => (
         <span className="text-body-sm text-ink">
-          {item.roleKey || item.role}
+          {formatPositionName(item)}
         </span>
       ),
     },
     {
       key: "societyName",
       header: "Unit",
+      hideOnMobile: true,
       render: (item: Appointment) => (
         <span className="text-body-sm text-ink-secondary">
           {item.societyName || "Student Branch"}
@@ -250,6 +300,7 @@ export default function OfficersPage() {
     {
       key: "term",
       header: "Term",
+      hideOnMobile: true,
       render: (item: Appointment) => (
         <span className="text-body-sm text-ink-secondary whitespace-nowrap">
           {formatDate(item.termStart)} –{" "}
@@ -262,7 +313,7 @@ export default function OfficersPage() {
       header: "Status",
       render: (item: Appointment) => (
         <Badge variant={appointmentStatusVariant(item.status)}>
-          {item.status}
+          {formatAppointmentStatus(item.status)}
         </Badge>
       ),
     },
@@ -310,57 +361,79 @@ export default function OfficersPage() {
 
   return (
     <>
-      <DetailPageLayout
-        backTo="/dashboard"
-        backLabel="Back to dashboard"
-        title="Officers"
-        count={appointments.length}
-        subtitle={activeSociety ? activeSociety.name : "All units"}
-        loading={loading}
-        forbidden={!canView || loadStatus === "forbidden"}
-        forbiddenMessage="You do not have permission to view officer appointments."
-        error={loadStatus === "error" ? error : null}
-        onRetry={fetchAppointments}
-        actions={
-          canPropose ? (
-            <Button size="sm" variant="primary" onClick={openReportModal}>
-              <Plus size={15} />
-              Report officer
-            </Button>
-          ) : undefined
-        }
-      >
-        {actionError && (
-          <div className="px-3 py-2 rounded-md border border-red-300 bg-red-50 dark:bg-red-950/30 dark:border-red-800/60 text-body-sm text-red-700 dark:text-red-300">
-            {actionError}
-          </div>
-        )}
-
-        <DataTable
-          columns={columns}
-          data={appointments}
-          loading={loading}
-          emptyState={
-            <EmptyState
-              icon={<UserCheck size={24} />}
-              title="No officer appointments"
-              description={
-                activeSociety
-                  ? `No appointments recorded for ${activeSociety.name}.`
-                  : "No appointments recorded yet."
-              }
-              action={
-                canPropose ? (
-                  <Button size="sm" variant="primary" onClick={openReportModal}>
-                    <Plus size={14} />
-                    Report officer
-                  </Button>
-                ) : undefined
-              }
-            />
+      <div className="flex flex-col gap-4">
+        <PageHeader
+          title="Officers"
+          count={loading ? undefined : filteredAppointments.length}
+          subtitle={activeSociety ? activeSociety.name : "All units"}
+          actions={
+            <div className="flex items-center gap-2">
+              <div className="w-48 sm:w-64">
+                <SearchInput
+                  onSearch={setSearchQuery}
+                  placeholder="Search officers..."
+                />
+              </div>
+              {canPropose && (
+                <Button size="sm" variant="primary" onClick={openReportModal}>
+                  <Plus size={15} />
+                  Report officer
+                </Button>
+              )}
+            </div>
           }
         />
-      </DetailPageLayout>
+
+        {!canView || loadStatus === "forbidden" ? (
+          <EmptyState
+            icon={<ShieldAlert size={20} />}
+            title="Access restricted"
+            description="You do not have permission to view officer appointments."
+          />
+        ) : loadStatus === "error" && error ? (
+          <div className="border border-hairline rounded-md bg-surface p-4 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-body-sm text-red-600">
+              <AlertCircle size={15} />
+              <span>{error}</span>
+            </div>
+            <Button variant="secondary" size="sm" onClick={fetchAppointments}>
+              Retry
+            </Button>
+          </div>
+        ) : (
+          <>
+            {actionError && (
+              <div className="px-3 py-2 rounded-md border border-red-300 bg-red-50 dark:bg-red-950/30 dark:border-red-800/60 text-body-sm text-red-700 dark:text-red-300">
+                {actionError}
+              </div>
+            )}
+
+            <DataTable
+              columns={columns}
+              data={filteredAppointments}
+              loading={loading}
+              emptyState={
+                <EmptyState
+                  className="border-0 py-8"
+                  icon={<UserCheck size={20} />}
+                  title={
+                    searchQuery
+                      ? "No officers match your search"
+                      : "No officer appointments"
+                  }
+                  description={
+                    searchQuery
+                      ? "Try clearing your search query."
+                      : activeSociety
+                        ? `No appointments recorded for ${activeSociety.name}.`
+                        : "No appointments recorded yet."
+                  }
+                />
+              }
+            />
+          </>
+        )}
+      </div>
 
       <Modal
         isOpen={modalOpen}
@@ -493,7 +566,7 @@ export default function OfficersPage() {
           onClose={() => setConfirmEndItem(null)}
           onConfirm={() => handleStatusChange(confirmEndItem.id, "end")}
           title="End appointment"
-          description={`End ${typeof confirmEndItem.user === "string" ? confirmEndItem.user : confirmEndItem.user.name}'s appointment as ${confirmEndItem.roleKey || confirmEndItem.role}?`}
+          description={`End ${typeof confirmEndItem.user === "string" ? confirmEndItem.user : confirmEndItem.user.name}'s appointment as ${formatPositionName(confirmEndItem)}?`}
           confirmLabel="End appointment"
           loading={busyId === confirmEndItem.id}
         />
