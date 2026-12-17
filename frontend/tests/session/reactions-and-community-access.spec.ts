@@ -257,9 +257,9 @@ test.describe("Community for a non-administrator", () => {
 
     await page.goto("/community");
 
-    await expect(
-      page.getByText("Failed to load community chat").first(),
-    ).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText("Could not load chat").first()).toBeVisible({
+      timeout: 20_000,
+    });
     await expect(page.getByText(/Unexpected Application Error/i)).toHaveCount(
       0,
     );
