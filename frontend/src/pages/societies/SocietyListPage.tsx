@@ -184,6 +184,7 @@ export default function SocietyListPage() {
       key: "type",
       header: "Type",
       sortable: true,
+      hideOnMobile: true,
       render: (item: Society) => (
         <span className="text-ink-secondary capitalize">
           {formatStatus(item.type || "SOCIETY")}
@@ -194,6 +195,7 @@ export default function SocietyListPage() {
       key: "members",
       header: "Members",
       sortable: true,
+      hideOnMobile: true,
       render: (item: Society) => (
         <span className="text-ink tabular-nums">{getMemberCount(item)}</span>
       ),
@@ -307,13 +309,6 @@ export default function SocietyListPage() {
                 searchQuery
                   ? "Try clearing your search query."
                   : "Student branch societies and chapters will appear here."
-              }
-              action={
-                !searchQuery && isSuperAdmin ? (
-                  <Button size="sm" onClick={() => navigate("/societies/new")}>
-                    New society
-                  </Button>
-                ) : undefined
               }
             />
           }

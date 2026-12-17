@@ -1,4 +1,4 @@
-import { ReactNode } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 import { ChevronUp, ChevronDown } from "lucide-react";
 
 export interface Column {
@@ -6,6 +6,7 @@ export interface Column {
   header: string;
   render?: (item: any) => ReactNode;
   sortable?: boolean;
+  hideOnMobile?: boolean;
 }
 
 interface DataTableProps {
@@ -29,9 +30,28 @@ export default function DataTable({
   loading = false,
   emptyState,
 }: DataTableProps) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [showRightFade, setShowRightFade] = useState(false);
+
+  const updateScrollFade = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    setShowRightFade(el.scrollWidth - el.clientWidth - el.scrollLeft > 2);
+  };
+
+  useEffect(() => {
+    updateScrollFade();
+    window.addEventListener("resize", updateScrollFade);
+    return () => window.removeEventListener("resize", updateScrollFade);
+  }, [data, columns, loading]);
+
   return (
-    <div className="bg-surface rounded-md border border-hairline overflow-hidden">
-      <div className="overflow-x-auto">
+    <div className="relative bg-surface rounded-md border border-hairline overflow-hidden">
+      <div
+        ref={scrollRef}
+        onScroll={updateScrollFade}
+        className="overflow-x-auto"
+      >
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="border-b border-hairline bg-canvas-soft">
@@ -40,7 +60,7 @@ export default function DataTable({
                   key={col.key}
                   className={`px-3 py-2 text-caption font-medium text-ink-muted whitespace-nowrap select-none ${
                     col.sortable ? "cursor-pointer hover:text-ink" : ""
-                  }`}
+                  } ${col.hideOnMobile ? "hidden sm:table-cell" : ""}`}
                   onClick={() => {
                     if (col.sortable && onSort) onSort(col.key);
                   }}
@@ -105,7 +125,9 @@ export default function DataTable({
                   {columns.map((col) => (
                     <td
                       key={col.key}
-                      className="px-3 py-2.5 text-body-sm text-ink whitespace-nowrap"
+                      className={`px-3 py-2.5 text-body-sm text-ink whitespace-nowrap ${
+                        col.hideOnMobile ? "hidden sm:table-cell" : ""
+                      }`}
                     >
                       {col.render
                         ? col.render(item)
@@ -118,6 +140,12 @@ export default function DataTable({
           </tbody>
         </table>
       </div>
+      {showRightFade && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-surface to-transparent"
+        />
+      )}
     </div>
   );
 }

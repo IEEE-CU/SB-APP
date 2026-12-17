@@ -22,7 +22,7 @@ export default function EmptyState({
       {icon && <div className="text-ink-muted mb-2">{icon}</div>}
       <p className="text-body-sm font-medium text-ink">{title}</p>
       {description && (
-        <p className="text-caption text-ink-muted mt-1 max-w-sm">
+        <p className="text-caption text-ink-muted mt-1 max-w-md line-clamp-1">
           {description}
         </p>
       )}
