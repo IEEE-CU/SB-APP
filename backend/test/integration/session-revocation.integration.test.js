@@ -43,7 +43,10 @@ const unique = (label) => `${label} #${++counter} ${RUN}`;
 async function raw(method, route, token, body) {
   const res = await fetch(`${target.baseUrl}/api/v1${route}`, {
     method,
-    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
@@ -56,26 +59,51 @@ async function raw(method, route, token, body) {
   return { status: res.status, json, text };
 }
 const setPermission = async (role, permission, accessLevel) =>
-  raw("POST", "/role-permissions", await session.tokenFor("admin"), { role, permission, accessLevel });
+  raw("POST", "/role-permissions", await session.tokenFor("admin"), {
+    role,
+    permission,
+    accessLevel,
+  });
 async function connectAs(userKey) {
-  const result = await tracker.connect(target.baseUrl, { token: await session.tokenFor(userKey) });
-  assert.equal(result.ok, true, `${userKey} could not connect: ${result.error}`);
+  const result = await tracker.connect(target.baseUrl, {
+    token: await session.tokenFor(userKey),
+  });
+  assert.equal(
+    result.ok,
+    true,
+    `${userKey} could not connect: ${result.error}`,
+  );
   return result.client;
 }
-const joinChannel = (client) => client.emitWithAck("channel:join", channels.A.id);
+const joinChannel = (client) =>
+  client.emitWithAck("channel:join", channels.A.id);
 async function post(userKey, text) {
-  const res = await session.request(userKey, "POST", `/channels/${channels.A.id}/messages`, { body: { body: text } });
+  const res = await session.request(
+    userKey,
+    "POST",
+    `/channels/${channels.A.id}/messages`,
+    { body: { body: text } },
+  );
   assert.equal(res.status, 201, res.text.slice(0, 160));
 }
 const received = async (client, text, mark, timeout = 1500) => {
   try {
-    await client.waitFor("message:new", (m) => m && m.body === text, timeout, mark);
+    await client.waitFor(
+      "message:new",
+      (m) => m && m.body === text,
+      timeout,
+      mark,
+    );
     return true;
   } catch {
     return false;
   }
 };
-const sign = (payload, secret = TEST_JWT_SECRET, options = { expiresIn: "1h" }) => jwt.sign(payload, secret, options);
+const sign = (
+  payload,
+  secret = TEST_JWT_SECRET,
+  options = { expiresIn: "1h" },
+) => jwt.sign(payload, secret, options);
 
 describe("HTTP: which tokens are accepted", () => {
   test("a valid token works", async () => {
@@ -88,8 +116,13 @@ describe("HTTP: which tokens are accepted", () => {
   test("expired, wrongly signed, malformed, unsigned and subject-less tokens are refused", async () => {
     const id = users.memberA.id;
     const tokens = {
-      expired: sign({ id, role: "OFFICE_BEARER" }, TEST_JWT_SECRET, { expiresIn: -60 }),
-      wrongSecret: sign({ id, role: "OFFICE_BEARER" }, "another-secret-of-adequate-length-for-hs256"),
+      expired: sign({ id, role: "OFFICE_BEARER" }, TEST_JWT_SECRET, {
+        expiresIn: -60,
+      }),
+      wrongSecret: sign(
+        { id, role: "OFFICE_BEARER" },
+        "another-secret-of-adequate-length-for-hs256",
+      ),
       malformed: "not.a.jwt",
       empty: "",
       unsigned: `${Buffer.from('{"alg":"none","typ":"JWT"}').toString("base64url")}.${Buffer.from(JSON.stringify({ id, role: "ADMIN" })).toString("base64url")}.`,
@@ -99,8 +132,16 @@ describe("HTTP: which tokens are accepted", () => {
     for (const [name, token] of Object.entries(tokens)) {
       const res = await raw("GET", "/auth/me", token);
 
-      assert.equal(res.status, 401, `${name}: ${res.status} ${res.text.slice(0, 100)}`);
-      assert.equal(res.text.includes("integration.test"), false, `${name} leaked a profile`);
+      assert.equal(
+        res.status,
+        401,
+        `${name}: ${res.status} ${res.text.slice(0, 100)}`,
+      );
+      assert.equal(
+        res.text.includes("integration.test"),
+        false,
+        `${name} leaked a profile`,
+      );
     }
   });
 
@@ -111,13 +152,17 @@ describe("HTTP: which tokens are accepted", () => {
     const me = await raw("GET", "/auth/me", forged);
 
     assert.equal(asAdminRoute.status, 403);
-    assert.equal(me.json.user.role, "OFFICE_BEARER");
+    assert.equal("role" in me.json.user, false);
   });
 
   test("an accepted token does not bypass society scope or permissions", async () => {
     const token = await session.tokenFor("memberA");
 
-    const otherSociety = await raw("GET", `/societies/${target.ready.fixtures.societies.B.id}/notes`, token);
+    const otherSociety = await raw(
+      "GET",
+      `/societies/${target.ready.fixtures.societies.B.id}/notes`,
+      token,
+    );
     const noPermission = await raw("GET", "/roles", token);
 
     assert.equal(otherSociety.status, 403);
@@ -127,12 +172,20 @@ describe("HTTP: which tokens are accepted", () => {
 
 describe("HTTP: changes to the account or its authorization take effect at once", () => {
   test("a deleted user's token is refused on the next request", async () => {
-    const created = await target.registerAccount({ name: "To Delete", email: `delete-${RUN}@integration.test`, password: "a-long-password-for-deletion-1" });
+    const created = await target.registerAccount({
+      name: "To Delete",
+      email: `delete-${RUN}@integration.test`,
+      password: "a-long-password-for-deletion-1",
+    });
     const body = await created.json();
     const token = body.data.token;
     assert.equal((await raw("GET", "/auth/me", token)).status, 200);
 
-    await withDatabase(target, (db, ObjectId) => db.collection("users").deleteOne({ _id: new ObjectId(body.data.user.id) }));
+    await withDatabase(target, (db, ObjectId) =>
+      db
+        .collection("users")
+        .deleteOne({ _id: new ObjectId(body.data.user.id) }),
+    );
 
     assert.equal((await raw("GET", "/auth/me", token)).status, 401);
   });
@@ -157,20 +210,46 @@ describe("sockets: a revoked permission ends delivery before the API answers", (
     assert.deepEqual(await joinChannel(memberA), { success: true });
     assert.deepEqual(await joinChannel(chairA), { success: true });
 
-    const revoke = await setPermission("ieee_member", "community_hub:view", "none");
+    const revoke = await setPermission(
+      "ieee_member",
+      "community_hub:view",
+      "none",
+    );
     assert.equal(revoke.status, 200, revoke.text.slice(0, 160));
-    assert.equal((await raw("GET", `/channels/${channels.A.id}/messages`, await session.tokenFor("memberA"))).status, 403, "HTTP was not refused");
+    assert.equal(
+      (
+        await raw(
+          "GET",
+          `/channels/${channels.A.id}/messages`,
+          await session.tokenFor("memberA"),
+        )
+      ).status,
+      403,
+      "HTTP was not refused",
+    );
 
     const text = unique("after revocation");
     const markMember = memberA.mark();
     const markChair = chairA.mark();
     await post("chairA", text);
 
-    assert.equal(await received(chairA, text, markChair, 3000), true, "an unaffected user stopped receiving");
-    assert.equal(await received(memberA, text, markMember), false, "a revoked user's live socket still received the message");
+    assert.equal(
+      await received(chairA, text, markChair, 3000),
+      true,
+      "an unaffected user stopped receiving",
+    );
+    assert.equal(
+      await received(memberA, text, markMember),
+      false,
+      "a revoked user's live socket still received the message",
+    );
     assert.deepEqual(await joinChannel(memberA), { success: false });
 
-    const restore = await setPermission("ieee_member", "community_hub:view", "limited_own_scope");
+    const restore = await setPermission(
+      "ieee_member",
+      "community_hub:view",
+      "limited_own_scope",
+    );
     assert.equal(restore.status, 200, restore.text.slice(0, 160));
     assert.deepEqual(await joinChannel(memberA), { success: true });
     const again = unique("after restore");
@@ -183,33 +262,60 @@ describe("sockets: a revoked permission ends delivery before the API answers", (
   test("the typing/canvas relay room is released too", async () => {
     const memberA = await connectAs("memberA");
     const chairA = await connectAs("chairA");
-    assert.deepEqual(await memberA.emitWithAck("room:join", { channelId: channels.A.id }), { success: true });
-    assert.deepEqual(await chairA.emitWithAck("room:join", { channelId: channels.A.id }), { success: true });
+    assert.deepEqual(
+      await memberA.emitWithAck("room:join", { channelId: channels.A.id }),
+      { success: true },
+    );
+    assert.deepEqual(
+      await chairA.emitWithAck("room:join", { channelId: channels.A.id }),
+      { success: true },
+    );
 
     await setPermission("ieee_member", "community_hub:view", "none");
     const mark = memberA.mark();
-    chairA.emit("canvas:draw", { channelId: channels.A.id, stroke: { points: [1, 2] } });
+    chairA.emit("canvas:draw", {
+      channelId: channels.A.id,
+      stroke: { points: [1, 2] },
+    });
     let leaked = true;
     try {
       await memberA.waitFor("canvas:draw", () => true, 1200, mark);
     } catch {
       leaked = false;
     }
-    await setPermission("ieee_member", "community_hub:view", "limited_own_scope");
+    await setPermission(
+      "ieee_member",
+      "community_hub:view",
+      "limited_own_scope",
+    );
 
     assert.equal(leaked, false, "a revoked user still received canvas events");
     await Promise.all([memberA.close(), chairA.close()]);
   });
 
   test("a socket whose user was deleted is disconnected at the next matrix change", async () => {
-    const created = await target.registerAccount({ name: "Socket Gone", email: `gone-${RUN}@integration.test`, password: "a-long-password-for-sockets-1" });
+    const created = await target.registerAccount({
+      name: "Socket Gone",
+      email: `gone-${RUN}@integration.test`,
+      password: "a-long-password-for-sockets-1",
+    });
     const body = await created.json();
-    const result = await tracker.connect(target.baseUrl, { token: body.data.token });
+    const result = await tracker.connect(target.baseUrl, {
+      token: body.data.token,
+    });
     assert.equal(result.ok, true);
     const client = result.client;
-    await withDatabase(target, (db, ObjectId) => db.collection("users").deleteOne({ _id: new ObjectId(body.data.user.id) }));
+    await withDatabase(target, (db, ObjectId) =>
+      db
+        .collection("users")
+        .deleteOne({ _id: new ObjectId(body.data.user.id) }),
+    );
 
-    const touch = await setPermission("ieee_member", "community_hub:create", "limited_own_scope");
+    const touch = await setPermission(
+      "ieee_member",
+      "community_hub:create",
+      "limited_own_scope",
+    );
 
     assert.equal(touch.status, 200, touch.text.slice(0, 160));
     await client.waitForClose(3000);

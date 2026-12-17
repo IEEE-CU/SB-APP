@@ -120,7 +120,7 @@ describe("who can create an account", () => {
 
     assert.equal(res.status, 201, res.text.slice(0, 200));
     assert.equal(res.json.data.user.email, body.email);
-    assert.equal(res.json.data.user.role, "OFFICE_BEARER");
+    assert.equal("role" in res.json.data.user, false);
     const stored = await usersWithEmail(body.email);
     assert.equal(stored.length, 1);
     assert.notEqual(
@@ -133,7 +133,7 @@ describe("who can create an account", () => {
       body: { email: body.email, password: body.password },
     });
     assert.equal(login.status, 200);
-    assert.equal(login.json.data.user.role, "OFFICE_BEARER");
+    assert.equal("role" in login.json.data.user, false);
     assert.ok(login.json.data.token);
   });
 });
@@ -159,9 +159,9 @@ describe("the new account's privileges are fixed by the server", () => {
     });
 
     assert.equal(res.status, 201, res.text.slice(0, 200));
-    assert.equal(res.json.data.user.role, "OFFICE_BEARER");
+    assert.equal("role" in res.json.data.user, false);
     const [stored] = await usersWithEmail(body.email);
-    assert.equal(stored.role, "OFFICE_BEARER");
+    assert.equal("role" in stored, false, "forged role was stored");
     assert.ok(
       !stored.societyId,
       "a society was assigned from the request body",
@@ -214,7 +214,7 @@ describe("the new account's privileges are fixed by the server", () => {
         "utf8",
       ),
     );
-    assert.equal(claims.role, "OFFICE_BEARER");
+    assert.equal("role" in claims, false);
     const me = await raw("GET", "/users", { token: res.json.data.token });
     assert.equal(
       me.status,

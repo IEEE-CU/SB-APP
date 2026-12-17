@@ -512,7 +512,7 @@ describe("authorization: no finance permission", () => {
     assert.deepEqual(await stored(id), before);
   });
 
-  test("D-36: a legacy administrator who chaired a SocietyTerm sees only that society's transactions", async () => {
+  test("D-36: a legacy administrator without an appointment is denied even if they chaired a SocietyTerm", async () => {
     const termId = await withDatabase(target, async (db, ObjectId) => {
       const { insertedId } = await db.collection("societyterms").insertOne({
         society: new ObjectId(A),
@@ -537,42 +537,17 @@ describe("authorization: no finance permission", () => {
       const idA = await createPending("chairA", { societyId: A });
       const idB = await createPending("chairB", { societyId: B });
 
-      const list = await call("adminNoRole", "GET", "/transactions");
-      assert.equal(list.status, 200, list.text.slice(0, 200));
-      assert.ok(
-        list.body.data.every(
-          (t) => String(t.societyId?.id ?? t.societyId) === A,
-        ),
-        "only society A's transactions",
-      );
-      assert.ok(
-        list.body.data.some((t) => String(t.id) === String(idA)),
-        "society A's own transaction is included",
-      );
-
-      const ownSociety = await call(
-        "adminNoRole",
-        "GET",
+      for (const route of [
+        "/transactions",
         `/transactions/society/${A}`,
-      );
-      assert.equal(ownSociety.status, 200);
-      const foreignSociety = await call(
-        "adminNoRole",
-        "GET",
         `/transactions/society/${B}`,
-      );
-      assert.equal(foreignSociety.status, 403);
-
-      const ownTx = await call("adminNoRole", "GET", `/transactions/${idA}`);
-      assert.equal(ownTx.status, 200);
-      const foreignTx = await call(
-        "adminNoRole",
-        "GET",
+        `/transactions/${idA}`,
         `/transactions/${idB}`,
-      );
-      assert.equal(foreignTx.status, 403);
+      ]) {
+        const res = await call("adminNoRole", "GET", route);
+        assert.equal(res.status, 403, `${route}: ${res.text.slice(0, 160)}`);
+      }
 
-      // The exception is view-only (D-36): mutating still needs the real permission.
       const create = await call(
         "adminNoRole",
         "POST",

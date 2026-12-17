@@ -271,7 +271,7 @@ describe("role creation: the privileged tier is reserved to the SB Branch Counse
       roleBody({ isSystemRole: true }),
       roleBody({ isSystemRole: "false" }),
       roleBody({ name: "sb_branch_counselor" }),
-      roleBody({ name: "  SB_Faculty_Advisor  " }),
+      roleBody({ name: "  Local_Advisory_Committee  " }),
       roleBody({
         level: "faculty_advisor",
         scope: "global",
@@ -475,10 +475,16 @@ describe("role-permission matrix: authorization is unchanged", () => {
     assert.equal((await update(null)).status, 401);
   });
 
-  test("callers below the faculty_advisor level cannot edit the matrix, even with roles_access:create", async () => {
+  test("non-super-admin callers (including faculty_advisor level) cannot edit the matrix, even with roles_access:create", async () => {
     const before = await matrixRow(managerRoleId, viewPermissionId);
 
-    for (const key of ["roleManager", "chairA", "memberA", "loner"]) {
+    for (const key of [
+      "societyAdvisor",
+      "roleManager",
+      "chairA",
+      "memberA",
+      "loner",
+    ]) {
       const res = await update(key);
 
       assert.equal(res.status, 403, key);
@@ -487,11 +493,11 @@ describe("role-permission matrix: authorization is unchanged", () => {
     assert.deepEqual(await matrixRow(managerRoleId, viewPermissionId), before);
   });
 
-  test("faculty_advisor-level and super_admin-level callers can edit the matrix, by id and by name/key", async () => {
-    const byAdvisor = await update("societyAdvisor", {
+  test("super_admin-level callers can edit the matrix, by id and by name/key", async () => {
+    const byId = await update("admin", {
       accessLevel: "approval",
     });
-    assert.equal(byAdvisor.status, 200, byAdvisor.text.slice(0, 200));
+    assert.equal(byId.status, 200, byId.text.slice(0, 200));
     assert.equal(
       (await matrixRow(managerRoleId, viewPermissionId)).accessLevel,
       "approval",
@@ -561,7 +567,7 @@ describe("role-permission matrix: what is referenced must exist", () => {
     assert.equal(ghostRole.status, 404, ghostRole.text.slice(0, 200));
     assert.equal(ghostRole.body.error.code, "NOT_FOUND");
     assert.equal(ghostPermission.status, 404);
-    assert.equal(asAdvisor.status, 404);
+    assert.equal(asAdvisor.status, 403);
     assert.equal(
       await count("rolepermissions"),
       before,
