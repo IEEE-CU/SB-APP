@@ -1132,12 +1132,12 @@ export default function CommunityPage() {
                 icon={<MessageSquare size={22} />}
                 title={
                   channels.length === 0
-                    ? "No channels yet"
+                    ? "Nothing open yet"
                     : "Select a channel or conversation"
                 }
                 description={
                   channels.length === 0
-                    ? "Create the first channel in this workspace to start collaborating."
+                    ? "Messages open here once a channel exists."
                     : "Pick a channel or direct message from the left to view messages."
                 }
               />
