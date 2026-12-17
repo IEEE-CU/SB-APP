@@ -25,7 +25,7 @@
     "react-dom": "^19.0.0",
     "react-hook-form": "^7.54.0",
     "react-hot-toast": "^2.4.1",
-    "react-router-dom": "^6.28.0",
+    "react-router-dom": "^7.18.8",
     "socket.io-client": "^4.8.0",
     "tailwind-merge": "^3.6.0",
     "zod": "^4.6.7",
