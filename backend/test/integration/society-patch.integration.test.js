@@ -13,7 +13,7 @@
  *   1. society scope - an administrator, or a user whose User.societyId is the
  *      URL's society (unchanged);
  *   2. the existing RBAC permission settings:edit. The seed matrix and
- *      docs/rbac-matrix.json grant it to sb_faculty_advisor, society_faculty_advisor,
+ *      docs/rbac-matrix.json grant it to sb_branch_counselor, society_faculty_advisor,
  *      society_chair and sb_chair, and to no other role.
  * The shared fixtures define neither the settings permissions nor any grant, so
  * the setup below adds exactly what the production seed provides: the
@@ -25,7 +25,7 @@
  *
  * Fixtures: chairA (society_chair, society A), memberA (ieee_member, society A),
  * chairB (society_chair, society B), loner (no society, no role), admin
- * (sb_faculty_advisor).
+ * (sb_branch_counselor).
  *
  * Needs a running harness: TEST_BASE_URL + TEST_READY_FILE (helpers/target.js).
  */
@@ -33,7 +33,11 @@
 const { test, describe, before } = require("node:test");
 const assert = require("node:assert/strict");
 
-const { requireHarnessTarget, readDocument, withDatabase } = require("./helpers/target");
+const {
+  requireHarnessTarget,
+  readDocument,
+  withDatabase,
+} = require("./helpers/target");
 const { createSession } = require("./helpers/session");
 
 const target = requireHarnessTarget();
@@ -46,9 +50,11 @@ const RUN = Date.now();
 const MISSING = "64b7f8f2a1b2c3d4e5f6ffff";
 let legacyId; // a society whose stored roster entry is invalid (missing required fields)
 
-const patch = (userKey, id, body) => session.request(userKey, "PATCH", `/societies/${id}`, { body });
+const patch = (userKey, id, body) =>
+  session.request(userKey, "PATCH", `/societies/${id}`, { body });
 const stored = (id) => readDocument(target, "societies", id);
-const read = (userKey, id) => session.request(userKey, "GET", `/societies/${id}`);
+const read = (userKey, id) =>
+  session.request(userKey, "GET", `/societies/${id}`);
 
 /** The fields a PATCH must never touch. */
 const untouched = (doc) => ({
@@ -80,13 +86,19 @@ before(async () => {
       },
       { upsert: true },
     );
-    const permission = await db.collection("permissions").findOne({ key: "settings:edit" });
-    const chairRole = await db.collection("roles").findOne({ name: "society_chair" });
-    await db.collection("rolepermissions").updateOne(
-      { role: chairRole._id, permission: permission._id },
-      { $set: { accessLevel: "limited_own_scope" } },
-      { upsert: true },
-    );
+    const permission = await db
+      .collection("permissions")
+      .findOne({ key: "settings:edit" });
+    const chairRole = await db
+      .collection("roles")
+      .findOne({ name: "society_chair" });
+    await db
+      .collection("rolepermissions")
+      .updateOne(
+        { role: chairRole._id, permission: permission._id },
+        { $set: { accessLevel: "limited_own_scope" } },
+        { upsert: true },
+      );
 
     const legacy = await db.collection("societies").insertOne({
       name: `Legacy ${RUN}`,
@@ -120,7 +132,10 @@ describe("a permitted update is persisted", () => {
     assert.equal(after.name, `Renamed A ${RUN}`);
     assert.equal(after.description, "Updated description");
     assert.equal(after.type, "AFFINITY_GROUP");
-    assert.ok(after.updatedAt > before.updatedAt, "updatedAt did not advance, so nothing was written");
+    assert.ok(
+      after.updatedAt > before.updatedAt,
+      "updatedAt did not advance, so nothing was written",
+    );
     assert.deepEqual(untouched(after), untouched(before));
     assert.equal(after.budget, before.budget);
 
@@ -141,7 +156,9 @@ describe("a permitted update is persisted", () => {
   test("a partial update changes only the fields sent", async () => {
     const before = await stored(A);
 
-    const res = await patch("chairA", A, { description: `only description ${RUN}` });
+    const res = await patch("chairA", A, {
+      description: `only description ${RUN}`,
+    });
 
     assert.equal(res.status, 200);
     const after = await stored(A);
@@ -156,11 +173,16 @@ describe("a permitted update is persisted", () => {
 
     assert.equal(res.status, 200, res.text.slice(0, 300));
     assert.equal((await stored(B)).name, `Admin renamed B ${RUN}`);
-    assert.equal((await read("chairB", B)).body.data.name, `Admin renamed B ${RUN}`);
+    assert.equal(
+      (await read("chairB", B)).body.data.name,
+      `Admin renamed B ${RUN}`,
+    );
   });
 
   test("an invalid roster entry elsewhere in the document does not block a rename", async () => {
-    const res = await patch("admin", legacyId, { name: `Legacy renamed ${RUN}` });
+    const res = await patch("admin", legacyId, {
+      name: `Legacy renamed ${RUN}`,
+    });
 
     assert.equal(res.status, 200, res.text.slice(0, 300));
     const after = await stored(legacyId);
@@ -180,7 +202,9 @@ describe("protected fields cannot be overwritten", () => {
       shortName: "HACKED",
       logoUrl: "https://evil.test/logo.png",
       advisorSignatureUrl: "https://evil.test/signature.png",
-      officeBearers: [{ name: "Evil", position: "Chair", email: "evil@example.test" }],
+      officeBearers: [
+        { name: "Evil", position: "Chair", email: "evil@example.test" },
+      ],
       members: [],
       createdAt: "2001-01-01T00:00:00.000Z",
       updatedAt: "2001-01-01T00:00:00.000Z",
@@ -199,8 +223,12 @@ describe("protected fields cannot be overwritten", () => {
     assert.equal(after.name, `Protected ${RUN}`);
     assert.deepEqual(untouched(after), untouched(before));
     assert.equal(after.budget, before.budget);
-    assert.equal(await stored(MISSING), null, "a document was created from the body's _id");
-    assert.equal(({}).name, undefined, "Object.prototype was polluted");
+    assert.equal(
+      await stored(MISSING),
+      null,
+      "a document was created from the body's _id",
+    );
+    assert.equal({}.name, undefined, "Object.prototype was polluted");
   });
 });
 
@@ -216,7 +244,10 @@ describe("budget follows the existing policy (no new policy)", () => {
   test("an office bearer's budget value is ignored: not stored, not echoed, other fields still saved", async () => {
     const before = await stored(A);
 
-    const res = await patch("chairA", A, { name: `Budget attempt ${RUN}`, budget: 999999 });
+    const res = await patch("chairA", A, {
+      name: `Budget attempt ${RUN}`,
+      budget: 999999,
+    });
 
     assert.equal(res.status, 200, res.text.slice(0, 300));
     assert.equal(res.body.data.budget, before.budget);
@@ -228,14 +259,29 @@ describe("budget follows the existing policy (no new policy)", () => {
   test("a body claiming administrator rights does not unlock the budget", async () => {
     const before = await stored(A);
 
-    await patch("chairA", A, { budget: 1, role: "ADMIN", isAdmin: true, user: { role: "ADMIN" } });
+    await patch("chairA", A, {
+      budget: 1,
+      role: "ADMIN",
+      isAdmin: true,
+      user: { role: "ADMIN" },
+    });
 
     assert.equal((await stored(A)).budget, before.budget);
   });
 
   test("the dedicated admin-only budget route is unchanged", async () => {
-    const asChair = await session.request("chairA", "PATCH", `/societies/${A}/budget`, { body: { budget: 7 } });
-    const asAdmin = await session.request("admin", "PATCH", `/societies/${A}/budget`, { body: { budget: 5000 } });
+    const asChair = await session.request(
+      "chairA",
+      "PATCH",
+      `/societies/${A}/budget`,
+      { body: { budget: 7 } },
+    );
+    const asAdmin = await session.request(
+      "admin",
+      "PATCH",
+      `/societies/${A}/budget`,
+      { body: { budget: 5000 } },
+    );
 
     assert.equal(asChair.status, 403);
     assert.equal(asAdmin.status, 200);
@@ -256,7 +302,11 @@ describe("rejected updates change nothing", () => {
     ]) {
       const res = await patch("chairA", A, body);
 
-      assert.equal(res.status, 400, `${JSON.stringify(body)}: ${res.text.slice(0, 200)}`);
+      assert.equal(
+        res.status,
+        400,
+        `${JSON.stringify(body)}: ${res.text.slice(0, 200)}`,
+      );
       assert.equal(res.body.success, false);
     }
     const after = await stored(A);
@@ -269,7 +319,10 @@ describe("rejected updates change nothing", () => {
   test("a negative administrator budget is a 400 and the same request's other fields are not stored", async () => {
     const before = await stored(A);
 
-    const res = await patch("admin", A, { name: `Should not persist ${RUN}`, budget: -5 });
+    const res = await patch("admin", A, {
+      name: `Should not persist ${RUN}`,
+      budget: -5,
+    });
 
     assert.equal(res.status, 400, res.text.slice(0, 300));
     const after = await stored(A);
@@ -297,11 +350,17 @@ describe("authorization is unchanged and denied callers change nothing", () => {
   test("another society's office bearer is 403 and the society is untouched", async () => {
     const before = await stored(B);
 
-    const chairAOnB = await patch("chairA", B, { name: "Hijack", description: "Hijack" });
+    const chairAOnB = await patch("chairA", B, {
+      name: "Hijack",
+      description: "Hijack",
+    });
     const chairBOnA = await patch("chairB", A, { name: "Hijack" });
 
     assert.equal(chairAOnB.status, 403);
-    assert.equal(chairAOnB.body.message, "Access restricted to your own society only.");
+    assert.equal(
+      chairAOnB.body.message,
+      "Access restricted to your own society only.",
+    );
     assert.equal(chairBOnA.status, 403);
     const after = await stored(B);
     assert.equal(after.name, before.name);
@@ -321,7 +380,9 @@ describe("authorization is unchanged and denied callers change nothing", () => {
   test("anonymous and invalid-token requests are 401", async () => {
     const before = await stored(A);
 
-    const anonymous = await session.request(null, "PATCH", `/societies/${A}`, { body: { name: "x" } });
+    const anonymous = await session.request(null, "PATCH", `/societies/${A}`, {
+      body: { name: "x" },
+    });
     const badToken = await session.request(null, "PATCH", `/societies/${A}`, {
       body: { name: "x" },
       headers: { Authorization: "Bearer not-a-real-token" },
@@ -342,7 +403,9 @@ describe("authorization is unchanged and denied callers change nothing", () => {
   });
 
   test("a nonexistent society is 403 for an office bearer and 404 for an administrator, with nothing created", async () => {
-    const before = await withDatabase(target, (db) => db.collection("societies").countDocuments({}));
+    const before = await withDatabase(target, (db) =>
+      db.collection("societies").countDocuments({}),
+    );
 
     const chair = await patch("chairA", MISSING, { name: "x" });
     const adminRes = await patch("admin", MISSING, { name: "x" });
@@ -350,7 +413,12 @@ describe("authorization is unchanged and denied callers change nothing", () => {
     assert.equal(chair.status, 403);
     assert.equal(adminRes.status, 404);
     assert.equal(adminRes.body.message, "Society not found");
-    assert.equal(await withDatabase(target, (db) => db.collection("societies").countDocuments({})), before);
+    assert.equal(
+      await withDatabase(target, (db) =>
+        db.collection("societies").countDocuments({}),
+      ),
+      before,
+    );
   });
 });
 
@@ -387,10 +455,16 @@ describe("RBAC: settings:edit on top of the society scope", () => {
   test("a foreign society's chair holds settings:edit but is still denied by the society scope", async () => {
     const before = await stored(A);
 
-    const res = await patch("chairB", A, { name: `Foreign attempt ${RUN}`, budget: 1 });
+    const res = await patch("chairB", A, {
+      name: `Foreign attempt ${RUN}`,
+      budget: 1,
+    });
 
     assert.equal(res.status, 403);
-    assert.equal(res.body.message, "Access restricted to your own society only.");
+    assert.equal(
+      res.body.message,
+      "Access restricted to your own society only.",
+    );
     const after = await stored(A);
     assert.equal(after.name, before.name);
     assert.equal(after.budget, before.budget);
@@ -400,17 +474,24 @@ describe("RBAC: settings:edit on top of the society scope", () => {
   test("a society-less user is denied, and so is one with no role", async () => {
     const before = await stored(A);
 
-    const res = await patch("loner", A, { name: `Society-less attempt ${RUN}` });
+    const res = await patch("loner", A, {
+      name: `Society-less attempt ${RUN}`,
+    });
 
     assert.equal(res.status, 403);
     assert.equal((await stored(A)).name, before.name);
   });
 
   test("the authorized chair can update the metadata (the permission is what unlocks it)", async () => {
-    const res = await patch("chairA", A, { description: `Chair with settings:edit ${RUN}` });
+    const res = await patch("chairA", A, {
+      description: `Chair with settings:edit ${RUN}`,
+    });
 
     assert.equal(res.status, 200, res.text.slice(0, 300));
-    assert.equal((await stored(A)).description, `Chair with settings:edit ${RUN}`);
+    assert.equal(
+      (await stored(A)).description,
+      `Chair with settings:edit ${RUN}`,
+    );
   });
 
   test("the authorized chair's metadata is stored while a budget in the same request is not", async () => {
@@ -431,7 +512,9 @@ describe("RBAC: settings:edit on top of the society scope", () => {
   });
 
   test("an administrator keeps cross-society access through the RBAC model", async () => {
-    const res = await patch("admin", B, { description: `Admin via RBAC ${RUN}` });
+    const res = await patch("admin", B, {
+      description: `Admin via RBAC ${RUN}`,
+    });
 
     assert.equal(res.status, 200, res.text.slice(0, 300));
     assert.equal((await stored(B)).description, `Admin via RBAC ${RUN}`);
@@ -440,9 +523,24 @@ describe("RBAC: settings:edit on top of the society scope", () => {
   test("the dedicated budget route stays administrator-only, even for a chair holding settings:edit", async () => {
     const before = await stored(A);
 
-    const chair = await session.request("chairA", "PATCH", `/societies/${A}/budget`, { body: { budget: 123 } });
-    const member = await session.request("memberA", "PATCH", `/societies/${A}/budget`, { body: { budget: 123 } });
-    const admin = await session.request("admin", "PATCH", `/societies/${A}/budget`, { body: { budget: 6000 } });
+    const chair = await session.request(
+      "chairA",
+      "PATCH",
+      `/societies/${A}/budget`,
+      { body: { budget: 123 } },
+    );
+    const member = await session.request(
+      "memberA",
+      "PATCH",
+      `/societies/${A}/budget`,
+      { body: { budget: 123 } },
+    );
+    const admin = await session.request(
+      "admin",
+      "PATCH",
+      `/societies/${A}/budget`,
+      { body: { budget: 6000 } },
+    );
 
     assert.equal(chair.status, 403);
     assert.equal(member.status, 403);

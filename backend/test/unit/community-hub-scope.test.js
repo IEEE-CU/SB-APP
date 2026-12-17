@@ -70,7 +70,7 @@ test("isSocietyInScope denies access when the resource belongs to a different so
   assert.equal(isSocietyInScope(req, "society-B"), false);
 });
 
-test("isSocietyInScope allows access for globally-scoped roles (empty scopeFilter, e.g. sb_faculty_advisor)", () => {
+test("isSocietyInScope allows access for globally-scoped roles (empty scopeFilter, e.g. sb_branch_counselor)", () => {
   const req = { scopeFilter: {} };
   assert.equal(isSocietyInScope(req, "society-B"), true);
 });
@@ -156,7 +156,7 @@ test('seed role catalog: branch-wide leadership roles retain scope "student_bran
   );
   for (const roleName of [
     "sb_chair",
-    "sb_vice_chair",
+    "sb_chair_elect",
     "sb_secretary",
     "sb_treasurer",
     "sb_webmaster",

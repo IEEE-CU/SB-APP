@@ -7,6 +7,8 @@ const { authenticate, societyAccess } = require("../middleware/auth");
 const { requirePermission } = require("../middleware/rbac");
 const { parseLimit } = require("../utils/pagination");
 
+const { societyFilter, canSeeSociety } = require("../utils/societyScope");
+
 const router = express.Router();
 
 const OBJECT_ID_PATTERN = /^[0-9a-fA-F]{24}$/;
@@ -23,10 +25,16 @@ router.use(authenticate);
  */
 router.get("/", async (req, res, next) => {
   try {
-    const { societyId, eventType, startDate, endDate, limit = 100, page = 1 } = req.query;
+    const {
+      societyId,
+      eventType,
+      startDate,
+      endDate,
+      limit = 100,
+      page = 1,
+    } = req.query;
 
-    const filter = {};
-    if (societyId) filter.societyId = societyId;
+    const filter = await societyFilter(req.user, societyId);
     if (eventType) filter.eventType = eventType;
     if (startDate || endDate) {
       filter.date = {};
@@ -44,7 +52,7 @@ router.get("/", async (req, res, next) => {
         .sort({ date: -1 })
         .skip(skip)
         .limit(parsedLimit),
-      Event.countDocuments(filter)
+      Event.countDocuments(filter),
     ]);
 
     res.json({
@@ -56,7 +64,7 @@ router.get("/", async (req, res, next) => {
         limit: parsedLimit,
         totalItems,
         totalPages: Math.ceil(totalItems / parsedLimit) || 1,
-      }
+      },
     });
   } catch (error) {
     next(error);
@@ -75,7 +83,8 @@ router.get("/:id", async (req, res, next) => {
       "name shortName",
     );
 
-    if (!event) {
+    // Another society's record is reported as missing, so an id reveals nothing.
+    if (!event || !(await canSeeSociety(req.user, event.societyId))) {
       return res.status(404).json({
         success: false,
         message: "Event not found",
@@ -190,8 +199,8 @@ router.put(
         });
       }
 
-      // Check society access for office bearers
-      if (req.user.role === "OFFICE_BEARER") {
+      // Check society access for non-super-admin users
+      if (!req.user.isSuperAdmin) {
         const userSocietyId =
           req.user.societyId?._id?.toString() || req.user.societyId?.toString();
         if (event.societyId.toString() !== userSocietyId) {
@@ -266,8 +275,8 @@ router.patch(
         });
       }
 
-      // Check society access for office bearers
-      if (req.user.role === "OFFICE_BEARER") {
+      // Check society access for non-super-admin users
+      if (!req.user.isSuperAdmin) {
         const userSocietyId =
           req.user.societyId?._id?.toString() || req.user.societyId?.toString();
         if (event.societyId.toString() !== userSocietyId) {
@@ -347,8 +356,8 @@ router.delete(
         });
       }
 
-      // Check society access for office bearers
-      if (req.user.role === "OFFICE_BEARER") {
+      // Check society access for non-super-admin users
+      if (!req.user.isSuperAdmin) {
         const userSocietyId =
           req.user.societyId?._id?.toString() || req.user.societyId?.toString();
         if (event.societyId.toString() !== userSocietyId) {
@@ -391,8 +400,8 @@ router.post(
         });
       }
 
-      // Check society access for office bearers
-      if (req.user.role === "OFFICE_BEARER") {
+      // Check society access for non-super-admin users
+      if (!req.user.isSuperAdmin) {
         const userSocietyId =
           req.user.societyId?._id?.toString() || req.user.societyId?.toString();
         if (event.societyId.toString() !== userSocietyId) {
@@ -429,7 +438,9 @@ router.post("/:id/register", async (req, res, next) => {
     // registrant is always the authenticated user; nothing in the body is used.
     if (!OBJECT_ID_PATTERN.test(req.params.id)) return invalidIdResponse(res);
     if (!(await Event.exists({ _id: req.params.id }))) {
-      return res.status(404).json({ success: false, message: "Event not found" });
+      return res
+        .status(404)
+        .json({ success: false, message: "Event not found" });
     }
 
     // The unique (event, user) index is what makes two concurrent registrations safe, so
@@ -440,10 +451,14 @@ router.post("/:id/register", async (req, res, next) => {
     try {
       await EventRegistration.init();
     } catch (indexError) {
-      console.error("Event registration is unavailable: its unique index is not ready:", indexError.message);
+      console.error(
+        "Event registration is unavailable: its unique index is not ready:",
+        indexError.message,
+      );
       return res.status(503).json({
         success: false,
-        message: "Event registration is temporarily unavailable. Please try again later.",
+        message:
+          "Event registration is temporarily unavailable. Please try again later.",
       });
     }
 
@@ -466,7 +481,10 @@ router.post("/:id/register", async (req, res, next) => {
     });
   } catch (error) {
     if (error.code === 11000) {
-      return res.status(400).json({ success: false, message: "User already registered for this event" });
+      return res.status(400).json({
+        success: false,
+        message: "User already registered for this event",
+      });
     }
     next(error);
   }
@@ -485,11 +503,15 @@ router.get(
       // AUD-020: the society is taken from the stored event, never from the
       // client. Non-admins must belong to it; a missing society never matches.
       if (!OBJECT_ID_PATTERN.test(req.params.id)) return invalidIdResponse(res);
-      const event = await Event.findById(req.params.id).select("societyId").lean();
+      const event = await Event.findById(req.params.id)
+        .select("societyId")
+        .lean();
       if (!event) {
-        return res.status(404).json({ success: false, message: "Event not found" });
+        return res
+          .status(404)
+          .json({ success: false, message: "Event not found" });
       }
-      if (req.user.role !== "ADMIN") {
+      if (!req.user.isSuperAdmin) {
         const userSocietyId =
           req.user.societyId?._id?.toString() || req.user.societyId?.toString();
         if (!userSocietyId || event.societyId.toString() !== userSocietyId) {
@@ -500,7 +522,9 @@ router.get(
         }
       }
 
-      const registrations = await EventRegistration.find({ event: req.params.id })
+      const registrations = await EventRegistration.find({
+        event: req.params.id,
+      })
         .populate("user", "name email ieeeId")
         .sort({ registeredAt: -1 });
 

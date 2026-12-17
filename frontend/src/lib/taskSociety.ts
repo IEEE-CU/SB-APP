@@ -10,8 +10,6 @@
 // can be tested without React.
 
 export interface TaskSocietyUser {
-  /** "ADMIN" or "OFFICE_BEARER", as returned by the login API. */
-  role?: string | null;
   /** The user's own society id, as returned by the login API. */
   societyId?: string | null;
 }
@@ -19,23 +17,30 @@ export interface TaskSocietyUser {
 export type TaskSocietyContext =
   | { status: "ready"; societyId: string; canChoose: boolean }
   | { status: "loading" }
-  | { status: "missing"; reason: "signed-out" | "no-society" | "none-selected" };
+  | {
+      status: "missing";
+      reason: "signed-out" | "no-society" | "none-selected";
+    };
 
 export interface ResolveTaskSocietyInput {
   user: TaskSocietyUser | null | undefined;
+  isSuperAdmin?: boolean;
   /** The society selected in the shared switcher (used for administrators only). */
   activeSocietyId: string | null | undefined;
   /** The societies the switcher offers; empty until they have loaded. */
   societies: ReadonlyArray<{ id: string }>;
 }
 
-export function resolveTaskSociety(input: ResolveTaskSocietyInput): TaskSocietyContext {
-  const { user, activeSocietyId, societies } = input;
+export function resolveTaskSociety(
+  input: ResolveTaskSocietyInput,
+): TaskSocietyContext {
+  const { user, isSuperAdmin, activeSocietyId, societies } = input;
   if (!user) return { status: "missing", reason: "signed-out" };
 
   // Everyone except an administrator: their own society, whatever the shared
   // switcher currently shows. No society means no tasks - never a default.
-  if (user.role !== "ADMIN") {
+  const admin = isSuperAdmin === true;
+  if (!admin) {
     return user.societyId
       ? { status: "ready", societyId: user.societyId, canChoose: false }
       : { status: "missing", reason: "no-society" };
@@ -44,7 +49,10 @@ export function resolveTaskSociety(input: ResolveTaskSocietyInput): TaskSocietyC
   // Administrator: the society they selected, and only if it is a real one from
   // the loaded list. Never the first society of the list.
   if (societies.length === 0) return { status: "loading" };
-  if (activeSocietyId && societies.some((society) => society.id === activeSocietyId)) {
+  if (
+    activeSocietyId &&
+    societies.some((society) => society.id === activeSocietyId)
+  ) {
     return { status: "ready", societyId: activeSocietyId, canChoose: true };
   }
   return { status: "missing", reason: "none-selected" };
@@ -56,7 +64,9 @@ export function taskSocietyNotice(
   activeSocietyId: string | null | undefined,
 ): string | null {
   if (context.status === "ready") {
-    return !context.canChoose && activeSocietyId && activeSocietyId !== context.societyId
+    return !context.canChoose &&
+      activeSocietyId &&
+      activeSocietyId !== context.societyId
       ? "Tasks are always created in your own society."
       : null;
   }
@@ -67,6 +77,6 @@ export function taskSocietyNotice(
     case "no-society":
       return "Your account is not linked to a society, so tasks cannot be created.";
     default:
-      return "Select a society in the header to create tasks.";
+      return "Select a society next to New task to create tasks.";
   }
 }

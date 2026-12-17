@@ -1,354 +1,536 @@
-/**
- * DashboardPage.tsx — IEEE Finance Pro
- *
- * The main post-login dashboard. Contains three sections:
- *
- *   A) StatCards       — compact animated module cards (glassmorphism + stagger)
- *   B) EventsCarousel  — GPU-accelerated sliding hero carousel (backend-ready)
- *   C) SocietyMarquee  — infinite CSS-animated logo ticker (backend-ready)
- *
- * ── Backend Integration Notes ──────────────────────────────────────────────
- *  All data is fetched via the shared Axios instance (src/lib/api.ts).
- *  When Team 2's real endpoints are deployed, no changes are needed here —
- *  simply update VITE_API_BASE_URL in .env.
- *
- *  Events    → eventService.getEvents()     → GET /api/v1/events
- *  Societies → societyService.getSocieties() → GET /api/v1/societies
- *
- * ── Logo Integration Notes ─────────────────────────────────────────────────
- *  Logos live in frontend/public/logos/ (gitignored).
- *  Each society has a `logoSlug` (lowercase) that maps to:
- *    /logos/{slug}_logo.{ext}
- *  See LOGO_EXT_MAP below. When Team 4 returns full `logoUrl` via
- *  Cloudinary/S3, remove LOGO_EXT_MAP + getLogoSrc() and use society.logoUrl.
- *
- *  ⚠️  If logos show as letter-avatars: restart the mock server so it picks
- *  up the updated db.json (npm run mock in /frontend).
- *
- * ── Gradient Notes ─────────────────────────────────────────────────────────
- *  Event carousel background: brand-blue placeholder.
- *  Final per-status gradients proposed in /ideas.md (gitignored, local only).
- *  TODO: implement GRADIENT_BY_STATUS[event.status] once palette is agreed.
- */
-
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  Building2,
+  CheckSquare,
   Calendar,
   FolderKanban,
   FileText,
-  ChevronLeft,
-  ChevronRight,
-  MapPin,
+  Plus,
+  AlertCircle,
 } from "lucide-react";
-import PermissionGate from "@/components/PermissionGate";
+import {
+  PageHeader,
+  StatTile,
+  DataTable,
+  EmptyState,
+  Badge,
+  Button,
+} from "@/components/ui";
+import type { BadgeVariant } from "@/components/ui/Badge";
+import type { Column } from "@/components/ui/DataTable";
+import { usePermissions } from "@/hooks/usePermissions";
+import { useSocietyStore } from "@/store/societyStore";
+import { useAuthStore } from "@/store/authStore";
+import { resolveTaskSociety } from "@/lib/taskSociety";
+import api from "@/lib/api";
 import { eventService } from "@/services/events";
-import { societyService } from "@/services/societies";
 import { projectService } from "@/services/projects";
 import { reportService } from "@/services/reports";
-import type { Event, Society } from "@/types/models";
-import { AnimatedCard } from "@/components/ui/WatermelonMotion";
-import { motion, AnimatePresence } from "@/lib/motion";
+import type { Event, Project } from "@/types/models";
 
-const LOGO_EXT_MAP: Record<string, string> = {
-  cs: "png",
-  pes: "webp",
-  pels: "png",
-  ras: "png",
-  aess: "png",
-  aps: "png",
-  cis: "png",
-  grss: "png",
-  mtts: "webp",
-  sight: "webp",
-  wie: "webp",
-};
-
-function getLogoSrc(slug: string): string {
-  const ext = LOGO_EXT_MAP[slug.toLowerCase()] ?? "png";
-  return `/logos/${slug.toLowerCase()}_logo.${ext}`;
+interface TaskRow {
+  id: string;
+  title: string;
+  completed?: boolean;
+  status: string;
+  dueDate?: string;
+  priority?: string;
 }
 
-const STAT_CARDS = [
-  {
-    module: "societies",
-    label: "Societies",
-    icon: Building2,
-    path: "/societies",
-    color: "from-blue-500/20 to-cyan-500/5",
-    border: "border-blue-500/20",
-  },
-  {
-    module: "events",
-    label: "Events",
-    icon: Calendar,
-    path: "/events",
-    color: "from-indigo-500/20 to-purple-500/5",
-    border: "border-indigo-500/20",
-  },
-  {
-    module: "projects",
-    label: "Projects",
-    icon: FolderKanban,
-    path: "/projects",
-    color: "from-orange-500/20 to-red-500/5",
-    border: "border-orange-500/20",
-  },
-  {
-    module: "reports",
-    label: "Reports",
-    icon: FileText,
-    path: "/reports",
-    color: "from-emerald-500/20 to-teal-500/5",
-    border: "border-emerald-500/20",
-  },
-] as const;
-
-function StatCards() {
-  const navigate = useNavigate();
-  const [counts, setCounts] = useState<Record<string, number>>({
-    societies: 0,
-    events: 0,
-    projects: 0,
-    reports: 0,
-  });
-
-  useEffect(() => {
-    Promise.all([
-      societyService
-        .getSocieties(1, 1)
-        .catch(() => ({ data: { meta: { totalItems: 0 } } })),
-      eventService
-        .getEvents(1, 1)
-        .catch(() => ({ data: { meta: { totalItems: 0 } } })),
-      projectService
-        .getProjects(1, 1)
-        .catch(() => ({ data: { meta: { totalItems: 0 } } })),
-      reportService
-        .getReports(1, 1)
-        .catch(() => ({ data: { meta: { totalItems: 0 } } })),
-    ]).then(([socRes, evtRes, projRes, repRes]) => {
-      const getCount = (res: any) =>
-        res.data?.meta?.totalItems ??
-        (Array.isArray(res.data)
-          ? res.data.length
-          : res.data?.data?.length || 0);
-      setCounts({
-        societies: getCount(socRes),
-        events: getCount(evtRes),
-        projects: getCount(projRes),
-        reports: getCount(repRes),
-      });
-    });
-  }, []);
-
-  return (
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-      {STAT_CARDS.map((card, i) => (
-        <PermissionGate key={card.module} module={card.module} action="read">
-          <AnimatedCard
-            delay={i * 0.1}
-            onClick={() => navigate(card.path)}
-            className={`group relative overflow-hidden rounded-3xl p-6 text-left w-full bg-surface/60 backdrop-blur-xl border ${card.border} shadow-[0_8px_30px_rgb(0,0,0,0.04)] cursor-pointer`}
-          >
-            <div
-              className={`absolute inset-0 bg-gradient-to-br ${card.color} opacity-50 group-hover:opacity-100 transition-opacity duration-500`}
-            />
-            <div className="relative z-10 flex flex-col h-full justify-between">
-              <div className="flex items-start justify-between mb-8">
-                <div className="p-3 bg-white/50 dark:bg-black/20 rounded-2xl backdrop-blur-md shadow-sm">
-                  <card.icon size={24} className="text-primary" />
-                </div>
-                <span className="text-3xl font-bold tracking-tight text-ink">
-                  {counts[card.module] || 0}
-                </span>
-              </div>
-              <div>
-                <p className="text-sm font-semibold text-ink-secondary tracking-wide uppercase">
-                  {card.label}
-                </p>
-              </div>
-            </div>
-          </AnimatedCard>
-        </PermissionGate>
-      ))}
-    </div>
-  );
+interface SectionState<T> {
+  items: T[];
+  total: number;
+  loading: boolean;
+  error: string | null;
 }
 
-const EVENT_GRADIENT_PLACEHOLDER =
-  "linear-gradient(135deg, rgba(0,122,255,0.8) 0%, rgba(90,200,250,0.8) 100%)";
-
-function EventsCarousel() {
-  const navigate = useNavigate();
-  const [events, setEvents] = useState<Event[]>([]);
-  const [activeIndex, setActiveIndex] = useState(0);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    eventService
-      .getEvents(1, 10)
-      .then((res) => setEvents(res.data.data))
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, []);
-
-  if (loading)
-    return (
-      <div className="w-full rounded-3xl h-[400px] animate-pulse bg-surface/60" />
-    );
-  if (events.length === 0) return null;
-
-  return (
-    <AnimatedCard
-      delay={0.3}
-      className="relative overflow-hidden rounded-3xl h-[400px] sm:h-[450px] shadow-[0_20px_40px_-15px_rgba(0,122,255,0.3)] border border-primary/20"
-    >
-      <div
-        className="absolute inset-0"
-        style={{ background: EVENT_GRADIENT_PLACEHOLDER }}
-      />
-      <div className="absolute inset-0 bg-black/10 backdrop-blur-[2px]" />
-
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={activeIndex}
-          initial={{ x: 20 }}
-          animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: -20 }}
-          transition={{ type: "spring", stiffness: 300, damping: 30 }}
-          className="relative flex flex-col justify-end h-full p-8 sm:p-12 text-white"
-        >
-          <span className="self-start px-4 py-1.5 mb-4 rounded-full text-xs font-bold uppercase tracking-wider bg-white/20 backdrop-blur-md border border-white/30 shadow-sm">
-            {events[activeIndex].status}
-          </span>
-          <h2 className="text-3xl sm:text-5xl font-bold tracking-tight mb-4 max-w-3xl leading-tight">
-            {events[activeIndex].title}
-          </h2>
-          {events[activeIndex].description && (
-            <p className="text-white/90 text-lg mb-6 line-clamp-2 max-w-2xl font-medium">
-              {events[activeIndex].description}
-            </p>
-          )}
-          <div className="flex items-center gap-6 text-white/80 text-sm font-semibold mb-8">
-            {events[activeIndex].date && (
-              <span className="flex items-center gap-2 bg-black/20 px-3 py-1.5 rounded-lg backdrop-blur-md">
-                <Calendar size={16} />{" "}
-                {new Date(events[activeIndex].date).toLocaleDateString()}
-              </span>
-            )}
-            {events[activeIndex].location && (
-              <span className="flex items-center gap-2 bg-black/20 px-3 py-1.5 rounded-lg backdrop-blur-md">
-                <MapPin size={16} /> {events[activeIndex].location}
-              </span>
-            )}
-          </div>
-          <button
-            onClick={() => navigate(`/events/${events[activeIndex].id}`)}
-            className="self-start px-6 py-3 rounded-2xl font-bold text-sm bg-white text-primary hover:scale-105 active:scale-95 transition-all shadow-[0_8px_16px_rgba(0,0,0,0.1)]"
-          >
-            View Details
-          </button>
-        </motion.div>
-      </AnimatePresence>
-
-      {events.length > 1 && (
-        <div className="absolute bottom-6 right-8 flex items-center gap-3">
-          <button
-            onClick={() =>
-              setActiveIndex(
-                activeIndex > 0 ? activeIndex - 1 : events.length - 1,
-              )
-            }
-            className="w-10 h-10 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur-md flex items-center justify-center text-white transition-colors"
-          >
-            <ChevronLeft size={20} />
-          </button>
-          <button
-            onClick={() =>
-              setActiveIndex(
-                activeIndex < events.length - 1 ? activeIndex + 1 : 0,
-              )
-            }
-            className="w-10 h-10 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur-md flex items-center justify-center text-white transition-colors"
-          >
-            <ChevronRight size={20} />
-          </button>
-        </div>
-      )}
-    </AnimatedCard>
-  );
+function statusBadgeVariant(status: string): BadgeVariant {
+  const s = status.toUpperCase();
+  if (
+    s === "COMPLETED" ||
+    s === "PUBLISHED" ||
+    s === "APPROVED" ||
+    s === "AWARDED"
+  ) {
+    return "success";
+  }
+  if (
+    s === "IN_PROGRESS" ||
+    s === "ONGOING" ||
+    s === "REGISTRATION_OPEN" ||
+    s === "ACTIVE"
+  ) {
+    return "primary";
+  }
+  if (
+    s === "ON_HOLD" ||
+    s === "PROPOSED" ||
+    s === "DRAFT" ||
+    s === "PLANNING"
+  ) {
+    return "warning";
+  }
+  if (s === "CANCELLED") {
+    return "danger";
+  }
+  return "neutral";
 }
 
-function SocietyMarquee() {
-  const navigate = useNavigate();
-  const [societies, setSocieties] = useState<Society[]>([]);
+function formatStatus(status: string): string {
+  return status.toLowerCase().replace(/_/g, " ");
+}
 
-  useEffect(() => {
-    societyService
-      .getSocieties(1, 50)
-      .then((res) => setSocieties(res.data.data))
-      .catch(() => {});
-  }, []);
-
-  if (societies.length === 0) return null;
-
-  return (
-    <div className="mt-12">
-      <h2 className="text-xl font-bold tracking-tight text-ink mb-6 px-2">
-        Our Societies
-      </h2>
-      <div className="flex flex-wrap gap-4">
-        {societies.map((society, i) => (
-          <AnimatedCard
-            key={society.id}
-            delay={0.4 + i * 0.05}
-            onClick={() => navigate(`/societies/${society.id}`)}
-            className="flex items-center gap-4 p-4 pr-6 rounded-2xl bg-surface/60 backdrop-blur-xl border border-white/40 shadow-sm cursor-pointer hover:shadow-md"
-          >
-            <div className="w-12 h-12 rounded-xl bg-white flex items-center justify-center p-2 shadow-sm">
-              {society.logoSlug ? (
-                <img
-                  src={getLogoSrc(society.logoSlug)}
-                  alt={society.name}
-                  className="max-w-full max-h-full object-contain"
-                />
-              ) : (
-                <span className="font-bold text-primary">
-                  {society.name.substring(0, 2)}
-                </span>
-              )}
-            </div>
-            <span className="font-semibold text-ink">
-              {society.shortName || society.name.substring(0, 8)}
-            </span>
-          </AnimatedCard>
-        ))}
-      </div>
-    </div>
-  );
+function formatDate(value?: string): string {
+  if (!value) return "—";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
 export default function DashboardPage() {
-  return (
-    <div className="relative flex flex-col gap-8 pb-12 max-w-7xl mx-auto">
-      <motion.div
-        initial={{ y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="mb-4 mt-4 px-2"
-      >
-        <h1 className="text-4xl sm:text-5xl font-extrabold tracking-tight text-ink mb-2">
-          IEEE Campus Hub
-        </h1>
-        <p className="text-lg text-ink-muted font-medium">
-          Your unified workspace for student branches and chapters.
-        </p>
-      </motion.div>
+  const navigate = useNavigate();
+  const { hasAccess, isSuperAdmin } = usePermissions();
+  const { activeSocietyId, societies } = useSocietyStore();
+  const user = useAuthStore((state) => state.user);
 
-      <StatCards />
-      <EventsCarousel />
-      <SocietyMarquee />
+  const canReadEvents = hasAccess("events", "read");
+  const canReadProjects = hasAccess("projects", "read");
+  const canReadReports = hasAccess("reports", "read");
+  const canCreateEvent = hasAccess("events", "create");
+
+  const taskSociety = resolveTaskSociety({
+    user,
+    isSuperAdmin,
+    activeSocietyId,
+    societies,
+  });
+  const taskSocietyId =
+    taskSociety.status === "ready" ? taskSociety.societyId : null;
+
+  const [tasksState, setTasksState] = useState<SectionState<TaskRow>>({
+    items: [],
+    total: 0,
+    loading: true,
+    error: null,
+  });
+
+  const [eventsState, setEventsState] = useState<SectionState<Event>>({
+    items: [],
+    total: 0,
+    loading: canReadEvents,
+    error: null,
+  });
+
+  const [projectsState, setProjectsState] = useState<SectionState<Project>>({
+    items: [],
+    total: 0,
+    loading: canReadProjects,
+    error: null,
+  });
+
+  const [reportCount, setReportCount] = useState<number>(0);
+
+  const fetchTasks = useCallback(async () => {
+    if (!taskSocietyId) {
+      setTasksState({
+        items: [],
+        total: 0,
+        loading: taskSociety.status === "loading",
+        error: null,
+      });
+      return;
+    }
+    setTasksState((prev) => ({ ...prev, loading: true, error: null }));
+    try {
+      const res = await api.get("/tasks", {
+        params: { societyId: taskSocietyId },
+      });
+      const list: TaskRow[] = res.data?.data || [];
+      const openTasks = list.filter(
+        (t) => !t.completed && t.status !== "COMPLETED",
+      );
+      setTasksState({
+        items: openTasks.slice(0, 6),
+        total: openTasks.length,
+        loading: false,
+        error: null,
+      });
+    } catch {
+      setTasksState({
+        items: [],
+        total: 0,
+        loading: false,
+        error: "Failed to load tasks.",
+      });
+    }
+  }, [taskSocietyId, taskSociety.status]);
+
+  const fetchEvents = useCallback(async () => {
+    if (!canReadEvents) {
+      setEventsState({ items: [], total: 0, loading: false, error: null });
+      return;
+    }
+    setEventsState((prev) => ({ ...prev, loading: true, error: null }));
+    try {
+      const res = await eventService.getEvents(1, 6);
+      const list = res.data?.data || [];
+      const total = res.data?.meta?.totalItems ?? list.length;
+      setEventsState({
+        items: list,
+        total,
+        loading: false,
+        error: null,
+      });
+    } catch {
+      setEventsState({
+        items: [],
+        total: 0,
+        loading: false,
+        error: "Failed to load events.",
+      });
+    }
+  }, [canReadEvents]);
+
+  const fetchProjects = useCallback(async () => {
+    if (!canReadProjects) {
+      setProjectsState({ items: [], total: 0, loading: false, error: null });
+      return;
+    }
+    setProjectsState((prev) => ({ ...prev, loading: true, error: null }));
+    try {
+      const res = await projectService.getProjects(1, 5);
+      const list = res.data?.data || [];
+      const total = res.data?.meta?.totalItems ?? list.length;
+      setProjectsState({
+        items: list,
+        total,
+        loading: false,
+        error: null,
+      });
+    } catch {
+      setProjectsState({
+        items: [],
+        total: 0,
+        loading: false,
+        error: "Failed to load projects.",
+      });
+    }
+  }, [canReadProjects]);
+
+  const fetchReportCount = useCallback(async () => {
+    if (!canReadReports) return;
+    try {
+      const res = await reportService.getReports(1, 1);
+      const total = res.data?.meta?.totalItems ?? res.data?.data?.length ?? 0;
+      setReportCount(total);
+    } catch {
+      setReportCount(0);
+    }
+  }, [canReadReports]);
+
+  useEffect(() => {
+    fetchTasks();
+  }, [fetchTasks]);
+
+  useEffect(() => {
+    fetchEvents();
+    fetchProjects();
+    fetchReportCount();
+  }, [fetchEvents, fetchProjects, fetchReportCount]);
+
+  const projectColumns: Column[] = [
+    {
+      key: "title",
+      header: "Project",
+      render: (p: Project) => (
+        <span className="font-medium text-ink">{p.title}</span>
+      ),
+    },
+    {
+      key: "category",
+      header: "Category",
+      render: (p: Project) => (
+        <span className="text-ink-secondary capitalize">
+          {p.category ? formatStatus(p.category) : "—"}
+        </span>
+      ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      render: (p: Project) => (
+        <Badge variant={statusBadgeVariant(p.status)}>
+          <span className="capitalize">{formatStatus(p.status)}</span>
+        </Badge>
+      ),
+    },
+    {
+      key: "startDate",
+      header: "Started",
+      render: (p: Project) => (
+        <span className="text-ink-muted tabular-nums">
+          {formatDate(p.startDate || p.createdAt)}
+        </span>
+      ),
+    },
+  ];
+
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="Dashboard"
+        actions={
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => navigate("/tasks")}
+            >
+              <CheckSquare size={14} />
+              <span>My tasks</span>
+            </Button>
+            {canCreateEvent && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => navigate("/events/new")}
+              >
+                <Plus size={14} />
+                <span>New event</span>
+              </Button>
+            )}
+          </div>
+        }
+      />
+
+      {/* Four stat tiles */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <StatTile
+          label="Open tasks"
+          value={tasksState.loading ? "—" : tasksState.total}
+          icon={<CheckSquare size={16} />}
+          onClick={() => navigate("/tasks")}
+        />
+        <StatTile
+          label="Events"
+          value={eventsState.loading ? "—" : eventsState.total}
+          icon={<Calendar size={16} />}
+          onClick={canReadEvents ? () => navigate("/events") : undefined}
+        />
+        <StatTile
+          label="Projects"
+          value={projectsState.loading ? "—" : projectsState.total}
+          icon={<FolderKanban size={16} />}
+          onClick={canReadProjects ? () => navigate("/projects") : undefined}
+        />
+        <StatTile
+          label="Reports"
+          value={canReadReports ? reportCount : "—"}
+          icon={<FileText size={16} />}
+          onClick={canReadReports ? () => navigate("/reports") : undefined}
+        />
+      </div>
+
+      {/* Two columns: My tasks & Upcoming events */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* My tasks */}
+        <section className="flex flex-col gap-2.5 min-w-0">
+          <div className="flex items-center justify-between">
+            <h2 className="text-section text-ink">My tasks</h2>
+            <button
+              type="button"
+              onClick={() => navigate("/tasks")}
+              className="text-caption font-medium text-primary hover:underline"
+            >
+              View all
+            </button>
+          </div>
+
+          {tasksState.loading ? (
+            <div className="border border-hairline rounded-md bg-surface px-3 py-6 text-center text-body-sm text-ink-muted">
+              Loading tasks...
+            </div>
+          ) : tasksState.error ? (
+            <div className="border border-hairline rounded-md bg-surface p-4 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-body-sm text-red-600">
+                <AlertCircle size={15} />
+                <span>{tasksState.error}</span>
+              </div>
+              <Button variant="secondary" size="sm" onClick={fetchTasks}>
+                Retry
+              </Button>
+            </div>
+          ) : tasksState.items.length === 0 ? (
+            <EmptyState
+              icon={<CheckSquare size={20} />}
+              title="No open tasks"
+              description={
+                taskSociety.status === "missing"
+                  ? "Select a society workspace in the sidebar to view tasks."
+                  : "You have no open tasks right now."
+              }
+            />
+          ) : (
+            <div className="border border-hairline rounded-md bg-surface divide-y divide-hairline">
+              {tasksState.items.map((task) => (
+                <button
+                  key={task.id}
+                  type="button"
+                  onClick={() => navigate("/tasks")}
+                  className="w-full flex items-center justify-between gap-3 px-3 py-2.5 text-left hover:bg-surface-hover"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="text-body-sm font-medium text-ink truncate">
+                      {task.title}
+                    </p>
+                    {task.dueDate && (
+                      <p className="text-caption text-ink-muted">
+                        Due {formatDate(task.dueDate)}
+                      </p>
+                    )}
+                  </div>
+                  <Badge variant={statusBadgeVariant(task.status)}>
+                    <span className="capitalize">
+                      {formatStatus(task.status)}
+                    </span>
+                  </Badge>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Upcoming events */}
+        <section className="flex flex-col gap-2.5 min-w-0">
+          <div className="flex items-center justify-between">
+            <h2 className="text-section text-ink">Upcoming events</h2>
+            {canReadEvents && (
+              <button
+                type="button"
+                onClick={() => navigate("/events")}
+                className="text-caption font-medium text-primary hover:underline"
+              >
+                View all
+              </button>
+            )}
+          </div>
+
+          {eventsState.loading ? (
+            <div className="border border-hairline rounded-md bg-surface px-3 py-6 text-center text-body-sm text-ink-muted">
+              Loading events...
+            </div>
+          ) : eventsState.error ? (
+            <div className="border border-hairline rounded-md bg-surface p-4 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-body-sm text-red-600">
+                <AlertCircle size={15} />
+                <span>{eventsState.error}</span>
+              </div>
+              <Button variant="secondary" size="sm" onClick={fetchEvents}>
+                Retry
+              </Button>
+            </div>
+          ) : eventsState.items.length === 0 ? (
+            <EmptyState
+              icon={<Calendar size={20} />}
+              title="No upcoming events"
+              description="Scheduled events for your branch will appear here."
+              action={
+                canReadEvents ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => navigate("/events")}
+                  >
+                    Browse events
+                  </Button>
+                ) : undefined
+              }
+            />
+          ) : (
+            <div className="border border-hairline rounded-md bg-surface divide-y divide-hairline">
+              {eventsState.items.map((event) => (
+                <button
+                  key={event.id}
+                  type="button"
+                  onClick={() => navigate(`/events/${event.id}`)}
+                  className="w-full flex items-center justify-between gap-3 px-3 py-2.5 text-left hover:bg-surface-hover"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="text-body-sm font-medium text-ink truncate">
+                      {event.title}
+                    </p>
+                    <p className="text-caption text-ink-muted truncate">
+                      {formatDate(event.date)}
+                      {event.venue || event.location
+                        ? ` · ${event.venue || event.location}`
+                        : ""}
+                    </p>
+                  </div>
+                  <Badge variant={statusBadgeVariant(event.status)}>
+                    <span className="capitalize">
+                      {formatStatus(event.status)}
+                    </span>
+                  </Badge>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* Recent projects */}
+      <section className="flex flex-col gap-2.5">
+        <div className="flex items-center justify-between">
+          <h2 className="text-section text-ink">Recent projects</h2>
+          {canReadProjects && (
+            <button
+              type="button"
+              onClick={() => navigate("/projects")}
+              className="text-caption font-medium text-primary hover:underline"
+            >
+              View all
+            </button>
+          )}
+        </div>
+
+        {projectsState.error ? (
+          <div className="border border-hairline rounded-md bg-surface p-4 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-body-sm text-red-600">
+              <AlertCircle size={15} />
+              <span>{projectsState.error}</span>
+            </div>
+            <Button variant="secondary" size="sm" onClick={fetchProjects}>
+              Retry
+            </Button>
+          </div>
+        ) : (
+          <DataTable
+            columns={projectColumns}
+            data={projectsState.items}
+            loading={projectsState.loading}
+            onRowClick={(p: Project) => navigate(`/projects/${p.id}`)}
+            emptyState={
+              <EmptyState
+                className="border-0 py-6"
+                icon={<FolderKanban size={20} />}
+                title="No recent projects"
+                description="Active branch and society projects will appear here."
+                action={
+                  canReadProjects ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => navigate("/projects")}
+                    >
+                      View projects
+                    </Button>
+                  ) : undefined
+                }
+              />
+            }
+          />
+        )}
+      </section>
     </div>
   );
 }

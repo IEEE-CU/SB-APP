@@ -2,7 +2,9 @@ import { create } from "zustand";
 import type { User, Permission, AccessLevel } from "@/types/models";
 import { authService } from "@/services/auth";
 import api from "@/lib/api";
+import { clearApiCache } from "@/lib/apiCache";
 import { disconnectSocket, reconnectSocket } from "@/lib/socket";
+import { useSocietyStore } from "@/store/societyStore";
 
 interface AuthState {
   token: string | null;
@@ -41,6 +43,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   isAuthenticated: !!localStorage.getItem("token"),
 
   login: async (email, password) => {
+    useSocietyStore.getState().reset();
+    clearApiCache();
     const res = await authService.login(email, password);
     const { token, user } = res.data.data;
     localStorage.setItem("token", token);
@@ -50,6 +54,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   register: async (name, email, password) => {
+    useSocietyStore.getState().reset();
+    clearApiCache();
     const res = await authService.register(name, email, password);
     const { token, user } = res.data.data;
     localStorage.setItem("token", token);
@@ -62,6 +68,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // End the realtime session with the user: leaving the socket open would keep the previous
     // user's rooms and let it reconnect on its own.
     disconnectSocket();
+    useSocietyStore.getState().reset();
+    clearApiCache();
     localStorage.removeItem("token");
     localStorage.removeItem("user");
     localStorage.removeItem("permissions");

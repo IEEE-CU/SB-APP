@@ -5,10 +5,10 @@
  * (controllers/rbac/roles.controller.js, rolePermissions.controller.js).
  *
  * Policy (from the existing code, seed and matrix):
- *   - the privileged tier is reserved to the SB Faculty Advisor: system roles, the
+ *   - the privileged tier is reserved to the SB Branch Counselor: system roles, the
  *     super_admin and faculty_advisor LEVELS (which may view other users'
  *     permissions, read the audit log and edit the matrix) and the name
- *     sb_faculty_advisor. Anyone else holding roles_access:create creates ordinary
+ *     sb_branch_counselor. Anyone else holding roles_access:create creates ordinary
  *     roles only (office_bearer / member level). This gate runs before the
  *     duplicate-name check, so it discloses nothing;
  *   - the role-permission matrix is edited only by the super_admin and
@@ -23,7 +23,7 @@
  * what an advisor could delegate. societyAdvisor (disposable, society A) holds a
  * faculty_advisor-LEVEL role with roles_access:view only, so it can edit the matrix by
  * level but cannot create roles. chairA/memberA hold no role-management permission;
- * admin is the SB Faculty Advisor (super_admin level).
+ * admin is the SB Branch Counselor (super_admin level).
  *
  * Needs a running harness: TEST_BASE_URL + TEST_READY_FILE (helpers/target.js).
  */
@@ -32,7 +32,11 @@ const { test, describe, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const bcrypt = require("bcryptjs");
 
-const { requireHarnessTarget, deleteDisposableUser, withDatabase } = require("./helpers/target");
+const {
+  requireHarnessTarget,
+  deleteDisposableUser,
+  withDatabase,
+} = require("./helpers/target");
 const { TEST_PASSWORD, USERS } = require("./helpers/fixtures");
 
 const target = requireHarnessTarget();
@@ -47,7 +51,10 @@ const tokens = {};
 let managerRoleId;
 let viewPermissionId;
 
-const emailOf = (key) => (USERS[key] ? USERS[key].email : `roles-${key.toLowerCase()}-${RUN}@integration.test`);
+const emailOf = (key) =>
+  USERS[key]
+    ? USERS[key].email
+    : `roles-${key.toLowerCase()}-${RUN}@integration.test`;
 const idOf = (key) => (USERS[key] ? users[key].id : ids[key]);
 
 async function tokenFor(key) {
@@ -65,7 +72,11 @@ async function tokenFor(key) {
 async function call(key, method, route, body) {
   const headers = { "Content-Type": "application/json" };
   if (key) headers.Authorization = `Bearer ${await tokenFor(key)}`;
-  const res = await fetch(`${target.baseUrl}/api/v1${route}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const res = await fetch(`${target.baseUrl}/api/v1${route}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
   const text = await res.text();
   let parsed = null;
   try {
@@ -76,11 +87,18 @@ async function call(key, method, route, body) {
   return { status: res.status, body: parsed, text };
 }
 
-const count = (collection, filter = {}) => withDatabase(target, (db) => db.collection(collection).countDocuments(filter));
-const roleNamed = (name) => withDatabase(target, (db) => db.collection("roles").findOne({ name }));
+const count = (collection, filter = {}) =>
+  withDatabase(target, (db) =>
+    db.collection(collection).countDocuments(filter),
+  );
+const roleNamed = (name) =>
+  withDatabase(target, (db) => db.collection("roles").findOne({ name }));
 const matrixRow = (roleId, permissionId) =>
   withDatabase(target, (db, ObjectId) =>
-    db.collection("rolepermissions").findOne({ role: new ObjectId(String(roleId)), permission: new ObjectId(String(permissionId)) }),
+    db.collection("rolepermissions").findOne({
+      role: new ObjectId(String(roleId)),
+      permission: new ObjectId(String(permissionId)),
+    }),
   );
 
 let counter = 0;
@@ -98,17 +116,35 @@ before(async () => {
     for (const action of ["view", "create"]) {
       await db.collection("permissions").updateOne(
         { key: `roles_access:${action}` },
-        { $setOnInsert: { key: `roles_access:${action}`, module: "roles_access", action, description: `Allows ${action} actions in roles_access module` } },
+        {
+          $setOnInsert: {
+            key: `roles_access:${action}`,
+            module: "roles_access",
+            action,
+            description: `Allows ${action} actions in roles_access module`,
+          },
+        },
         { upsert: true },
       );
     }
-    const create = await db.collection("permissions").findOne({ key: "roles_access:create" });
-    const view = await db.collection("permissions").findOne({ key: "roles_access:view" });
+    const create = await db
+      .collection("permissions")
+      .findOne({ key: "roles_access:create" });
+    const view = await db
+      .collection("permissions")
+      .findOne({ key: "roles_access:view" });
     viewPermissionId = String(view._id);
 
     const role = async (name, level) => {
       const inserted = await db.collection("roles").insertOne({
-        name, displayName: name, level, scope: "society", description: "Integration role", isSystemRole: false, createdAt: now, updatedAt: now,
+        name,
+        displayName: name,
+        level,
+        scope: "society",
+        description: "Integration role",
+        isSystemRole: false,
+        createdAt: now,
+        updatedAt: now,
       });
       return inserted.insertedId;
     };
@@ -116,20 +152,48 @@ before(async () => {
     const advisorRole = await role("it_society_advisor", "faculty_advisor");
     managerRoleId = String(managerRole);
     await db.collection("rolepermissions").insertMany([
-      { role: managerRole, permission: create._id, accessLevel: "limited_own_scope" },
-      { role: managerRole, permission: view._id, accessLevel: "limited_own_scope" },
-      { role: advisorRole, permission: view._id, accessLevel: "limited_own_scope" },
+      {
+        role: managerRole,
+        permission: create._id,
+        accessLevel: "limited_own_scope",
+      },
+      {
+        role: managerRole,
+        permission: view._id,
+        accessLevel: "limited_own_scope",
+      },
+      {
+        role: advisorRole,
+        permission: view._id,
+        accessLevel: "limited_own_scope",
+      },
     ]);
 
     const hash = await bcrypt.hash(TEST_PASSWORD, 4);
-    for (const [key, roleId] of [["roleManager", managerRole], ["societyAdvisor", advisorRole]]) {
+    for (const [key, roleId] of [
+      ["roleManager", managerRole],
+      ["societyAdvisor", advisorRole],
+    ]) {
       const user = await db.collection("users").insertOne({
-        email: emailOf(key), password: hash, name: `Roles ${key}`, role: "OFFICE_BEARER",
-        societyId: new ObjectId(A), createdAt: now, updatedAt: now,
+        email: emailOf(key),
+        password: hash,
+        name: `Roles ${key}`,
+        societyId: new ObjectId(A),
+        createdAt: now,
+        updatedAt: now,
       });
       ids[key] = String(user.insertedId);
-      await db.collection("userroles").insertOne({
-        user: user.insertedId, role: roleId, society: new ObjectId(A), assignedBy: new ObjectId(users.admin.id), assignedAt: now,
+      await db.collection("appointments").insertOne({
+        user: user.insertedId,
+        role: roleId,
+        society: new ObjectId(A),
+        status: "approved",
+        termStart: now,
+        termEnd: null,
+        proposedBy: new ObjectId(users.admin.id),
+        approvedBy: new ObjectId(users.admin.id),
+        createdAt: now,
+        updatedAt: now,
       });
     }
   });
@@ -137,9 +201,12 @@ before(async () => {
 
 after(async () => {
   await withDatabase(target, (db, ObjectId) =>
-    db.collection("userroles").deleteMany({ user: { $in: Object.values(ids).map((id) => new ObjectId(id)) } }),
+    db.collection("appointments").deleteMany({
+      user: { $in: Object.values(ids).map((id) => new ObjectId(id)) },
+    }),
   );
-  for (const key of DISPOSABLE) await deleteDisposableUser(target, ids[key], emailOf(key));
+  for (const key of DISPOSABLE)
+    await deleteDisposableUser(target, ids[key], emailOf(key));
 });
 
 // ---- authentication and permissions -----------------------------------------------------
@@ -181,7 +248,7 @@ describe("role creation: authentication and permission", () => {
 
 // ---- the privileged tier ---------------------------------------------------------------------
 
-describe("role creation: the privileged tier is reserved to the SB Faculty Advisor", () => {
+describe("role creation: the privileged tier is reserved to the SB Branch Counselor", () => {
   test("a delegated holder creates ordinary roles", async () => {
     for (const level of ["office_bearer", "member"]) {
       const body = roleBody({ level, description: "  made by a delegate  " });
@@ -203,9 +270,13 @@ describe("role creation: the privileged tier is reserved to the SB Faculty Advis
       roleBody({ level: "super_admin" }),
       roleBody({ isSystemRole: true }),
       roleBody({ isSystemRole: "false" }),
-      roleBody({ name: "sb_faculty_advisor" }),
-      roleBody({ name: "  SB_Faculty_Advisor  " }),
-      roleBody({ level: "faculty_advisor", scope: "global", isSystemRole: true }),
+      roleBody({ name: "sb_branch_counselor" }),
+      roleBody({ name: "  Local_Advisory_Committee  " }),
+      roleBody({
+        level: "faculty_advisor",
+        scope: "global",
+        isSystemRole: true,
+      }),
     ];
 
     for (const body of attempts) {
@@ -214,19 +285,40 @@ describe("role creation: the privileged tier is reserved to the SB Faculty Advis
       assert.equal(res.status, 403, JSON.stringify(body));
       assert.equal(res.body.error.code, "PERMISSION_DENIED");
       const normalized = body.name.toLowerCase().trim();
-      if (normalized === "sb_faculty_advisor") {
-        assert.equal(await count("roles", { name: normalized }), 1, "the reserved name was duplicated");
+      if (normalized === "sb_branch_counselor") {
+        assert.equal(
+          await count("roles", { name: normalized }),
+          1,
+          "the reserved name was duplicated",
+        );
       } else {
-        assert.equal(await roleNamed(normalized), null, `${normalized} was stored`);
+        assert.equal(
+          await roleNamed(normalized),
+          null,
+          `${normalized} was stored`,
+        );
       }
     }
     assert.equal(await count("roles"), count0);
-    assert.equal(await count("roles", { level: "faculty_advisor", name: /^it-role-/ }), 0);
+    assert.equal(
+      await count("roles", { level: "faculty_advisor", name: /^it-role-/ }),
+      0,
+    );
   });
 
   test("the refusal discloses nothing about existing roles", async () => {
-    const existing = await call("roleManager", "POST", "/roles", roleBody({ name: "sb_faculty_advisor" }));
-    const fresh = await call("roleManager", "POST", "/roles", roleBody({ name: `it-fresh-${RUN}`, level: "faculty_advisor" }));
+    const existing = await call(
+      "roleManager",
+      "POST",
+      "/roles",
+      roleBody({ name: "sb_branch_counselor" }),
+    );
+    const fresh = await call(
+      "roleManager",
+      "POST",
+      "/roles",
+      roleBody({ name: `it-fresh-${RUN}`, level: "faculty_advisor" }),
+    );
 
     assert.equal(existing.status, 403);
     assert.equal(fresh.status, 403);
@@ -239,7 +331,7 @@ describe("role creation: the privileged tier is reserved to the SB Faculty Advis
     for (const extra of [
       { level: ["faculty_advisor"] },
       { level: { $ne: "x" } },
-      { name: ["sb_faculty_advisor"] },
+      { name: ["sb_branch_counselor"] },
       { scope: ["society"] },
       { displayName: { a: 1 } },
       { description: { a: 1 } },
@@ -251,7 +343,7 @@ describe("role creation: the privileged tier is reserved to the SB Faculty Advis
     assert.equal(await count("roles"), before);
   });
 
-  test("the SB Faculty Advisor can create every kind of role (existing administrative workflow)", async () => {
+  test("the SB Branch Counselor can create every kind of role (existing administrative workflow)", async () => {
     const cases = [
       roleBody({ level: "faculty_advisor", scope: "society" }),
       roleBody({ level: "super_admin", scope: "global" }),
@@ -260,7 +352,11 @@ describe("role creation: the privileged tier is reserved to the SB Faculty Advis
     for (const body of cases) {
       const res = await call("admin", "POST", "/roles", body);
 
-      assert.equal(res.status, 201, `${JSON.stringify(body)}: ${res.text.slice(0, 160)}`);
+      assert.equal(
+        res.status,
+        201,
+        `${JSON.stringify(body)}: ${res.text.slice(0, 160)}`,
+      );
       const stored = await roleNamed(body.name);
       assert.equal(stored.level, body.level);
       assert.equal(stored.isSystemRole, Boolean(body.isSystemRole));
@@ -273,7 +369,12 @@ describe("role creation: the privileged tier is reserved to the SB Faculty Advis
   test("invalid levels and missing fields keep their established errors", async () => {
     const before = await count("roles");
 
-    const badLevel = await call("admin", "POST", "/roles", roleBody({ level: "emperor" }));
+    const badLevel = await call(
+      "admin",
+      "POST",
+      "/roles",
+      roleBody({ level: "emperor" }),
+    );
     const missing = await call("admin", "POST", "/roles", { name: "x" });
 
     assert.equal(badLevel.status, 400);
@@ -282,8 +383,14 @@ describe("role creation: the privileged tier is reserved to the SB Faculty Advis
   });
 
   test("body fields cannot attach permissions or assign the role to anyone", async () => {
-    const body = roleBody({ permissions: ["finance:approve"], rolePermissions: [{ permission: viewPermissionId, accessLevel: "full" }], users: [idOf("roleManager")], userId: idOf("roleManager"), _id: MISSING });
-    const userRolesBefore = await count("userroles");
+    const body = roleBody({
+      permissions: ["finance:approve"],
+      rolePermissions: [{ permission: viewPermissionId, accessLevel: "full" }],
+      users: [idOf("roleManager")],
+      userId: idOf("roleManager"),
+      _id: MISSING,
+    });
+    const appointmentsBefore = await count("appointments");
     const matrixBefore = await count("rolepermissions");
 
     const res = await call("roleManager", "POST", "/roles", body);
@@ -291,8 +398,16 @@ describe("role creation: the privileged tier is reserved to the SB Faculty Advis
     assert.equal(res.status, 201, res.text.slice(0, 200));
     const stored = await roleNamed(body.name);
     assert.notEqual(String(stored._id), MISSING);
-    assert.equal(await count("userroles"), userRolesBefore, "creating a role assigned it");
-    assert.equal(await count("rolepermissions"), matrixBefore, "creating a role granted permissions");
+    assert.equal(
+      await count("appointments"),
+      appointmentsBefore,
+      "creating a role assigned it",
+    );
+    assert.equal(
+      await count("rolepermissions"),
+      matrixBefore,
+      "creating a role granted permissions",
+    );
   });
 });
 
@@ -300,10 +415,14 @@ describe("role creation: the privileged tier is reserved to the SB Faculty Advis
 
 describe("role assignment", () => {
   test("there is no role-assignment endpoint, and profile updates ignore role fields", async () => {
-    const userRolesBefore = await count("userroles");
+    const appointmentsBefore = await count("appointments");
 
     const attempts = [
-      ["POST", "/user-roles", { user: idOf("roleManager"), role: managerRoleId }],
+      [
+        "POST",
+        "/user-roles",
+        { user: idOf("roleManager"), role: managerRoleId },
+      ],
       ["POST", `/users/${idOf("roleManager")}/roles`, { role: managerRoleId }],
       ["PUT", `/users/${idOf("roleManager")}/role`, { role: managerRoleId }],
     ];
@@ -313,18 +432,31 @@ describe("role assignment", () => {
       assert.equal(res.status, 404, `${method} ${route}`);
     }
 
-    const adminRole = await roleNamed("sb_faculty_advisor");
-    const update = await call("roleManager", "PATCH", `/users/${idOf("roleManager")}`, {
-      name: "Roles roleManager",
-      role: "ADMIN",
-      roleId: String(adminRole._id),
-      societyId: MISSING,
-    });
+    const adminRole = await roleNamed("sb_branch_counselor");
+    const update = await call(
+      "roleManager",
+      "PATCH",
+      `/users/${idOf("roleManager")}`,
+      {
+        name: "Roles roleManager",
+        role: "ADMIN",
+        roleId: String(adminRole._id),
+        societyId: MISSING,
+      },
+    );
     assert.equal(update.status, 200, update.text.slice(0, 200));
-    const stored = await withDatabase(target, (db, ObjectId) => db.collection("users").findOne({ _id: new ObjectId(idOf("roleManager")) }));
-    assert.equal(stored.role, "OFFICE_BEARER", "the legacy role was changed through the profile endpoint");
+    const stored = await withDatabase(target, (db, ObjectId) =>
+      db
+        .collection("users")
+        .findOne({ _id: new ObjectId(idOf("roleManager")) }),
+    );
+    assert.equal(
+      "role" in stored,
+      false,
+      "no legacy role field should be stored",
+    );
     assert.equal(String(stored.societyId), A);
-    assert.equal(await count("userroles"), userRolesBefore);
+    assert.equal(await count("appointments"), appointmentsBefore);
   });
 });
 
@@ -332,16 +464,27 @@ describe("role assignment", () => {
 
 describe("role-permission matrix: authorization is unchanged", () => {
   const update = (key, extra = {}) =>
-    call(key, "POST", "/role-permissions", { role: managerRoleId, permission: viewPermissionId, accessLevel: "full", ...extra });
+    call(key, "POST", "/role-permissions", {
+      role: managerRoleId,
+      permission: viewPermissionId,
+      accessLevel: "full",
+      ...extra,
+    });
 
   test("anonymous requests are 401", async () => {
     assert.equal((await update(null)).status, 401);
   });
 
-  test("callers below the faculty_advisor level cannot edit the matrix, even with roles_access:create", async () => {
+  test("non-super-admin callers (including faculty_advisor level) cannot edit the matrix, even with roles_access:create", async () => {
     const before = await matrixRow(managerRoleId, viewPermissionId);
 
-    for (const key of ["roleManager", "chairA", "memberA", "loner"]) {
+    for (const key of [
+      "societyAdvisor",
+      "roleManager",
+      "chairA",
+      "memberA",
+      "loner",
+    ]) {
       const res = await update(key);
 
       assert.equal(res.status, 403, key);
@@ -350,10 +493,15 @@ describe("role-permission matrix: authorization is unchanged", () => {
     assert.deepEqual(await matrixRow(managerRoleId, viewPermissionId), before);
   });
 
-  test("faculty_advisor-level and super_admin-level callers can edit the matrix, by id and by name/key", async () => {
-    const byAdvisor = await update("societyAdvisor", { accessLevel: "approval" });
-    assert.equal(byAdvisor.status, 200, byAdvisor.text.slice(0, 200));
-    assert.equal((await matrixRow(managerRoleId, viewPermissionId)).accessLevel, "approval");
+  test("super_admin-level callers can edit the matrix, by id and by name/key", async () => {
+    const byId = await update("admin", {
+      accessLevel: "approval",
+    });
+    assert.equal(byId.status, 200, byId.text.slice(0, 200));
+    assert.equal(
+      (await matrixRow(managerRoleId, viewPermissionId)).accessLevel,
+      "approval",
+    );
 
     const byAdmin = await call("admin", "POST", "/role-permissions", {
       role: "it_role_manager",
@@ -361,21 +509,36 @@ describe("role-permission matrix: authorization is unchanged", () => {
       accessLevel: "limited_own_scope",
     });
     assert.equal(byAdmin.status, 200, byAdmin.text.slice(0, 200));
-    assert.equal((await matrixRow(managerRoleId, viewPermissionId)).accessLevel, "limited_own_scope");
+    assert.equal(
+      (await matrixRow(managerRoleId, viewPermissionId)).accessLevel,
+      "limited_own_scope",
+    );
   });
 
   test("POST /permissions stays super-admin-only", async () => {
     const before = await count("permissions");
 
-    const anonymous = await call(null, "POST", "/permissions", { module: "settings", action: "view" });
-    const manager = await call("roleManager", "POST", "/permissions", { module: "settings", action: "view" });
-    const advisor = await call("societyAdvisor", "POST", "/permissions", { module: "settings", action: "view" });
+    const anonymous = await call(null, "POST", "/permissions", {
+      module: "settings",
+      action: "view",
+    });
+    const manager = await call("roleManager", "POST", "/permissions", {
+      module: "settings",
+      action: "view",
+    });
+    const advisor = await call("societyAdvisor", "POST", "/permissions", {
+      module: "settings",
+      action: "view",
+    });
     assert.equal(anonymous.status, 401);
     assert.equal(manager.status, 403);
     assert.equal(advisor.status, 403);
     assert.equal(await count("permissions"), before);
 
-    const admin = await call("admin", "POST", "/permissions", { module: "settings", action: "view" });
+    const admin = await call("admin", "POST", "/permissions", {
+      module: "settings",
+      action: "view",
+    });
     assert.equal(admin.status, 201, admin.text.slice(0, 200));
   });
 });
@@ -384,22 +547,47 @@ describe("role-permission matrix: what is referenced must exist", () => {
   test("a role or permission id that exists nowhere is a 404 and writes nothing", async () => {
     const before = await count("rolepermissions");
 
-    const ghostRole = await call("admin", "POST", "/role-permissions", { role: MISSING, permission: viewPermissionId, accessLevel: "full" });
-    const ghostPermission = await call("admin", "POST", "/role-permissions", { role: managerRoleId, permission: MISSING, accessLevel: "full" });
-    const asAdvisor = await call("societyAdvisor", "POST", "/role-permissions", { role: MISSING, permission: MISSING, accessLevel: "full" });
+    const ghostRole = await call("admin", "POST", "/role-permissions", {
+      role: MISSING,
+      permission: viewPermissionId,
+      accessLevel: "full",
+    });
+    const ghostPermission = await call("admin", "POST", "/role-permissions", {
+      role: managerRoleId,
+      permission: MISSING,
+      accessLevel: "full",
+    });
+    const asAdvisor = await call(
+      "societyAdvisor",
+      "POST",
+      "/role-permissions",
+      { role: MISSING, permission: MISSING, accessLevel: "full" },
+    );
 
     assert.equal(ghostRole.status, 404, ghostRole.text.slice(0, 200));
     assert.equal(ghostRole.body.error.code, "NOT_FOUND");
     assert.equal(ghostPermission.status, 404);
-    assert.equal(asAdvisor.status, 404);
-    assert.equal(await count("rolepermissions"), before, "a dangling document was written");
+    assert.equal(asAdvisor.status, 403);
+    assert.equal(
+      await count("rolepermissions"),
+      before,
+      "a dangling document was written",
+    );
   });
 
   test("unknown role names and permission keys are 404s", async () => {
     const before = await count("rolepermissions");
 
-    const role = await call("admin", "POST", "/role-permissions", { role: "no_such_role", permission: viewPermissionId, accessLevel: "full" });
-    const key = await call("admin", "POST", "/role-permissions", { role: managerRoleId, permission: "no:such_key", accessLevel: "full" });
+    const role = await call("admin", "POST", "/role-permissions", {
+      role: "no_such_role",
+      permission: viewPermissionId,
+      accessLevel: "full",
+    });
+    const key = await call("admin", "POST", "/role-permissions", {
+      role: managerRoleId,
+      permission: "no:such_key",
+      accessLevel: "full",
+    });
 
     assert.equal(role.status, 404);
     assert.equal(key.status, 404);
@@ -417,11 +605,18 @@ describe("role-permission matrix: what is referenced must exist", () => {
       { accessLevel: ["full"] },
       { accessLevel: "root" },
     ]) {
-      const res = await call("admin", "POST", "/role-permissions", { role: managerRoleId, permission: viewPermissionId, accessLevel: "full", ...extra });
+      const res = await call("admin", "POST", "/role-permissions", {
+        role: managerRoleId,
+        permission: viewPermissionId,
+        accessLevel: "full",
+        ...extra,
+      });
 
       assert.equal(res.status, 400, JSON.stringify(extra));
     }
-    const missing = await call("admin", "POST", "/role-permissions", { role: managerRoleId });
+    const missing = await call("admin", "POST", "/role-permissions", {
+      role: managerRoleId,
+    });
     assert.equal(missing.status, 400);
     assert.equal(await count("rolepermissions"), before);
   });
@@ -431,13 +626,24 @@ describe("role-permission matrix: what is referenced must exist", () => {
     const newRoleId = created.body.data.id;
     const before = await count("rolepermissions");
 
-    const first = await call("admin", "POST", "/role-permissions", { role: newRoleId, permission: viewPermissionId, accessLevel: "limited_own_scope" });
-    const second = await call("admin", "POST", "/role-permissions", { role: newRoleId, permission: viewPermissionId, accessLevel: "approval" });
+    const first = await call("admin", "POST", "/role-permissions", {
+      role: newRoleId,
+      permission: viewPermissionId,
+      accessLevel: "limited_own_scope",
+    });
+    const second = await call("admin", "POST", "/role-permissions", {
+      role: newRoleId,
+      permission: viewPermissionId,
+      accessLevel: "approval",
+    });
 
     assert.equal(first.status, 200, first.text.slice(0, 200));
     assert.equal(second.status, 200);
     assert.equal(await count("rolepermissions"), before + 1);
-    assert.equal((await matrixRow(newRoleId, viewPermissionId)).accessLevel, "approval");
+    assert.equal(
+      (await matrixRow(newRoleId, viewPermissionId)).accessLevel,
+      "approval",
+    );
   });
 
   test("the server stays healthy after the rejected requests", async () => {

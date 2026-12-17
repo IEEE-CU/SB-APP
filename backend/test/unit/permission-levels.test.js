@@ -115,7 +115,11 @@ test("AUD-028: unknown or malformed access levels are denied (fail closed)", asy
   for (const level of bogus) {
     const { res, nextCalled } = await runRequirePermission(resolvedWith(level));
 
-    assert.equal(nextCalled, false, `granted for level ${JSON.stringify(level)}`);
+    assert.equal(
+      nextCalled,
+      false,
+      `granted for level ${JSON.stringify(level)}`,
+    );
     assert.equal(res.statusCode, 403, `status for ${JSON.stringify(level)}`);
     assert.equal(res.body.error.code, "PERMISSION_DENIED");
   }
@@ -199,7 +203,7 @@ test("a society-scoped role without a society is still denied even with a granti
 test("the faculty advisor's explicit exception to the society-scope rule is preserved", async () => {
   const { nextCalled } = await runRequirePermission(
     resolvedWith("full", {
-      role: "sb_faculty_advisor",
+      role: "sb_branch_counselor",
       scope: { type: "society", societyId: null },
     }),
   );
@@ -209,7 +213,7 @@ test("the faculty advisor's explicit exception to the society-scope rule is pres
 
 test("a super-admin style grant ('full' on the key) is accepted", async () => {
   const { nextCalled } = await runRequirePermission(
-    resolvedWith("full", { role: "sb_faculty_advisor" }),
+    resolvedWith("full", { role: "sb_branch_counselor" }),
   );
 
   assert.equal(nextCalled, true);
@@ -280,7 +284,16 @@ test("isGrantingLevel recognizes exactly the model's granting levels", () => {
   for (const ok of ["full", "limited_own_scope", "approval"]) {
     assert.equal(isGrantingLevel(ok), true, ok);
   }
-  for (const bad of ["none", "", undefined, null, "banana", 1, {}, "__proto__"]) {
+  for (const bad of [
+    "none",
+    "",
+    undefined,
+    null,
+    "banana",
+    1,
+    {},
+    "__proto__",
+  ]) {
     assert.equal(isGrantingLevel(bad), false, JSON.stringify(bad));
   }
 });

@@ -15,6 +15,10 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     <ErrorBoundary>
       <RouterProvider router={router} />
     </ErrorBoundary>
-    <Toaster position="top-right" toastOptions={{ duration: 3000 }} />
+    <Toaster
+      position="top-right"
+      // Toasts sit over the form's primary action; never let them intercept a click.
+      toastOptions={{ duration: 3000, style: { pointerEvents: "none" } }}
+    />
   </React.StrictMode>,
 );

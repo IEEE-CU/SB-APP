@@ -37,7 +37,12 @@ let societies;
 
 function stubModule(relPath, exportsValue) {
   const file = require.resolve(path.join(__dirname, relPath));
-  require.cache[file] = { id: file, filename: file, loaded: true, exports: exportsValue };
+  require.cache[file] = {
+    id: file,
+    filename: file,
+    loaded: true,
+    exports: exportsValue,
+  };
 }
 
 function freshLoad(relPath) {
@@ -66,10 +71,14 @@ beforeEach(() => {
   // Real scope middleware; authentication replaced by req.user.
   delete require.cache[require.resolve("../../src/middleware/auth.js")];
   const auth = require("../../src/middleware/auth.js");
-  stubModule("../../src/middleware/auth.js", { ...auth, authenticate: (req, res, next) => next() });
+  stubModule("../../src/middleware/auth.js", {
+    ...auth,
+    authenticate: (req, res, next) => next(),
+  });
 
   stubModule("../../src/models/Society.js", {
-    exists: async (query) => (societies.has(String(query._id)) ? { _id: query._id } : null),
+    exists: async (query) =>
+      societies.has(String(query._id)) ? { _id: query._id } : null,
   });
   Channel.findOne = async () => null;
   Channel.create = async (doc) => {
@@ -135,21 +144,30 @@ async function callRoute(routePath, { user, societyId, body = {} }) {
         if (err) error = err;
         resolve();
       };
-      Promise.resolve(handlerLayer.handle(req, res, next)).then(() => {
-        if (res.sent) resolve();
-      }, (err) => {
-        error = err;
-        resolve();
-      });
+      Promise.resolve(handlerLayer.handle(req, res, next)).then(
+        () => {
+          if (res.sent) resolve();
+        },
+        (err) => {
+          error = err;
+          resolve();
+        },
+      );
     });
   }
   if (error) throw error;
   return res;
 }
 
-const chairA = () => ({ _id: CHAIR_A, id: CHAIR_A, role: "OFFICE_BEARER", societyId: SOCIETY_A });
-const admin = () => ({ _id: OTHER_USER, id: OTHER_USER, role: "ADMIN", societyId: null });
-const noWrites = () => assert.deepEqual(writes, { channels: [], messages: [], tasks: [] });
+const chairA = () => ({ _id: CHAIR_A, id: CHAIR_A, societyId: SOCIETY_A });
+const admin = () => ({
+  _id: OTHER_USER,
+  id: OTHER_USER,
+  isSuperAdmin: true,
+  societyId: null,
+});
+const noWrites = () =>
+  assert.deepEqual(writes, { channels: [], messages: [], tasks: [] });
 
 const TODOIST_BODY = { tasks: [{ content: "Imported", priority: 4 }] };
 const SLACK_BODY = { channels: [{ name: "imported" }], messages: [] };
@@ -160,10 +178,18 @@ const ROUTES = [
 
 for (const [route, body] of ROUTES) {
   test(`${route}: a caller without community_hub:create is 403 and nothing is written`, async () => {
-    for (const permissions of [{}, { "community_hub:create": "none" }, { "community_hub:create": "banana" }]) {
+    for (const permissions of [
+      {},
+      { "community_hub:create": "none" },
+      { "community_hub:create": "banana" },
+    ]) {
       resolved = { ...resolved, permissions };
 
-      const res = await callRoute(route, { user: chairA(), societyId: SOCIETY_A, body });
+      const res = await callRoute(route, {
+        user: chairA(),
+        societyId: SOCIETY_A,
+        body,
+      });
 
       assert.equal(res.statusCode, 403, JSON.stringify(permissions));
       noWrites();
@@ -171,7 +197,11 @@ for (const [route, body] of ROUTES) {
   });
 
   test(`${route}: another society's id is 403 and nothing is written`, async () => {
-    const res = await callRoute(route, { user: chairA(), societyId: SOCIETY_B, body });
+    const res = await callRoute(route, {
+      user: chairA(),
+      societyId: SOCIETY_B,
+      body,
+    });
 
     assert.equal(res.statusCode, 403);
     noWrites();
@@ -200,7 +230,12 @@ for (const [route, body] of ROUTES) {
   });
 
   test(`${route}: an administrator with a malformed id is 400, never a write`, async () => {
-    for (const societyId of ["not-an-object-id", "abcdefghijkl", `${SOCIETY_A}0`, "%7B%24ne%7D"]) {
+    for (const societyId of [
+      "not-an-object-id",
+      "abcdefghijkl",
+      `${SOCIETY_A}0`,
+      "%7B%24ne%7D",
+    ]) {
       const res = await callRoute(route, { user: admin(), societyId, body });
 
       assert.equal(res.statusCode, 400, societyId);
@@ -210,15 +245,27 @@ for (const [route, body] of ROUTES) {
   });
 
   test(`${route}: an administrator with a nonexistent society is 404, never a write`, async () => {
-    const res = await callRoute(route, { user: admin(), societyId: MISSING_SOCIETY, body });
+    const res = await callRoute(route, {
+      user: admin(),
+      societyId: MISSING_SOCIETY,
+      body,
+    });
 
     assert.equal(res.statusCode, 404);
     noWrites();
   });
 
   test(`${route}: a non-admin learns nothing about whether another society exists`, async () => {
-    const forMissing = await callRoute(route, { user: chairA(), societyId: MISSING_SOCIETY, body });
-    const forExisting = await callRoute(route, { user: chairA(), societyId: SOCIETY_B, body });
+    const forMissing = await callRoute(route, {
+      user: chairA(),
+      societyId: MISSING_SOCIETY,
+      body,
+    });
+    const forExisting = await callRoute(route, {
+      user: chairA(),
+      societyId: SOCIETY_B,
+      body,
+    });
 
     assert.equal(forMissing.statusCode, 403);
     assert.deepEqual(forMissing.body, forExisting.body);
@@ -235,7 +282,12 @@ test("/todoist: an authorized caller imports into their own society as themselve
       societyId: SOCIETY_B,
       userId: OTHER_USER,
       tasks: [
-        { content: "One", priority: 4, societyId: SOCIETY_B, userId: OTHER_USER },
+        {
+          content: "One",
+          priority: 4,
+          societyId: SOCIETY_B,
+          userId: OTHER_USER,
+        },
         { title: "Two", is_completed: true, societyId: SOCIETY_B },
       ],
     },
@@ -248,14 +300,21 @@ test("/todoist: an authorized caller imports into their own society as themselve
     assert.equal(task.societyId, SOCIETY_A);
     assert.equal(task.userId, CHAIR_A);
   }
-  assert.deepEqual(writes.tasks.map((t) => t.priority), ["HIGH", "LOW"]);
+  assert.deepEqual(
+    writes.tasks.map((t) => t.priority),
+    ["HIGH", "LOW"],
+  );
 });
 
 test("/slack: an authorized caller creates channels in their own society", async () => {
   const res = await callRoute("/slack", {
     user: chairA(),
     societyId: SOCIETY_A,
-    body: { societyId: SOCIETY_B, channels: [{ name: "general", societyId: SOCIETY_B }], messages: [] },
+    body: {
+      societyId: SOCIETY_B,
+      channels: [{ name: "general", societyId: SOCIETY_B }],
+      messages: [],
+    },
   });
 
   assert.equal(res.statusCode, 200);
@@ -266,8 +325,16 @@ test("/slack: an authorized caller creates channels in their own society", async
 });
 
 test("an administrator may import into any existing society (established ADMIN policy)", async () => {
-  const todoist = await callRoute("/todoist", { user: admin(), societyId: SOCIETY_B, body: TODOIST_BODY });
-  const slack = await callRoute("/slack", { user: admin(), societyId: SOCIETY_B, body: SLACK_BODY });
+  const todoist = await callRoute("/todoist", {
+    user: admin(),
+    societyId: SOCIETY_B,
+    body: TODOIST_BODY,
+  });
+  const slack = await callRoute("/slack", {
+    user: admin(),
+    societyId: SOCIETY_B,
+    body: SLACK_BODY,
+  });
 
   assert.equal(todoist.statusCode, 200);
   assert.equal(slack.statusCode, 200);
@@ -279,7 +346,9 @@ test("an administrator may import into any existing society (established ADMIN p
 test("both routes run the guards before the handler", () => {
   const router = freshLoad("../../src/routes/importers.js");
   for (const routePath of ["/slack", "/todoist"]) {
-    const layer = router.stack.find((l) => l.route && l.route.path === routePath);
+    const layer = router.stack.find(
+      (l) => l.route && l.route.path === routePath,
+    );
     // authenticate, requirePermission, societyAccessByParam, requireExistingSociety, handler
     assert.equal(layer.route.stack.length, 5, routePath);
   }

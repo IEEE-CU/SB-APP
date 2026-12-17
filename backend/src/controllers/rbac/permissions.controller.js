@@ -1,6 +1,5 @@
 const Permission = require("../../models/Permission");
 const { logAudit } = require("../../services/auditLogger");
-const { invalidateCache } = require("../../services/resolvePermissions");
 
 /**
  * GET /api/permissions
@@ -48,13 +47,17 @@ const createPermission = async (req, res, next) => {
       });
     }
 
-    if (req.userRole !== "sb_faculty_advisor") {
+    if (
+      !["sb_branch_counselor", "local_advisory_committee"].includes(
+        req.userRole,
+      )
+    ) {
       return res.status(403).json({
         success: false,
         error: {
           code: "PERMISSION_DENIED",
           message:
-            "Only the SB Faculty Advisor (Super Admin) can create permissions",
+            "Only the SB Branch Counselor (Super Admin) can create permissions",
         },
       });
     }
@@ -78,8 +81,6 @@ const createPermission = async (req, res, next) => {
     });
 
     await newPermission.save();
-
-    invalidateCache();
 
     const ipAddress =
       req.ip || req.headers["x-forwarded-for"] || req.socket.remoteAddress;

@@ -30,7 +30,8 @@ const timingHash = bcrypt.hash("timing-equalizer-not-a-real-password", 12);
  */
 router.post("/login", authLimiter, async (req, res, next) => {
   try {
-    const { email, password } = req.body && typeof req.body === "object" ? req.body : {};
+    const { email, password } =
+      req.body && typeof req.body === "object" ? req.body : {};
 
     // Only strings reach the string methods and the database query: objects, arrays,
     // numbers and null are malformed requests, not authentication failures.
@@ -79,7 +80,6 @@ router.post("/login", authLimiter, async (req, res, next) => {
           id: user._id,
           email: user.email,
           name: user.name,
-          role: user.role,
           societyId: user.societyId
             ? user.societyId._id || user.societyId
             : undefined,
@@ -93,74 +93,77 @@ router.post("/login", authLimiter, async (req, res, next) => {
 
 /**
  * @route   POST /api/auth/register
- * @desc    Create a new user account (role is always OFFICE_BEARER, no society)
+ * @desc    Create a new user account (no appointments, no access until appointed)
  * @access  Administrator only (SEC-CLOSE-02)
  */
 // SEC-CLOSE-02: accounts are created by an administrator, never by the public. The
 // server enforces it here (not by hiding the page): the caller must present a valid
-// token and be an ADMIN, so an anonymous or ordinary caller creates no user and receives
+// token and be a super admin, so an anonymous or ordinary caller creates no user and receives
 // no token (and unauthorized probes do not use up the administrator's registration
-// allowance, which is why the rate limiter comes after the authorization checks). The
-// role of the new account is always fixed server-side below; nothing in the request body
-// can choose a role, society or approval state.
-router.post("/register", authenticate, adminOnly, registrationLimiter, async (req, res, next) => {
-  try {
-    const { name, email, password } = req.body;
+// allowance, which is why the rate limiter comes after the authorization checks). Nothing
+// in the request body can choose a role, society or approval state.
+router.post(
+  "/register",
+  authenticate,
+  adminOnly,
+  registrationLimiter,
+  async (req, res, next) => {
+    try {
+      const { name, email, password } = req.body;
 
-    if (
-      typeof name !== "string" ||
-      typeof email !== "string" ||
-      typeof password !== "string" ||
-      !name ||
-      !email ||
-      !password
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: "Please provide name, email and password",
+      if (
+        typeof name !== "string" ||
+        typeof email !== "string" ||
+        typeof password !== "string" ||
+        !name ||
+        !email ||
+        !password
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Please provide name, email and password",
+        });
+      }
+
+      if (password.length < 15) {
+        return res.status(400).json({
+          success: false,
+          message: "Password must be at least 15 characters",
+        });
+      }
+
+      const existingUser = await User.findOne({ email: email.toLowerCase() });
+      if (existingUser) {
+        return res.status(409).json({
+          success: false,
+          message: "An account with this email already exists",
+        });
+      }
+
+      const user = await User.create({
+        name,
+        email: email.toLowerCase(),
+        password,
       });
-    }
 
-    if (password.length < 15) {
-      return res.status(400).json({
-        success: false,
-        message: "Password must be at least 15 characters",
-      });
-    }
+      const token = signAuthToken(user);
 
-    const existingUser = await User.findOne({ email: email.toLowerCase() });
-    if (existingUser) {
-      return res.status(409).json({
-        success: false,
-        message: "An account with this email already exists",
-      });
-    }
-
-    const user = await User.create({
-      name,
-      email: email.toLowerCase(),
-      password,
-      role: "OFFICE_BEARER",
-    });
-
-    const token = signAuthToken(user);
-
-    res.status(201).json({
-      success: true,
-      data: {
-        token,
-        user: {
-          id: user._id,
-          email: user.email,
-          name: user.name,
-          role: user.role,
+      res.status(201).json({
+        success: true,
+        data: {
+          token,
+          user: {
+            id: user._id,
+            email: user.email,
+            name: user.name,
+          },
         },
-      },
-    });
-  } catch (error) {
-    next(error);
-  }
-});
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 /**
  * @route   GET /api/auth/me
@@ -225,10 +228,16 @@ router.post(
 
       // Close the user's live sockets on every device; they reconnect with the new token.
       try {
-        const io = req.app && typeof req.app.get === "function" ? req.app.get("io") : null;
+        const io =
+          req.app && typeof req.app.get === "function"
+            ? req.app.get("io")
+            : null;
         if (io) disconnectUserSockets(io, user._id);
       } catch (socketError) {
-        console.error("Could not close the user's sockets after a password change:", socketError.message);
+        console.error(
+          "Could not close the user's sockets after a password change:",
+          socketError.message,
+        );
       }
 
       // A replacement token keeps the current client signed in (additive response field).

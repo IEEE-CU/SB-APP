@@ -1,24 +1,44 @@
-import { NavLink } from "react-router-dom";
+import { NavLink, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard,
   Building2,
   Calendar,
   FolderKanban,
+  LayoutGrid,
   FileText,
   Megaphone,
   MessageCircle,
   Users,
+  UserCheck,
   CheckSquare,
   Award,
+  LogOut,
+  PanelLeftClose,
+  PanelLeftOpen,
+  X,
 } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
-import { ACCESS_LEVELS } from "@/lib/permissionLevels";
+import { useSocietyStore } from "@/store/societyStore";
+import { usePermissions } from "@/hooks/usePermissions";
+import { formatRoleKey } from "@/lib/format";
+import SocietySwitcher from "./SocietySwitcher";
 import CollapsibleChannelMenu from "./CollapsibleChannelMenu";
-import { motion } from "@/lib/motion";
 
-const navItems = [
+interface NavItem {
+  to: string;
+  icon: typeof LayoutDashboard;
+  label: string;
+  module: string | null;
+  action?: string;
+}
+
+const homeItems: NavItem[] = [
   { to: "/dashboard", icon: LayoutDashboard, label: "Dashboard", module: null },
-  { to: "/societies", icon: Building2, label: "Societies", module: null },
+  { to: "/tasks", icon: CheckSquare, label: "My Tasks", module: null },
+  { to: "/calendar", icon: Calendar, label: "Calendar", module: null },
+];
+
+const workspaceItems: NavItem[] = [
   { to: "/events", icon: Calendar, label: "Events", module: "events" },
   {
     to: "/projects",
@@ -26,149 +46,230 @@ const navItems = [
     label: "Projects",
     module: "projects",
   },
+  {
+    to: "/boards",
+    icon: LayoutGrid,
+    label: "Boards",
+    module: "community_hub",
+  },
   { to: "/reports", icon: FileText, label: "Reports", module: "reports" },
+  {
+    to: "/community",
+    icon: MessageCircle,
+    label: "Chat",
+    module: "community_hub",
+  },
+  {
+    to: "/officers",
+    icon: UserCheck,
+    label: "Officers",
+    module: "members",
+    action: "view",
+  },
+];
+
+const branchItems: NavItem[] = [
   {
     to: "/announcements",
     icon: Megaphone,
     label: "Announcements",
     module: "announcements",
   },
-  {
-    to: "/community",
-    icon: MessageCircle,
-    label: "Community Hub",
-    module: "community_hub",
-  },
-  { to: "/tasks", icon: CheckSquare, label: "Tasks", module: null },
-  {
-    to: "/opportunities",
-    icon: Award,
-    label: "Awards & Scholarships",
-    module: null,
-  },
-  { to: "/calendar", icon: Calendar, label: "Unified Calendar", module: null },
+  { to: "/societies", icon: Building2, label: "Societies", module: null },
+  { to: "/opportunities", icon: Award, label: "Opportunities", module: null },
 ];
 
-const adminItems = [
-  { to: "/admin/users", icon: Users, label: "Users", module: "users" },
+const adminItems: NavItem[] = [
+  { to: "/admin/users", icon: Users, label: "Users & roles", module: null },
 ];
+
+interface SidebarProps {
+  isOpen?: boolean;
+  onClose?: () => void;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
+}
 
 export default function Sidebar({
   isOpen = false,
-  onClose: _onClose,
-}: {
-  isOpen?: boolean;
-  onClose?: () => void;
-}) {
-  const { user, permissions, userRole } = useAuthStore();
+  onClose,
+  collapsed = false,
+  onToggleCollapse,
+}: SidebarProps) {
+  const { user, userRole, userScope, logout } = useAuthStore();
+  const { societies, activeSociety, activeSocietyId, units } =
+    useSocietyStore();
+  const { hasAccess, isSuperAdmin } = usePermissions();
+  const navigate = useNavigate();
 
-  const canAccess = (module: string | null) => {
+  const selectedUnit = units.find(
+    (u) => (u.societyId ?? null) === (activeSocietyId ?? null),
+  );
+  const userSocietyShortName =
+    societies.find((s) => s.id === (activeSocietyId ?? userScope?.societyId))
+      ?.shortName || activeSociety?.shortName;
+  const formattedRole =
+    selectedUnit?.roleKey || formatRoleKey(userRole, userSocietyShortName);
+
+  const canAccess = (module: string | null, action?: string) => {
     if (!module) return true;
-    const perm = permissions.find((p) => p.module === module);
-    return (ACCESS_LEVELS[perm?.accessLevel || "none"] || 0) >= 1;
+    return hasAccess(module, action ?? "read");
+  };
+
+  const handleLogout = () => {
+    logout();
+    navigate("/login");
   };
 
   const linkClass = ({ isActive }: { isActive: boolean }) =>
-    `relative flex items-center gap-3 px-4 py-2.5 rounded-2xl text-sm font-semibold transition-all duration-200 outline-none select-none ${
+    `flex items-center gap-2.5 h-8 rounded-md text-body-sm select-none ${
+      collapsed ? "justify-center px-0" : "px-2.5"
+    } ${
       isActive
-        ? "bg-primary text-white shadow-md shadow-primary/20"
-        : "text-ink-secondary hover:bg-black/5 dark:hover:bg-white/10 hover:text-ink"
+        ? "bg-primary-soft text-primary font-medium"
+        : "text-ink-secondary hover:bg-surface-hover hover:text-ink"
     }`;
+
+  const renderGroup = (title: string, items: NavItem[]) => {
+    const visible = items.filter((item) => canAccess(item.module, item.action));
+    if (visible.length === 0) return null;
+
+    return (
+      <div className="flex flex-col gap-0.5">
+        {!collapsed && (
+          <p className="px-2.5 pt-2 pb-1 text-caption font-medium text-ink-muted">
+            {title}
+          </p>
+        )}
+        {visible.map((item) => (
+          <NavLink
+            key={item.to}
+            to={item.to}
+            end={item.to === "/dashboard"}
+            onClick={() => onClose?.()}
+            title={collapsed ? item.label : undefined}
+            className={linkClass}
+          >
+            <item.icon size={16} className="flex-shrink-0" />
+            {!collapsed && <span className="truncate">{item.label}</span>}
+          </NavLink>
+        ))}
+      </div>
+    );
+  };
 
   return (
     <aside
-      className={`fixed lg:static inset-y-0 left-0 w-[260px] bg-surface/90 lg:bg-surface/50 backdrop-blur-2xl border-r border-white/20 dark:border-white/5 flex flex-col py-6 z-50 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-        isOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
-      }`}
+      className={`fixed lg:static inset-y-0 left-0 z-50 flex flex-col bg-canvas-soft border-r border-hairline flex-shrink-0 ${
+        collapsed ? "w-14" : "w-[240px]"
+      } ${isOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}
     >
-      <nav className="flex flex-col gap-1 px-4 flex-1 overflow-y-auto no-scrollbar">
-        {navItems.map((item) =>
-          canAccess(item.module) ? (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.to === "/dashboard"}
-              className={linkClass}
-            >
-              {({ isActive }) => (
-                <motion.div
-                  whileTap={{ scale: 0.96 }}
-                  className="flex items-center gap-3 w-full"
-                >
-                  <item.icon
-                    size={18}
-                    className={
-                      isActive
-                        ? "text-white"
-                        : "text-ink-muted transition-colors"
-                    }
-                  />
-                  <span>{item.label}</span>
-                </motion.div>
-              )}
-            </NavLink>
-          ) : null,
+      {/* Top: Brand + Collapse / Mobile Close */}
+      <div
+        className={`h-12 flex items-center border-b border-hairline px-3 flex-shrink-0 ${
+          collapsed ? "justify-center" : "justify-between"
+        }`}
+      >
+        {!collapsed && (
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-6 h-6 rounded-sm bg-primary text-on-primary flex items-center justify-center text-[10px] font-semibold flex-shrink-0">
+              IE
+            </span>
+            <span className="text-body-sm font-semibold text-ink truncate">
+              IEEE Hub
+            </span>
+          </div>
         )}
+        {onToggleCollapse && (
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            className="hidden lg:inline-flex p-1.5 rounded-md text-ink-muted hover:text-ink hover:bg-surface-hover"
+          >
+            {collapsed ? (
+              <PanelLeftOpen size={16} />
+            ) : (
+              <PanelLeftClose size={16} />
+            )}
+          </button>
+        )}
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close menu"
+            className="lg:hidden p-1.5 rounded-md text-ink-muted hover:text-ink hover:bg-surface-hover"
+          >
+            <X size={16} />
+          </button>
+        )}
+      </div>
 
-        {adminItems.some((item) => canAccess(item.module)) && (
-          <div className="mt-6 pt-4 border-t border-hairline/60">
-            <p className="text-xs font-bold tracking-widest text-ink-faint uppercase px-4 mb-3">
-              Workspace
-            </p>
+      {/* Workspace (Society) Switcher */}
+      <div className="p-2.5 border-b border-hairline">
+        <SocietySwitcher compact={collapsed} />
+      </div>
+
+      {/* Navigation */}
+      <nav className="flex-1 overflow-y-auto no-scrollbar px-2 py-2 flex flex-col gap-3">
+        {renderGroup("Home", homeItems)}
+        {renderGroup("Workspace", workspaceItems)}
+
+        {!collapsed && (
+          <div className="px-0.5 pt-1 border-t border-hairline">
             <CollapsibleChannelMenu />
           </div>
         )}
 
-        {adminItems.some((item) => canAccess(item.module)) && (
-          <div className="mt-4 pt-4 border-t border-hairline/60">
-            <p className="text-xs font-bold tracking-widest text-ink-faint uppercase px-4 mb-3">
-              Admin
-            </p>
-            {adminItems.map((item) =>
-              canAccess(item.module) ? (
-                <NavLink key={item.to} to={item.to} className={linkClass}>
-                  {({ isActive }) => (
-                    <motion.div
-                      whileTap={{ scale: 0.96 }}
-                      className="flex items-center gap-3 w-full"
-                    >
-                      <item.icon
-                        size={18}
-                        className={
-                          isActive
-                            ? "text-white"
-                            : "text-ink-muted transition-colors"
-                        }
-                      />
-                      <span>{item.label}</span>
-                    </motion.div>
-                  )}
-                </NavLink>
-              ) : null,
-            )}
-          </div>
-        )}
+        {renderGroup("Branch", branchItems)}
+
+        {isSuperAdmin && renderGroup("Admin", adminItems)}
       </nav>
 
-      {/* User Info Badge at the bottom */}
-      <div className="px-4 mt-6">
-        <motion.div
-          whileHover={{ y: -2 }}
-          whileTap={{ scale: 0.97 }}
-          className="p-3 bg-white/50 dark:bg-black/20 backdrop-blur-md border border-white/40 dark:border-white/10 rounded-2xl flex items-center gap-3 shadow-sm cursor-pointer"
+      {/* Bottom: Profile & Logout */}
+      <div className="p-2 border-t border-hairline flex flex-col gap-1">
+        <NavLink
+          to="/profile"
+          onClick={() => onClose?.()}
+          title={collapsed ? user?.name || "Profile" : undefined}
+          className={({ isActive }) =>
+            `flex items-center gap-2.5 p-1.5 rounded-md ${
+              collapsed ? "justify-center" : ""
+            } ${
+              isActive
+                ? "bg-primary-soft text-primary"
+                : "text-ink hover:bg-surface-hover"
+            }`
+          }
         >
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-blue-500 text-white flex items-center justify-center font-bold shadow-sm shadow-primary/20 flex-shrink-0">
-            {user?.name?.[0] || "U"}
+          <div className="w-7 h-7 rounded-md bg-primary text-on-primary flex items-center justify-center text-caption font-semibold flex-shrink-0">
+            {user?.name?.[0]?.toUpperCase() || "U"}
           </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-bold text-ink truncate">
-              {user?.name || "User"}
-            </p>
-            <p className="text-xs font-medium text-ink-muted truncate capitalize">
-              {userRole ? userRole.replace(/_/g, " ") : "Member"}
-            </p>
-          </div>
-        </motion.div>
+          {!collapsed && (
+            <div className="flex-1 min-w-0">
+              <p className="text-body-sm font-medium text-ink truncate">
+                {user?.name || "Profile"}
+              </p>
+              <p className="text-caption text-ink-muted truncate">
+                {formattedRole}
+              </p>
+            </div>
+          )}
+        </NavLink>
+
+        <button
+          type="button"
+          onClick={handleLogout}
+          title={collapsed ? "Logout" : undefined}
+          className={`flex items-center gap-2.5 h-8 rounded-md text-body-sm text-ink-muted hover:text-red-600 hover:bg-surface-hover ${
+            collapsed ? "justify-center px-0" : "px-2.5"
+          }`}
+        >
+          <LogOut size={15} className="flex-shrink-0" />
+          {!collapsed && <span>Logout</span>}
+        </button>
       </div>
     </aside>
   );

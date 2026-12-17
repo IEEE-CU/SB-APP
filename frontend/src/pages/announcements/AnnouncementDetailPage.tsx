@@ -1,157 +1,233 @@
-import { useEffect, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 import DOMPurify from "dompurify";
-import { announcementService } from "@/services/announcements";
-import { Button, LoadingSpinner } from "@/components/ui";
-import PermissionGate from "@/components/PermissionGate";
-import { ArrowLeft, Bell, CheckCircle2, Share2, Calendar, ShieldCheck } from "lucide-react";
-import { slugify } from "@/utils/slug";
-import type { Announcement } from "@/types/models";
+import { Calendar, Users } from "lucide-react";
 import toast from "react-hot-toast";
-import { PageTransition, AnimatedCard, AnimatedBadge } from "@/components/ui/WatermelonMotion";
+import { announcementService } from "@/services/announcements";
+import { Badge, Button, ConfirmModal } from "@/components/ui";
+import {
+  DetailPageLayout,
+  classifyLoadError,
+} from "@/components/layout/PageLayouts";
+import PermissionGate from "@/components/PermissionGate";
+import { useBreadcrumbLabel } from "@/store/breadcrumbStore";
+import { slugify } from "@/utils/slug";
+import {
+  extractServerError,
+  extractSocietyName,
+  formatDate,
+  formatStatus,
+  statusBadgeVariant,
+} from "@/lib/format";
+import type { Announcement } from "@/types/models";
 
 export default function AnnouncementDetailPage() {
   const { slug } = useParams<{ slug: string }>();
-  const [announcement, setAnnouncement] = useState<Announcement | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [acknowledged, setAcknowledged] = useState(false);
   const navigate = useNavigate();
 
-  useEffect(() => {
-    if (!slug) return;
+  const [announcement, setAnnouncement] = useState<Announcement | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadStatus, setLoadStatus] = useState<
+    "ready" | "not-found" | "forbidden" | "error"
+  >("ready");
+  const [error, setError] = useState<string | null>(null);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  useBreadcrumbLabel(slug, announcement?.title, "Announcement");
+
+  const loadAnnouncement = useCallback(async () => {
+    if (!slug) {
+      setLoadStatus("not-found");
+      setLoading(false);
+      return;
+    }
     setLoading(true);
-    announcementService
-      .getAnnouncements(1, 100)
-      .then((res) => {
-        const found = res.data.data.find(
-          (a) => a.id === slug || slugify(a.title) === slug,
-        );
-        const targetId = found ? found.id : slug;
-        return announcementService.getAnnouncement(targetId).then((r) => setAnnouncement(r.data.data));
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
+    setError(null);
+    setLoadStatus("ready");
+    try {
+      const listRes = await announcementService.getAnnouncements(1, 100);
+      const found = listRes.data.data.find(
+        (a) => a.id === slug || slugify(a.title) === slug,
+      );
+      const targetId = found ? found.id : slug;
+      const res = await announcementService.getAnnouncement(targetId);
+      if (!res.data.data) {
+        setAnnouncement(null);
+        setLoadStatus("not-found");
+        return;
+      }
+      setAnnouncement(res.data.data);
+    } catch (err) {
+      const classified = classifyLoadError(err, "Failed to load announcement.");
+      setLoadStatus(classified.status);
+      setError(classified.message);
+      setAnnouncement(null);
+    } finally {
+      setLoading(false);
+    }
   }, [slug]);
 
-  const handleAcknowledge = () => {
-    setAcknowledged(!acknowledged);
-    if (!acknowledged) {
-      toast.success("Broadcast acknowledged!");
-    } else {
-      toast.success("Acknowledgment toggled");
-    }
-  };
-
-  const handleShare = () => {
-    navigator.clipboard.writeText(window.location.href);
-    toast.success("Link copied to clipboard!");
-  };
+  useEffect(() => {
+    loadAnnouncement();
+  }, [loadAnnouncement]);
 
   const handleDelete = async () => {
     if (!announcement) return;
+    setDeleting(true);
     try {
       await announcementService.deleteAnnouncement(announcement.id);
       toast.success("Announcement deleted");
+      setConfirmDeleteOpen(false);
       navigate("/announcements");
-    } catch {
-      toast.error("Failed to delete");
+    } catch (err) {
+      toast.error(extractServerError(err, "Failed to delete announcement"));
+    } finally {
+      setDeleting(false);
     }
   };
 
-  if (loading) return <LoadingSpinner />;
-  if (!announcement)
-    return (
-      <div className="p-8 text-body-sm text-ink-muted">Announcement not found</div>
-    );
+  const societyLabel = announcement
+    ? extractSocietyName(announcement.societyId)
+    : "";
+  const senderName = (
+    announcement as (Announcement & { senderName?: string }) | null
+  )?.senderName;
+  const bodyContent = announcement
+    ? announcement.content ||
+      (announcement as unknown as { message?: string }).message
+    : "";
 
   return (
-    <PageTransition className="space-y-6 max-w-4xl mx-auto">
-      <button
-        onClick={() => navigate("/announcements")}
-        className="flex items-center gap-2 text-body-sm text-ink-muted hover:text-ink transition-colors bg-surface/50 px-4 py-2 rounded-xl backdrop-blur-md border border-white/10 w-fit"
-      >
-        <ArrowLeft size={16} /> Back to Announcements
-      </button>
-
-      {/* Header Banner Card */}
-      <AnimatedCard className="bg-surface/60 backdrop-blur-xl border border-white/20 dark:border-white/5 rounded-2xl p-8 shadow-xl space-y-6">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div>
-            <div className="flex items-center gap-3 mb-4">
-              <AnimatedBadge
-                variant={
-                  announcement.priority === "high"
-                    ? "danger"
-                    : announcement.priority === "medium"
-                      ? "warning"
-                      : "default"
-                }
-              >
-                {announcement.priority === "high" ? "Urgent Broadcast" : announcement.priority === "medium" ? "Important Notice" : "General"}
-              </AnimatedBadge>
-              <AnimatedBadge variant="success" className="flex items-center gap-1">
-                <ShieldCheck size={14} /> Official IEEE Broadcast
-              </AnimatedBadge>
+    <>
+      <DetailPageLayout
+        backTo="/announcements"
+        backLabel="Back to announcements"
+        title={announcement?.title || "Announcement"}
+        fallbackTitle="Announcement"
+        loading={loading}
+        forbidden={loadStatus === "forbidden"}
+        notFound={
+          loadStatus === "not-found" || (!loading && !error && !announcement)
+        }
+        notFoundTitle="Announcement not found"
+        notFoundMessage="This announcement does not exist or is not visible to your account."
+        error={loadStatus === "error" ? error : null}
+        onRetry={loadAnnouncement}
+        actions={
+          announcement && (
+            <div className="flex flex-wrap items-center gap-2">
+              <PermissionGate module="announcements" action="write">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    navigate(
+                      `/announcements/${slugify(announcement.title)}/edit`,
+                    )
+                  }
+                >
+                  Edit
+                </Button>
+              </PermissionGate>
+              <PermissionGate module="announcements" action="delete">
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() => setConfirmDeleteOpen(true)}
+                >
+                  Delete
+                </Button>
+              </PermissionGate>
             </div>
-            <h1 className="text-heading-1 font-bold text-ink leading-tight">{announcement.title}</h1>
-          </div>
+          )
+        }
+        sidePanel={
+          announcement && (
+            <section className="border border-hairline rounded-md bg-surface p-5 flex flex-col gap-3">
+              <h2 className="text-section text-ink">Details</h2>
+              <dl className="flex flex-col gap-2 text-body-sm">
+                <div className="flex justify-between items-center gap-2">
+                  <dt className="text-ink-muted">Audience</dt>
+                  <dd className="text-ink font-medium capitalize text-right">
+                    {formatStatus(announcement.targetAudience || "ALL")}
+                  </dd>
+                </div>
+                {societyLabel && (
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-ink-muted">Society</dt>
+                    <dd className="text-ink font-medium text-right">
+                      {societyLabel}
+                    </dd>
+                  </div>
+                )}
+                {senderName && (
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-ink-muted">Posted by</dt>
+                    <dd className="text-ink text-right">{senderName}</dd>
+                  </div>
+                )}
+                <div className="flex justify-between gap-2">
+                  <dt className="text-ink-muted">Posted</dt>
+                  <dd className="text-ink-secondary tabular-nums text-right">
+                    {formatDate(announcement.createdAt)}
+                  </dd>
+                </div>
+              </dl>
+            </section>
+          )
+        }
+      >
+        {announcement && (
+          <>
+            <div className="flex flex-wrap items-center gap-4 border border-hairline rounded-md bg-surface px-4 py-3 text-caption text-ink-muted">
+              {announcement.priority && (
+                <Badge variant={statusBadgeVariant(announcement.priority)}>
+                  <span className="capitalize">{announcement.priority}</span>
+                </Badge>
+              )}
 
-          <div className="flex items-center gap-3">
-            <Button variant="secondary" onClick={handleShare} className="flex items-center gap-1.5 shadow-sm">
-              <Share2 size={16} /> Share
-            </Button>
-            <PermissionGate module="announcements" action="write">
-              <Button
-                variant="secondary"
-                onClick={() => navigate(`/announcements/${slugify(announcement.title)}/edit`)}
-                className="shadow-sm"
-              >
-                Edit Notice
-              </Button>
-            </PermissionGate>
-            <PermissionGate module="announcements" action="delete">
-              <Button variant="danger" onClick={handleDelete} className="shadow-sm">
-                Delete
-              </Button>
-            </PermissionGate>
-          </div>
-        </div>
+              <span className="inline-flex items-center gap-1.5">
+                <Users size={14} />
+                <span className="capitalize">
+                  {formatStatus(announcement.targetAudience || "ALL")}
+                </span>
+                {societyLabel ? ` · ${societyLabel}` : ""}
+              </span>
 
-        {/* Metadata Footer */}
-        <div className="flex flex-wrap items-center justify-between pt-6 border-t border-white/10 dark:border-white/5 gap-4">
-          <div className="flex items-center gap-2 text-body-sm bg-surface/50 px-4 py-2 rounded-xl border border-white/10">
-            <Calendar size={16} className="text-primary" />
-            <span className="text-ink-muted">Published on <span className="font-semibold text-ink">{new Date(announcement.createdAt).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" })}</span></span>
-          </div>
+              <span className="inline-flex items-center gap-1.5">
+                <Calendar size={14} />
+                <span>Posted {formatDate(announcement.createdAt)}</span>
+              </span>
 
-          <Button
-            variant={acknowledged ? "secondary" : "primary"}
-            onClick={handleAcknowledge}
-            className="flex items-center gap-2 shadow-lg"
-          >
-            {acknowledged ? (
-              <span className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-semibold"><CheckCircle2 size={18} /> Acknowledged</span>
-            ) : (
-              <span className="flex items-center gap-2"><Bell size={18} /> Acknowledge Notice</span>
-            )}
-          </Button>
-        </div>
-      </AnimatedCard>
+              {senderName && <span>By {senderName}</span>}
+            </div>
 
-      {/* Main Content Body */}
-      <AnimatedCard className="bg-surface/60 backdrop-blur-xl border border-white/20 dark:border-white/5 rounded-2xl p-10 shadow-xl space-y-6">
-        <div className="flex items-center gap-3 pb-4 border-b border-white/10 dark:border-white/5">
-          <h3 className="text-eyebrow text-primary uppercase font-bold tracking-wider">Notice Details</h3>
-        </div>
-        <div
-          className="text-body-lg text-ink leading-relaxed prose prose-lg max-w-none dark:prose-invert prose-headings:text-ink prose-a:text-primary prose-strong:text-ink prose-p:opacity-90"
-          dangerouslySetInnerHTML={{
-            __html: DOMPurify.sanitize(
-              announcement.content || (announcement as any).message || "<p>No notice content provided.</p>",
-            ),
-          }}
+            <section className="border border-hairline rounded-md bg-surface p-5 sm:p-6">
+              <div
+                className="text-body-sm text-ink leading-relaxed prose prose-sm max-w-none dark:prose-invert"
+                dangerouslySetInnerHTML={{
+                  __html: DOMPurify.sanitize(
+                    bodyContent || "<p>No content provided.</p>",
+                  ),
+                }}
+              />
+            </section>
+          </>
+        )}
+      </DetailPageLayout>
+
+      {announcement && (
+        <ConfirmModal
+          isOpen={confirmDeleteOpen}
+          onClose={() => setConfirmDeleteOpen(false)}
+          onConfirm={handleDelete}
+          title="Delete announcement"
+          description={`Delete "${announcement.title}"? This action cannot be undone.`}
+          confirmLabel="Delete"
+          loading={deleting}
         />
-      </AnimatedCard>
-    </PageTransition>
+      )}
+    </>
   );
 }

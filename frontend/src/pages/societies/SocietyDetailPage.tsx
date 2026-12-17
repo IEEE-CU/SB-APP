@@ -1,567 +1,608 @@
-import { useEffect, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useCallback, useState, useEffect } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import {
+  Calendar,
+  FileText,
+  FolderKanban,
+  Globe,
+  IndianRupee,
+  Users,
+  Wallet,
+} from "lucide-react";
+import toast from "react-hot-toast";
 import { societyService } from "@/services/societies";
 import { eventService } from "@/services/events";
 import { projectService } from "@/services/projects";
 import { reportService } from "@/services/reports";
-import { LoadingSpinner, Button } from "@/components/ui";
+import {
+  Badge,
+  Button,
+  ConfirmModal,
+  DataTable,
+  EmptyState,
+  StatTile,
+} from "@/components/ui";
+import type { Column } from "@/components/ui/DataTable";
+import {
+  DetailPageLayout,
+  classifyLoadError,
+} from "@/components/layout/PageLayouts";
 import PermissionGate from "@/components/PermissionGate";
-import {
-  ArrowLeft,
-  Users,
-  Calendar,
-  FolderGit2,
-  FileText,
-  CheckCircle2,
-  Globe,
-  Sparkles,
-} from "lucide-react";
+import { usePermissions } from "@/hooks/usePermissions";
+import { useBreadcrumbLabel } from "@/store/breadcrumbStore";
 import { slugify } from "@/utils/slug";
-import type { Society, Event, Project, Report } from "@/types/models";
 import {
-  PageTransition,
-  AnimatedCard,
-  AnimatedTab,
-  AnimatedBadge,
-} from "@/components/ui/WatermelonMotion";
-import { motion, AnimatePresence } from "@/lib/motion";
+  extractServerError,
+  extractSocietyId,
+  extractSocietyName,
+  formatDate,
+  formatStatus,
+  statusBadgeVariant,
+} from "@/lib/format";
+import { safeExternalUrl } from "@/lib/safeUrl";
+import type {
+  Event,
+  PopulatedSocietyRef,
+  Project,
+  Report,
+  Society,
+} from "@/types/models";
+
+type TabKey = "overview" | "events" | "projects" | "reports" | "bearings";
+
+function matchesSociety(
+  itemSocietyId: PopulatedSocietyRef | undefined,
+  itemSocietyName: string | undefined,
+  society: Society,
+): boolean {
+  const extractedId = extractSocietyId(itemSocietyId);
+  if (extractedId && extractedId === society.id) return true;
+  const extractedName = extractSocietyName(itemSocietyId, itemSocietyName);
+  return (
+    !!extractedName &&
+    extractedName.toLowerCase() === society.name.toLowerCase()
+  );
+}
 
 export default function SocietyDetailPage() {
   const { slug } = useParams<{ slug: string }>();
+  const navigate = useNavigate();
+  const { isSuperAdmin } = usePermissions();
+
   const [society, setSociety] = useState<Society | null>(null);
   const [events, setEvents] = useState<Event[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [reports, setReports] = useState<Report[]>([]);
-  const [activeTab, setActiveTab] = useState<
-    "overview" | "events" | "projects" | "reports" | "bearings"
-  >("overview");
+  const [activeTab, setActiveTab] = useState<TabKey>("overview");
   const [loading, setLoading] = useState(true);
-  const navigate = useNavigate();
+  const [loadStatus, setLoadStatus] = useState<
+    "ready" | "not-found" | "forbidden" | "error"
+  >("ready");
+  const [error, setError] = useState<string | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [togglingStatus, setTogglingStatus] = useState(false);
+
+  useBreadcrumbLabel(slug, society?.name, "Society");
+
+  const loadSociety = useCallback(async () => {
+    if (!slug) {
+      setLoadStatus("not-found");
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    setLoadStatus("ready");
+    try {
+      const listRes = await societyService.getSocieties(1, 100, isSuperAdmin);
+      const found = listRes.data.data.find(
+        (s) =>
+          s.id === slug ||
+          slugify(s.shortName || s.name) === slug ||
+          slugify(s.name) === slug,
+      );
+      const targetId = found ? found.id : slug;
+      const res = await societyService.getSociety(targetId);
+      const socData = res.data.data;
+      if (!socData) {
+        setSociety(null);
+        setLoadStatus("not-found");
+        return;
+      }
+      setSociety(socData);
+
+      const [evRes, prRes, rpRes] = await Promise.allSettled([
+        eventService.getEvents(1, 100),
+        projectService.getProjects(1, 100),
+        reportService.getReports(1, 100),
+      ]);
+
+      if (evRes.status === "fulfilled") {
+        setEvents(
+          (evRes.value.data.data || []).filter((e) =>
+            matchesSociety(e.societyId, e.societyName, socData),
+          ),
+        );
+      }
+      if (prRes.status === "fulfilled") {
+        setProjects(
+          (prRes.value.data.data || []).filter((p) =>
+            matchesSociety(p.societyId, p.societyName, socData),
+          ),
+        );
+      }
+      if (rpRes.status === "fulfilled") {
+        setReports(
+          (rpRes.value.data.data || []).filter((r) =>
+            matchesSociety(
+              r.societyId as PopulatedSocietyRef,
+              r.societyName,
+              socData,
+            ),
+          ),
+        );
+      }
+    } catch (err) {
+      const classified = classifyLoadError(err, "Failed to load society.");
+      setLoadStatus(classified.status);
+      setError(classified.message);
+      setSociety(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [slug, isSuperAdmin]);
 
   useEffect(() => {
-    if (!slug) return;
-    setLoading(true);
-    societyService
-      .getSocieties(1, 100)
-      .then((res) => {
-        const found = res.data.data.find(
-          (s) =>
-            s.id === slug ||
-            slugify(s.shortName || s.name) === slug ||
-            slugify(s.name) === slug,
-        );
-        const targetId = found ? found.id : slug;
-        return societyService.getSociety(targetId).then((r) => {
-          const socData = r.data.data;
-          setSociety(socData);
+    loadSociety();
+  }, [loadSociety]);
 
-          // Fetch related entities concurrently
-          Promise.allSettled([
-            eventService.getEvents(1, 50),
-            projectService.getProjects(1, 50),
-            reportService.getReports(1, 50),
-          ]).then(([evRes, prRes, rpRes]) => {
-            if (evRes.status === "fulfilled") {
-              setEvents(
-                evRes.value.data.data.filter(
-                  (e) =>
-                    e.societyId === socData.id ||
-                    e.societyName?.toLowerCase() === socData.name.toLowerCase(),
-                ),
-              );
-            }
-            if (prRes.status === "fulfilled") {
-              setProjects(
-                prRes.value.data.data.filter(
-                  (p) =>
-                    p.societyId === socData.id ||
-                    p.societyName?.toLowerCase() === socData.name.toLowerCase(),
-                ),
-              );
-            }
-            if (rpRes.status === "fulfilled") {
-              setReports(
-                rpRes.value.data.data.filter(
-                  (r) =>
-                    r.societyId === socData.id ||
-                    r.societyName?.toLowerCase() === socData.name.toLowerCase(),
-                ),
-              );
-            }
-          });
-        });
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [slug]);
+  const handleToggleStatus = async () => {
+    if (!society) return;
+    setTogglingStatus(true);
+    try {
+      const isCurrentlyActive = society.isActive !== false;
+      const res = isCurrentlyActive
+        ? await societyService.retireSociety(society.id)
+        : await societyService.restoreSociety(society.id);
+      setSociety(res.data.data);
+      window.dispatchEvent(new Event("societies-updated"));
+      toast.success(
+        isCurrentlyActive
+          ? `${society.name} retired`
+          : `${society.name} restored`,
+      );
+      setConfirmOpen(false);
+    } catch (err) {
+      toast.error(extractServerError(err, "Failed to update society status"));
+    } finally {
+      setTogglingStatus(false);
+    }
+  };
 
-  if (loading) return <LoadingSpinner />;
-  if (!society)
-    return <div className="p-8 text-sm text-ink-muted">Society not found</div>;
+  const memberCount =
+    (society as (Society & { members?: unknown[] }) | null)?.members?.length ??
+    society?.memberIds?.length ??
+    0;
+  const allocatedBudget = society?.budget ?? 0;
+  const currentBalance = society?.balance ?? society?.budget ?? 0;
+  const safeWebsiteUrl = society?.websiteUrl
+    ? safeExternalUrl(society.websiteUrl)
+    : null;
+  const isCurrentlyActive = society?.isActive !== false;
 
-  const shortName =
-    society.shortName ||
-    society.name
-      .replace(/^IEEE\s+/i, "")
-      .substring(0, 4)
-      .toUpperCase();
+  const eventColumns: Column[] = [
+    {
+      key: "title",
+      header: "Event",
+      render: (e: Event) => (
+        <span className="font-medium text-ink">{e.title}</span>
+      ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      render: (e: Event) => (
+        <Badge variant={statusBadgeVariant(e.status)}>
+          <span className="capitalize">{formatStatus(e.status)}</span>
+        </Badge>
+      ),
+    },
+    {
+      key: "date",
+      header: "Date",
+      render: (e: Event) => (
+        <span className="text-ink-muted tabular-nums">
+          {formatDate(e.date)}
+        </span>
+      ),
+    },
+    {
+      key: "venue",
+      header: "Location",
+      render: (e: Event) => (
+        <span className="text-ink-secondary">
+          {e.venue || e.location || "—"}
+        </span>
+      ),
+    },
+  ];
+
+  const projectColumns: Column[] = [
+    {
+      key: "title",
+      header: "Project",
+      render: (p: Project) => (
+        <span className="font-medium text-ink">{p.title}</span>
+      ),
+    },
+    {
+      key: "category",
+      header: "Category",
+      render: (p: Project) => (
+        <span className="text-ink-secondary capitalize">
+          {formatStatus(p.category)}
+        </span>
+      ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      render: (p: Project) => (
+        <Badge variant={statusBadgeVariant(p.status)}>
+          <span className="capitalize">{formatStatus(p.status)}</span>
+        </Badge>
+      ),
+    },
+    {
+      key: "startDate",
+      header: "Started",
+      render: (p: Project) => (
+        <span className="text-ink-muted tabular-nums">
+          {formatDate(p.startDate || p.createdAt)}
+        </span>
+      ),
+    },
+  ];
+
+  const reportColumns: Column[] = [
+    {
+      key: "title",
+      header: "Report",
+      render: (r: Report) => (
+        <span className="font-medium text-ink">{r.title}</span>
+      ),
+    },
+    {
+      key: "type",
+      header: "Type",
+      render: (r: Report) => (
+        <Badge variant="neutral">
+          <span className="capitalize">{r.type || "general"}</span>
+        </Badge>
+      ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      render: (r: Report) => (
+        <Badge variant={statusBadgeVariant(r.status || "DRAFT")}>
+          <span className="capitalize">
+            {formatStatus(r.status || "DRAFT")}
+          </span>
+        </Badge>
+      ),
+    },
+    {
+      key: "createdAt",
+      header: "Submitted",
+      render: (r: Report) => (
+        <span className="text-ink-muted tabular-nums">
+          {formatDate(r.createdAt)}
+        </span>
+      ),
+    },
+  ];
+
+  const tabs: { key: TabKey; label: string }[] = [
+    { key: "overview", label: "Overview" },
+    { key: "events", label: `Events (${events.length})` },
+    { key: "projects", label: `Projects (${projects.length})` },
+    { key: "reports", label: `Reports (${reports.length})` },
+    {
+      key: "bearings",
+      label: `Office bearers (${society?.officeBearers?.length ?? 0})`,
+    },
+  ];
 
   return (
-    <PageTransition className="max-w-7xl mx-auto space-y-6 pb-12">
-      <button
-        onClick={() => navigate("/societies")}
-        className="inline-flex items-center gap-2 text-sm font-semibold text-ink-muted hover:text-ink transition-colors group"
+    <>
+      <DetailPageLayout
+        backTo="/societies"
+        backLabel="Back to societies"
+        title={society?.name || "Society"}
+        fallbackTitle="Society"
+        subtitle={
+          society
+            ? society.shortName
+              ? `${society.shortName} · ${formatStatus(society.type || "SOCIETY")}`
+              : formatStatus(society.type || "SOCIETY")
+            : undefined
+        }
+        loading={loading}
+        forbidden={loadStatus === "forbidden"}
+        notFound={
+          loadStatus === "not-found" || (!loading && !error && !society)
+        }
+        notFoundTitle="Society not found"
+        notFoundMessage="This society does not exist or may have been retired."
+        error={loadStatus === "error" ? error : null}
+        onRetry={loadSociety}
+        actions={
+          society && (
+            <div className="flex flex-wrap items-center gap-2">
+              {society.isActive === false && (
+                <Badge variant="danger">Retired</Badge>
+              )}
+              {safeWebsiteUrl && (
+                <a
+                  href={safeWebsiteUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border border-hairline bg-surface hover:bg-surface-hover text-caption font-medium text-ink"
+                >
+                  <Globe size={13} />
+                  <span>Website</span>
+                </a>
+              )}
+              <PermissionGate requireSuperAdmin>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => navigate(`/societies/${society.id}/edit`)}
+                >
+                  Edit
+                </Button>
+                <Button
+                  variant={isCurrentlyActive ? "danger" : "secondary"}
+                  size="sm"
+                  onClick={() => setConfirmOpen(true)}
+                >
+                  {isCurrentlyActive ? "Retire" : "Restore"}
+                </Button>
+              </PermissionGate>
+            </div>
+          )
+        }
+        sidePanel={
+          society && (
+            <section className="border border-hairline rounded-md bg-surface p-5 flex flex-col gap-3">
+              <h2 className="text-section text-ink">Summary</h2>
+              <dl className="flex flex-col gap-2 text-body-sm">
+                <div className="flex justify-between items-center gap-2">
+                  <dt className="text-ink-muted">Status</dt>
+                  <dd>
+                    <Badge variant={isCurrentlyActive ? "success" : "danger"}>
+                      {isCurrentlyActive ? "Active" : "Retired"}
+                    </Badge>
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-ink-muted">Short code</dt>
+                  <dd className="text-ink font-medium text-right">
+                    {society.shortName || "—"}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-ink-muted">Type</dt>
+                  <dd className="text-ink capitalize text-right">
+                    {formatStatus(society.type || "SOCIETY")}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-ink-muted">Created</dt>
+                  <dd className="text-ink-secondary tabular-nums text-right">
+                    {formatDate(society.createdAt)}
+                  </dd>
+                </div>
+              </dl>
+            </section>
+          )
+        }
       >
-        <ArrowLeft
-          size={16}
-          className="group-hover:-translate-x-1 transition-transform"
-        />{" "}
-        Back to Societies
-      </button>
-
-      {/* Header Banner */}
-      <AnimatedCard className="bg-surface/60 backdrop-blur-xl rounded-3xl border border-white/20 dark:border-white/5 p-6 md:p-8 shadow-sm">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="flex items-center gap-5">
-            <div className="w-20 h-20 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center font-extrabold text-2xl text-primary shadow-inner">
-              {shortName}
+        {society && (
+          <>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <StatTile
+                label="Members"
+                value={memberCount}
+                icon={<Users size={16} />}
+              />
+              <StatTile
+                label="Allocated budget"
+                value={`₹${allocatedBudget.toLocaleString()}`}
+                icon={<IndianRupee size={16} />}
+              />
+              <StatTile
+                label="Current balance"
+                value={`₹${currentBalance.toLocaleString()}`}
+                icon={<Wallet size={16} />}
+              />
+              <StatTile
+                label="Linked activities"
+                value={events.length + projects.length + reports.length}
+                icon={<Calendar size={16} />}
+              />
             </div>
-            <div>
-              <div className="flex items-center gap-3 mb-1.5">
-                <AnimatedBadge className="px-3 py-1 rounded-full text-[10px] font-bold tracking-widest bg-primary/10 text-primary uppercase border border-primary/10">
-                  {society.category || "IEEE Chapter"}
-                </AnimatedBadge>
-                <span className="text-xs font-semibold text-ink-muted">
-                  Est. {new Date(society.createdAt).getFullYear()}
-                </span>
-              </div>
-              <h1 className="text-3xl md:text-4xl font-extrabold text-ink tracking-tight">
-                {society.name}
-              </h1>
+
+            <div className="flex items-center gap-1 border-b border-hairline overflow-x-auto no-scrollbar">
+              {tabs.map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setActiveTab(tab.key)}
+                  className={`px-3 py-2 text-body-sm font-medium border-b-2 whitespace-nowrap -mb-px ${
+                    activeTab === tab.key
+                      ? "border-primary text-primary"
+                      : "border-transparent text-ink-muted hover:text-ink"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
-          </div>
 
-          <div className="flex items-center gap-3">
-            {society.websiteUrl && (
-              <a
-                href={society.websiteUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="p-3 rounded-xl bg-black/5 dark:bg-white/5 text-ink-muted hover:text-primary hover:bg-primary/10 transition-colors"
-              >
-                <Globe size={20} />
-              </a>
-            )}
-            <PermissionGate module="societies" action="write">
-              <Button
-                variant="secondary"
-                onClick={() => navigate(`/societies/${society.id}/edit`)}
-                className="shadow-sm"
-              >
-                Edit Society
-              </Button>
-            </PermissionGate>
-          </div>
-        </div>
-      </AnimatedCard>
-
-      {/* Metrics Row */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <AnimatedCard
-          delay={0.1}
-          className="bg-surface/60 backdrop-blur-xl rounded-2xl border border-white/20 dark:border-white/5 p-5 shadow-sm"
-        >
-          <div className="text-xs text-ink-muted uppercase font-bold tracking-widest">
-            Active Members
-          </div>
-          <div className="text-3xl font-bold text-primary mt-2">
-            {society.memberIds?.length || 12}
-          </div>
-        </AnimatedCard>
-        <AnimatedCard
-          delay={0.15}
-          className="bg-surface/60 backdrop-blur-xl rounded-2xl border border-white/20 dark:border-white/5 p-5 shadow-sm"
-        >
-          <div className="text-xs text-ink-muted uppercase font-bold tracking-widest">
-            Allocated Budget
-          </div>
-          <div className="text-3xl font-bold text-ink mt-2">
-            ₹{(society.budget || 50000).toLocaleString()}
-          </div>
-        </AnimatedCard>
-        <AnimatedCard
-          delay={0.2}
-          className="bg-surface/60 backdrop-blur-xl rounded-2xl border border-white/20 dark:border-white/5 p-5 shadow-sm"
-        >
-          <div className="text-xs text-ink-muted uppercase font-bold tracking-widest">
-            Current Balance
-          </div>
-          <div className="text-3xl font-bold text-emerald-600 mt-2">
-            ₹{(society.balance ?? society.budget ?? 35000).toLocaleString()}
-          </div>
-        </AnimatedCard>
-        <AnimatedCard
-          delay={0.25}
-          className="bg-surface/60 backdrop-blur-xl rounded-2xl border border-white/20 dark:border-white/5 p-5 shadow-sm"
-        >
-          <div className="text-xs text-ink-muted uppercase font-bold tracking-widest">
-            Linked Activities
-          </div>
-          <div className="text-3xl font-bold text-indigo-600 mt-2">
-            {events.length + projects.length}
-          </div>
-        </AnimatedCard>
-      </div>
-
-      {/* Navigation Tabs */}
-      <div className="flex border-b border-white/20 dark:border-white/5 pb-0 overflow-x-auto no-scrollbar">
-        <AnimatedTab
-          active={activeTab === "overview"}
-          onClick={() => setActiveTab("overview")}
-          className={`pb-4 px-5 text-sm ${activeTab === "overview" ? "text-primary" : "text-ink-muted hover:text-ink"}`}
-        >
-          Overview
-        </AnimatedTab>
-        <AnimatedTab
-          active={activeTab === "events"}
-          onClick={() => setActiveTab("events")}
-          className={`pb-4 px-5 text-sm flex items-center gap-2 ${activeTab === "events" ? "text-primary" : "text-ink-muted hover:text-ink"}`}
-        >
-          <Calendar size={16} /> Events ({events.length})
-        </AnimatedTab>
-        <AnimatedTab
-          active={activeTab === "projects"}
-          onClick={() => setActiveTab("projects")}
-          className={`pb-4 px-5 text-sm flex items-center gap-2 ${activeTab === "projects" ? "text-primary" : "text-ink-muted hover:text-ink"}`}
-        >
-          <FolderGit2 size={16} /> Projects ({projects.length})
-        </AnimatedTab>
-        <AnimatedTab
-          active={activeTab === "reports"}
-          onClick={() => setActiveTab("reports")}
-          className={`pb-4 px-5 text-sm flex items-center gap-2 ${activeTab === "reports" ? "text-primary" : "text-ink-muted hover:text-ink"}`}
-        >
-          <FileText size={16} /> Reports ({reports.length})
-        </AnimatedTab>
-        <AnimatedTab
-          active={activeTab === "bearings"}
-          onClick={() => setActiveTab("bearings")}
-          className={`pb-4 px-5 text-sm flex items-center gap-2 ${activeTab === "bearings" ? "text-primary" : "text-ink-muted hover:text-ink"}`}
-        >
-          <Users size={16} /> Office Bearers
-        </AnimatedTab>
-      </div>
-
-      {/* Tab Content */}
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={activeTab}
-          initial={{ y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -10 }}
-          transition={{ type: "spring", stiffness: 350, damping: 30 }}
-        >
-          {activeTab === "overview" && (
-            <div className="space-y-6">
-              <AnimatedCard className="bg-surface/60 backdrop-blur-xl rounded-3xl border border-white/20 dark:border-white/5 p-8 shadow-sm">
-                <h3 className="text-xl font-bold text-ink mb-4">
-                  About Society
-                </h3>
-                <p className="text-base font-medium text-ink/80 leading-relaxed whitespace-pre-line">
-                  {society.description ||
-                    `${society.name} is dedicated to fostering technical excellence, skill development, and professional networking for Christ University IEEE Student Branch members.`}
+            {activeTab === "overview" && (
+              <section className="border border-hairline rounded-md bg-surface p-5">
+                <h2 className="text-section text-ink mb-2">About</h2>
+                <p className="text-body-sm text-ink-secondary leading-relaxed whitespace-pre-line">
+                  {society.description || "No description provided."}
                 </p>
-              </AnimatedCard>
+              </section>
+            )}
 
-              {/* Quick Handover Subsystem */}
-              <AnimatedCard
-                delay={0.1}
-                className="bg-surface/60 backdrop-blur-xl rounded-3xl border border-white/20 dark:border-white/5 p-8 shadow-sm"
-              >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-6 gap-4">
-                  <div>
-                    <h3 className="text-xl font-bold text-ink">
-                      Academic Term Continuity
-                    </h3>
-                    <p className="text-sm font-medium text-ink-muted mt-1">
-                      Annual leadership handover and ledger reconciliation
-                      status.
-                    </p>
-                  </div>
-                  <AnimatedBadge className="px-4 py-1.5 bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 rounded-full text-xs font-bold uppercase tracking-widest">
-                    Term 2025-26 Active
-                  </AnimatedBadge>
+            {activeTab === "events" && (
+              <div className="flex flex-col gap-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-section text-ink">Events</h2>
+                  <PermissionGate module="events" action="write">
+                    <Button size="sm" onClick={() => navigate("/events/new")}>
+                      New event
+                    </Button>
+                  </PermissionGate>
                 </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-2 pt-6 border-t border-white/10 dark:border-white/5">
-                  <div className="p-5 rounded-2xl border border-white/20 dark:border-white/5 bg-black/[0.02] dark:bg-white/[0.02] flex items-center justify-between">
-                    <span className="text-sm font-bold text-ink flex items-center gap-2">
-                      <CheckCircle2 className="text-emerald-500" size={18} />{" "}
-                      Financial Audits
-                    </span>
-                    <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/20 border border-emerald-500/20 px-2.5 py-1 rounded-lg">
-                      Verified
-                    </span>
-                  </div>
-                  <div className="p-5 rounded-2xl border border-white/20 dark:border-white/5 bg-black/[0.02] dark:bg-white/[0.02] flex items-center justify-between">
-                    <span className="text-sm font-bold text-ink flex items-center gap-2">
-                      <CheckCircle2 className="text-emerald-500" size={18} />{" "}
-                      Committee Roster
-                    </span>
-                    <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/20 border border-emerald-500/20 px-2.5 py-1 rounded-lg">
-                      Approved
-                    </span>
-                  </div>
-                  <div className="p-5 rounded-2xl border border-white/20 dark:border-white/5 bg-black/[0.02] dark:bg-white/[0.02] flex items-center justify-between">
-                    <span className="text-sm font-bold text-ink flex items-center gap-2">
-                      <Sparkles className="text-amber-500" size={18} /> Asset
-                      Transfer
-                    </span>
-                    <span className="text-xs font-bold text-amber-600 dark:text-amber-400 bg-amber-500/20 border border-amber-500/20 px-2.5 py-1 rounded-lg">
-                      In Progress
-                    </span>
-                  </div>
-                </div>
-              </AnimatedCard>
-            </div>
-          )}
-
-          {activeTab === "events" && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between mb-2">
-                <h3 className="text-xl font-bold text-ink">
-                  Associated Events
-                </h3>
-                <Button
-                  onClick={() => navigate("/events/new")}
-                  className="shadow-sm"
-                >
-                  Create Event
-                </Button>
+                <DataTable
+                  columns={eventColumns}
+                  data={events}
+                  onRowClick={(e: Event) =>
+                    navigate(`/events/${e.slug || slugify(e.title)}`)
+                  }
+                  emptyState={
+                    <EmptyState
+                      className="border-0 py-8"
+                      icon={<Calendar size={20} />}
+                      title="No events for this society"
+                      description="Events associated with this society will appear here."
+                    />
+                  }
+                />
               </div>
-              {events.length === 0 ? (
-                <div className="p-12 text-center bg-surface/60 backdrop-blur-xl rounded-3xl border border-white/20 dark:border-white/5 text-ink-muted font-medium">
-                  No events found for this society.
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  {events.map((e, i) => (
-                    <AnimatedCard
-                      delay={i * 0.05}
-                      key={e.id}
-                      onClick={() => navigate(`/events/${slugify(e.title)}`)}
-                      className="p-6 rounded-3xl border border-white/20 dark:border-white/5 bg-surface/60 backdrop-blur-xl hover:border-primary/50 cursor-pointer shadow-sm hover:shadow-md transition-all flex flex-col justify-between"
-                    >
-                      <div>
-                        <div className="flex items-center justify-between mb-4">
-                          <AnimatedBadge className="px-3 py-1 rounded-full text-[10px] font-bold tracking-widest bg-primary/10 text-primary uppercase border border-primary/10">
-                            {e.status}
-                          </AnimatedBadge>
-                          <span className="text-xs font-semibold text-ink-muted">
-                            {e.date
-                              ? new Date(e.date).toLocaleDateString(undefined, {
-                                  dateStyle: "medium",
-                                })
-                              : "TBD"}
-                          </span>
-                        </div>
-                        <h4 className="font-bold text-ink text-lg leading-tight mb-2">
-                          {e.title}
-                        </h4>
-                        <p className="text-sm font-medium text-ink-muted line-clamp-2">
-                          {e.description || "No description provided."}
-                        </p>
-                      </div>
-                    </AnimatedCard>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+            )}
 
-          {activeTab === "projects" && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between mb-2">
-                <h3 className="text-xl font-bold text-ink">Society Projects</h3>
-                <Button
-                  onClick={() => navigate("/projects/new")}
-                  className="shadow-sm"
-                >
-                  Create Project
-                </Button>
+            {activeTab === "projects" && (
+              <div className="flex flex-col gap-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-section text-ink">Projects</h2>
+                  <PermissionGate module="projects" action="write">
+                    <Button size="sm" onClick={() => navigate("/projects/new")}>
+                      New project
+                    </Button>
+                  </PermissionGate>
+                </div>
+                <DataTable
+                  columns={projectColumns}
+                  data={projects}
+                  onRowClick={(p: Project) =>
+                    navigate(`/projects/${p.slug || slugify(p.title)}`)
+                  }
+                  emptyState={
+                    <EmptyState
+                      className="border-0 py-8"
+                      icon={<FolderKanban size={20} />}
+                      title="No projects for this society"
+                      description="Projects associated with this society will appear here."
+                    />
+                  }
+                />
               </div>
-              {projects.length === 0 ? (
-                <div className="p-12 text-center bg-surface/60 backdrop-blur-xl rounded-3xl border border-white/20 dark:border-white/5 text-ink-muted font-medium">
-                  No projects found for this society.
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  {projects.map((p, i) => (
-                    <AnimatedCard
-                      delay={i * 0.05}
-                      key={p.id}
-                      onClick={() => navigate(`/projects/${slugify(p.title)}`)}
-                      className="p-6 rounded-3xl border border-white/20 dark:border-white/5 bg-surface/60 backdrop-blur-xl hover:border-primary/50 cursor-pointer shadow-sm hover:shadow-md transition-all"
-                    >
-                      <div className="flex items-center justify-between mb-4">
-                        <AnimatedBadge className="px-3 py-1 rounded-full text-[10px] font-bold tracking-widest bg-indigo-500/20 text-indigo-700 dark:text-indigo-400 border border-indigo-500/20 uppercase">
-                          {p.status}
-                        </AnimatedBadge>
-                        <span className="text-xs font-semibold text-ink-muted">
-                          {p.memberIds?.length || 0} Members
-                        </span>
-                      </div>
-                      <h4 className="font-bold text-ink text-lg leading-tight mb-2">
-                        {p.title}
-                      </h4>
-                      <p className="text-sm font-medium text-ink-muted line-clamp-2">
-                        {p.description || "No description provided."}
-                      </p>
-                    </AnimatedCard>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+            )}
 
-          {activeTab === "reports" && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between mb-2">
-                <h3 className="text-xl font-bold text-ink">
-                  Submitted Reports
-                </h3>
-                <Button
-                  onClick={() => navigate("/reports/new")}
-                  className="shadow-sm"
-                >
-                  New Report
-                </Button>
+            {activeTab === "reports" && (
+              <div className="flex flex-col gap-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-section text-ink">Reports</h2>
+                  <PermissionGate module="reports" action="write">
+                    <Button size="sm" onClick={() => navigate("/reports/new")}>
+                      New report
+                    </Button>
+                  </PermissionGate>
+                </div>
+                <DataTable
+                  columns={reportColumns}
+                  data={reports}
+                  onRowClick={(r: Report) =>
+                    navigate(`/reports/${r.slug || slugify(r.title)}`)
+                  }
+                  emptyState={
+                    <EmptyState
+                      className="border-0 py-8"
+                      icon={<FileText size={20} />}
+                      title="No reports for this society"
+                      description="Reports submitted for this society will appear here."
+                    />
+                  }
+                />
               </div>
-              {reports.length === 0 ? (
-                <div className="p-12 text-center bg-surface/60 backdrop-blur-xl rounded-3xl border border-white/20 dark:border-white/5 text-ink-muted font-medium">
-                  No reports filed for this society yet.
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {reports.map((r, i) => (
-                    <AnimatedCard
-                      delay={i * 0.05}
-                      key={r.id}
-                      onClick={() => navigate(`/reports/${slugify(r.title)}`)}
-                      className="p-5 rounded-2xl border border-white/20 dark:border-white/5 bg-surface/60 backdrop-blur-xl hover:border-primary/50 cursor-pointer shadow-sm hover:shadow-md transition-all flex items-center justify-between"
-                    >
-                      <div>
-                        <h4 className="font-bold text-ink text-base mb-1">
-                          {r.title}
-                        </h4>
-                        <div className="flex items-center gap-3 text-xs font-medium text-ink-muted">
-                          <AnimatedBadge className="px-2 py-0.5 rounded-full border border-white/10 uppercase tracking-wider text-[9px]">
-                            {r.type || "General"} Report
-                          </AnimatedBadge>
-                          <span>•</span>
-                          <span>
-                            {new Date(r.createdAt).toLocaleDateString(
-                              undefined,
-                              { dateStyle: "medium" },
-                            )}
-                          </span>
-                        </div>
-                      </div>
-                      <span className="text-sm font-bold text-primary px-4 py-2 bg-primary/10 rounded-xl">
-                        View →
-                      </span>
-                    </AnimatedCard>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+            )}
 
-          {activeTab === "bearings" && (
-            <AnimatedCard className="bg-surface/60 backdrop-blur-xl rounded-3xl border border-white/20 dark:border-white/5 p-8 shadow-sm">
-              <h3 className="text-xl font-bold text-ink mb-6">
-                Office Bearers & Executive Committee
-              </h3>
-              {society.officeBearers && society.officeBearers.length > 0 ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                  {society.officeBearers.map((ob, i) => (
-                    <div
-                      key={i}
-                      className="p-5 rounded-2xl border border-white/20 dark:border-white/5 bg-black/[0.02] dark:bg-white/[0.02] flex items-start gap-4"
-                    >
-                      <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary font-bold flex items-center justify-center shrink-0 text-lg border border-primary/20 shadow-inner">
-                        {ob.name.substring(0, 1)}
-                      </div>
-                      <div>
-                        <div className="font-bold text-ink text-base">
-                          {ob.name}
+            {activeTab === "bearings" && (
+              <section className="border border-hairline rounded-md bg-surface p-5">
+                <h2 className="text-section text-ink mb-3">Office bearers</h2>
+                {society.officeBearers && society.officeBearers.length > 0 ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {society.officeBearers.map((ob, i) => (
+                      <div
+                        key={i}
+                        className="p-3.5 rounded-md border border-hairline bg-canvas-soft flex items-start gap-3"
+                      >
+                        <div className="w-8 h-8 rounded-md bg-primary-soft text-primary font-semibold text-body-sm flex items-center justify-center shrink-0">
+                          {ob.name?.[0] || "O"}
                         </div>
-                        <div className="text-xs text-primary font-bold tracking-wide uppercase mt-0.5">
-                          {ob.position}
+                        <div className="min-w-0">
+                          <p className="text-body-sm font-medium text-ink truncate">
+                            {ob.name}
+                          </p>
+                          <p className="text-caption text-primary truncate">
+                            {ob.position}
+                          </p>
+                          {ob.email && (
+                            <p className="text-caption text-ink-muted truncate mt-0.5">
+                              {ob.email}
+                            </p>
+                          )}
                         </div>
-                        <div className="text-xs font-medium text-ink-muted mt-1.5">
-                          {ob.email || "bearer@christuniversity.in"}
-                        </div>
                       </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                  <div className="p-5 rounded-2xl border border-white/20 dark:border-white/5 bg-black/[0.02] dark:bg-white/[0.02] flex items-start gap-4">
-                    <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary font-bold flex items-center justify-center shrink-0 text-lg border border-primary/20 shadow-inner">
-                      C
-                    </div>
-                    <div>
-                      <div className="font-bold text-ink text-base">
-                        Chairperson
-                      </div>
-                      <div className="text-xs text-primary font-bold tracking-wide uppercase mt-0.5">
-                        Society Chair
-                      </div>
-                      <div className="text-xs font-medium text-ink-muted mt-1.5">
-                        chair.{shortName.toLowerCase()}@ieee.org
-                      </div>
-                    </div>
+                    ))}
                   </div>
-                  <div className="p-5 rounded-2xl border border-white/20 dark:border-white/5 bg-black/[0.02] dark:bg-white/[0.02] flex items-start gap-4">
-                    <div className="w-12 h-12 rounded-2xl bg-indigo-500/20 text-indigo-700 dark:text-indigo-400 font-bold flex items-center justify-center shrink-0 text-lg border border-indigo-500/20 shadow-inner">
-                      V
-                    </div>
-                    <div>
-                      <div className="font-bold text-ink text-base">
-                        Vice Chairperson
-                      </div>
-                      <div className="text-xs text-indigo-600 font-bold tracking-wide uppercase mt-0.5">
-                        Vice Chair
-                      </div>
-                      <div className="text-xs font-medium text-ink-muted mt-1.5">
-                        vicechair.{shortName.toLowerCase()}@ieee.org
-                      </div>
-                    </div>
-                  </div>
-                  <div className="p-5 rounded-2xl border border-white/20 dark:border-white/5 bg-black/[0.02] dark:bg-white/[0.02] flex items-start gap-4">
-                    <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 font-bold flex items-center justify-center shrink-0 text-lg border border-emerald-500/20 shadow-inner">
-                      S
-                    </div>
-                    <div>
-                      <div className="font-bold text-ink text-base">
-                        Secretary
-                      </div>
-                      <div className="text-xs text-emerald-600 font-bold tracking-wide uppercase mt-0.5">
-                        Secretary
-                      </div>
-                      <div className="text-xs font-medium text-ink-muted mt-1.5">
-                        secretary.{shortName.toLowerCase()}@ieee.org
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </AnimatedCard>
-          )}
-        </motion.div>
-      </AnimatePresence>
-    </PageTransition>
+                ) : (
+                  <EmptyState
+                    className="border-0 py-6"
+                    icon={<Users size={20} />}
+                    title="No office bearers listed"
+                    description="Office bearers for this society have not been added yet."
+                  />
+                )}
+              </section>
+            )}
+          </>
+        )}
+      </DetailPageLayout>
+
+      {society && (
+        <ConfirmModal
+          isOpen={confirmOpen}
+          onClose={() => setConfirmOpen(false)}
+          onConfirm={handleToggleStatus}
+          title={isCurrentlyActive ? "Retire society" : "Restore society"}
+          description={
+            isCurrentlyActive
+              ? `Retire ${society.name}? It will be hidden from active unit lists until restored.`
+              : `Restore ${society.name} to active unit lists?`
+          }
+          confirmLabel={isCurrentlyActive ? "Retire" : "Restore"}
+          variant={isCurrentlyActive ? "danger" : "primary"}
+          loading={togglingStatus}
+        />
+      )}
+    </>
   );
 }

@@ -10,7 +10,7 @@ const jwt = require('jsonwebtoken');
 const User = require('../backend/src/models/User');
 const Society = require('../backend/src/models/Society');
 const Role = require('../backend/src/models/Role');
-const UserRole = require('../backend/src/models/UserRole');
+const Appointment = require('../backend/src/models/Appointment');
 
 const generateToken = (user, roleId, societyId) => {
   // No default: a guessable fallback secret would make this a token-forging tool for any
@@ -19,7 +19,7 @@ const generateToken = (user, roleId, societyId) => {
     throw new Error('JWT_SECRET must be set to the target server\'s secret to sign test tokens');
   }
   return jwt.sign(
-    { id: user._id, role: user.role },
+    { id: user._id },
     process.env.JWT_SECRET,
     { expiresIn: '7d' }
   );
@@ -37,10 +37,10 @@ for (const arg of args) {
 }
 
 async function getOrCreateTestUserForRole(roleDoc) {
-  // Find user-role association
-  let userRole = await UserRole.findOne({ role: roleDoc._id }).populate('user');
-  if (userRole && userRole.user) {
-    return { user: userRole.user, societyId: userRole.society };
+  // Find someone already holding this position
+  const held = await Appointment.findOne({ role: roleDoc._id, status: 'approved' }).populate('user');
+  if (held && held.user) {
+    return { user: held.user, societyId: held.society };
   }
 
   // Create a new test user
@@ -50,8 +50,7 @@ async function getOrCreateTestUserForRole(roleDoc) {
     user = new User({
       name: `Test ${roleDoc.displayName}`,
       email,
-      password: 'password123',
-      role: roleDoc.name === 'sb_faculty_advisor' ? 'ADMIN' : 'OFFICE_BEARER'
+      password: 'password123'
     });
     await user.save();
   }
@@ -72,14 +71,14 @@ async function getOrCreateTestUserForRole(roleDoc) {
     societyId = society._id;
   }
 
-  // Assign role
-  userRole = new UserRole({
+  // Assign the position
+  await Appointment.create({
     user: user._id,
     role: roleDoc._id,
     society: societyId,
-    assignedBy: user._id // self-assigned for test purposes
+    status: 'approved',
+    proposedBy: user._id, // self-assigned for test purposes
   });
-  await userRole.save();
 
   return { user, societyId };
 }

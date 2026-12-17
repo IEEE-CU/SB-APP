@@ -22,7 +22,7 @@ const Announcement = require("../models/Announcement");
 const Role = require("../models/Role");
 const Permission = require("../models/Permission");
 const RolePermission = require("../models/RolePermission");
-const UserRole = require("../models/UserRole");
+const Appointment = require("../models/Appointment");
 
 // IEEE Societies data (from frontend constants)
 const IEEE_SOCIETIES = [
@@ -333,31 +333,26 @@ const ADMIN_USERS = [
   {
     email: "admin@ieee.org",
     password: "admin1234",
-    role: "ADMIN",
     name: "CHRIST SBC",
   },
   {
     email: "dean@ieee.org",
     password: "admin1234",
-    role: "ADMIN",
     name: "Dean of Engineering",
   },
   {
     email: "director@ieee.org",
     password: "admin1234",
-    role: "ADMIN",
     name: "Director",
   },
   {
     email: "associate.dean@ieee.org",
     password: "admin1234",
-    role: "ADMIN",
     name: "Associate Dean",
   },
   {
     email: "associate.director@ieee.org",
     password: "admin1234",
-    role: "ADMIN",
     name: "Associate Director",
   },
 ];
@@ -372,8 +367,43 @@ const generateEmail = (shortName) => {
 // ==========================================
 const systemRoles = [
   {
-    name: "sb_faculty_advisor",
-    displayName: "SB Faculty Advisor",
+    name: "local_advisory_committee",
+    displayName: "Local Advisory Committee",
+    level: "super_admin",
+    scope: "global",
+    description: "Deans, directors and the fathers: full access",
+  },
+  {
+    name: "society_joint_secretary",
+    displayName: "Society Joint Secretary",
+    level: "office_bearer",
+    scope: "society",
+    description: "Assists the society secretary",
+  },
+  {
+    name: "society_junior_webmaster",
+    displayName: "Society Junior Webmaster",
+    level: "office_bearer",
+    scope: "society",
+    description: "Assists the society webmaster",
+  },
+  {
+    name: "sb_joint_secretary",
+    displayName: "SB Joint Secretary",
+    level: "office_bearer",
+    scope: "student_branch",
+    description: "Assists the SB secretary",
+  },
+  {
+    name: "sb_junior_webmaster",
+    displayName: "SB Junior Webmaster",
+    level: "office_bearer",
+    scope: "student_branch",
+    description: "Assists the SB webmaster",
+  },
+  {
+    name: "sb_branch_counselor",
+    displayName: "SB Branch Counselor",
     level: "super_admin",
     scope: "global",
     description:
@@ -395,11 +425,11 @@ const systemRoles = [
       "Admin of their society: manage members/OBs, reports, finance and settings",
   },
   {
-    name: "society_vice_chair",
-    displayName: "Society Vice Chair",
+    name: "society_chair_elect",
+    displayName: "Society Chair Elect",
     level: "office_bearer",
     scope: "society",
-    description: "Society vice chair with access per role and clearance level",
+    description: "Society chair elect with access per role and clearance level",
   },
   {
     name: "society_secretary",
@@ -440,12 +470,12 @@ const systemRoles = [
       "Branch-wide chair with administrative access across the entire student branch",
   },
   {
-    name: "sb_vice_chair",
-    displayName: "SB Vice Chair",
+    name: "sb_chair_elect",
+    displayName: "SB Chair Elect",
     level: "office_bearer",
     scope: "student_branch",
     description:
-      "Branch-wide vice chair with administrative access across the student branch",
+      "Branch-wide chair elect with administrative access across the student branch",
   },
   {
     name: "sb_secretary",
@@ -505,7 +535,7 @@ const rbacActions = [
 ];
 
 const defaultMatrixMapping = {
-  sb_faculty_advisor: { "*": "full" },
+  sb_branch_counselor: { "*": "full" },
   society_faculty_advisor: {
     "finance:*": "limited_own_scope",
     "events:*": "limited_own_scope",
@@ -530,7 +560,7 @@ const defaultMatrixMapping = {
     "settings:*": "limited_own_scope",
     "roles_access:view": "limited_own_scope",
   },
-  society_vice_chair: {
+  society_chair_elect: {
     "finance:view": "limited_own_scope",
     "events:*": "limited_own_scope",
     "projects:*": "limited_own_scope",
@@ -597,7 +627,7 @@ const defaultMatrixMapping = {
     "settings:*": "limited_own_scope",
     "roles_access:view": "limited_own_scope",
   },
-  sb_vice_chair: {
+  sb_chair_elect: {
     "finance:view": "limited_own_scope",
     "events:*": "limited_own_scope",
     "projects:*": "limited_own_scope",
@@ -654,6 +684,96 @@ const defaultMatrixMapping = {
   },
 };
 
+// Default access per position; the super admin can edit it in the app. The same
+// positions apply to a society and to the Student Branch.
+const own = (keys) =>
+  Object.fromEntries(keys.map((key) => [key, "limited_own_scope"]));
+const grant = (module, actions) =>
+  actions.map((action) => `${module}:${action}`);
+const ALL_MODULES = [
+  "finance",
+  "events",
+  "projects",
+  "reports",
+  "community_hub",
+  "members",
+  "announcements",
+  "dashboard",
+  "settings",
+];
+const EDIT = ["view", "create", "edit"];
+const everything = own([
+  ...ALL_MODULES.map((m) => `${m}:*`),
+  "roles_access:view",
+]);
+
+const secretary = [
+  ...["events", "projects", "announcements", "community_hub"].map(
+    (m) => `${m}:*`,
+  ),
+  ...grant("reports", EDIT),
+  "members:view",
+  "dashboard:view",
+];
+const webmaster = [
+  "announcements:*",
+  "community_hub:*",
+  ...grant("events", EDIT),
+  "projects:view",
+  "members:view",
+  "dashboard:view",
+];
+// Junior positions do the same work without deleting or approving.
+const junior = (keys) =>
+  keys.flatMap((key) =>
+    key.endsWith(":*") ? grant(key.slice(0, -2), EDIT) : [key],
+  );
+
+const positions = {
+  // Reports and NFAs are approved by the faculty advisor only.
+  chair: { ...everything, "reports:approve": "none" },
+  chair_elect: {
+    ...own([
+      ...["events", "projects", "announcements", "community_hub"].map(
+        (m) => `${m}:*`,
+      ),
+      ...grant("reports", EDIT),
+      "finance:view",
+      "members:view",
+      "dashboard:view",
+    ]),
+  },
+  secretary: own(secretary),
+  joint_secretary: own(junior(secretary)),
+  treasurer: own([
+    ...grant("finance", [
+      "view",
+      "create",
+      "edit",
+      "delete",
+      "approve",
+      "export",
+    ]),
+    "events:view",
+    "projects:view",
+    "reports:view",
+    "members:view",
+    "announcements:view",
+    "community_hub:view",
+    "community_hub:create",
+    "dashboard:view",
+  ]),
+  webmaster: own(webmaster),
+  junior_webmaster: own(junior(webmaster)),
+};
+for (const prefix of ["society", "sb"]) {
+  for (const [position, access] of Object.entries(positions)) {
+    defaultMatrixMapping[`${prefix}_${position}`] = access;
+  }
+}
+defaultMatrixMapping.society_faculty_advisor = everything;
+defaultMatrixMapping.local_advisory_committee = { "*": "full" };
+
 async function seed({ env = process.env } = {}) {
   // Seeding wipes users, societies, roles and permissions. Validate and
   // authorize the target BEFORE connecting or modifying any collection.
@@ -677,7 +797,7 @@ async function seed({ env = process.env } = {}) {
     await Role.deleteMany({});
     await Permission.deleteMany({});
     await RolePermission.deleteMany({});
-    await UserRole.deleteMany({});
+    await Appointment.deleteMany({});
 
     // Seed Roles
     console.log("Seeding system roles...");
@@ -776,17 +896,28 @@ async function seed({ env = process.env } = {}) {
     }
     console.log(`   ✅ Created ${ADMIN_USERS.length} admin users`);
 
-    // Assign Super Admin roles
-    const sbAdvisorRole = await Role.findOne({ name: "sb_faculty_advisor" });
+    // Assign Super Admin appointments
+    const sbAdvisorRole = await Role.findOne({ name: "sb_branch_counselor" });
+    const committeeRole = await Role.findOne({
+      name: "local_advisory_committee",
+    });
     if (sbAdvisorRole) {
       for (const admin of createdAdmins) {
-        await UserRole.create({
+        await Appointment.create({
           user: admin._id,
-          role: sbAdvisorRole._id,
-          assignedBy: admin._id,
+          // admin@ is the Branch Counselor; the rest are the advisory committee.
+          role:
+            admin.email === "admin@ieee.org"
+              ? sbAdvisorRole._id
+              : committeeRole._id,
+          status: "approved",
+          proposedBy: admin._id,
+          approvedBy: admin._id,
         });
       }
-      console.log(`   ✅ Assigned SB Faculty Advisor role to all admin users`);
+      console.log(
+        `   ✅ Assigned SB Branch Counselor appointments to all admin users`,
+      );
     }
 
     // Create office bearer users for each society
@@ -810,17 +941,18 @@ async function seed({ env = process.env } = {}) {
       const obUser = await User.create({
         email,
         password: "office1234",
-        role: "OFFICE_BEARER",
         name: `${society.shortName} Chair`,
         societyId: society._id,
       });
 
       if (societyChairRole) {
-        await UserRole.create({
+        await Appointment.create({
           user: obUser._id,
           role: societyChairRole._id,
           society: society._id,
-          assignedBy: firstAdmin._id,
+          status: "approved",
+          proposedBy: firstAdmin._id,
+          approvedBy: firstAdmin._id,
         });
       }
 
@@ -830,6 +962,7 @@ async function seed({ env = process.env } = {}) {
       );
       obCount++;
     }
+
     console.log(`   ✅ Created ${obCount} office bearer users`);
 
     // Create sample projects

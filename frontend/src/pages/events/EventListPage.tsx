@@ -1,20 +1,28 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { AlertCircle, Calendar, Plus } from "lucide-react";
 import { eventService } from "@/services/events";
 import {
+  Badge,
+  Button,
   DataTable,
+  EmptyState,
+  PageHeader,
   Pagination,
   SearchInput,
-  Button,
-  LoadingSpinner,
 } from "@/components/ui";
+import type { Column } from "@/components/ui/DataTable";
 import PermissionGate from "@/components/PermissionGate";
 import { usePagination } from "@/hooks/usePagination";
 import { slugify } from "@/utils/slug";
+import {
+  extractServerError,
+  formatDate,
+  formatStatus,
+  statusBadgeVariant,
+} from "@/lib/format";
 import type { Event } from "@/types/models";
 import type { PaginationMeta } from "@/types/api";
-import { PageTransition, AnimatedBadge } from "@/components/ui/WatermelonMotion";
-import toast from "react-hot-toast";
 
 export default function EventListPage() {
   const [data, setData] = useState<Event[]>([]);
@@ -26,32 +34,83 @@ export default function EventListPage() {
     totalPages: 1,
   });
   const [loading, setLoading] = useState(true);
-
-  // Sorting state
+  const [error, setError] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
   const [sortKey, setSortKey] = useState<string>("date");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
 
   const { page, limit, goToPage } = usePagination();
   const navigate = useNavigate();
 
-  const sortData = (list: Event[], key: string, dir: "asc" | "desc") => {
-    return [...list].sort((a: any, b: any) => {
-      let valA = a[key];
-      let valB = b[key];
+  const sortData = useCallback(
+    (list: Event[], key: string, dir: "asc" | "desc") => {
+      return [...list].sort((a, b) => {
+        let valA: string | number = "";
+        let valB: string | number = "";
 
-      if (key === "date") {
-        valA = new Date(valA || 0).getTime();
-        valB = new Date(valB || 0).getTime();
-      }
+        if (key === "date") {
+          valA = new Date(a.date || 0).getTime();
+          valB = new Date(b.date || 0).getTime();
+        } else if (key === "venue") {
+          valA = a.venue || a.location || "";
+          valB = b.venue || b.location || "";
+        } else if (key === "eventType") {
+          valA = a.eventType || a.type || "";
+          valB = b.eventType || b.type || "";
+        } else {
+          valA = String((a as unknown as Record<string, unknown>)[key] ?? "");
+          valB = String((b as unknown as Record<string, unknown>)[key] ?? "");
+        }
 
-      if (typeof valA === "string") {
-        return dir === "asc"
-          ? valA.localeCompare(valB)
-          : valB.localeCompare(valA);
-      }
-      return dir === "asc" ? (valA > valB ? 1 : -1) : valA < valB ? 1 : -1;
-    });
-  };
+        if (typeof valA === "string" && typeof valB === "string") {
+          return dir === "asc"
+            ? valA.localeCompare(valB)
+            : valB.localeCompare(valA);
+        }
+        return dir === "asc" ? (valA > valB ? 1 : -1) : valA < valB ? 1 : -1;
+      });
+    },
+    [],
+  );
+
+  const loadEvents = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await eventService.getEvents(page, limit);
+      const list = res.data.data || [];
+      setAllData(list);
+      setMeta(
+        res.data.meta ?? {
+          page,
+          limit,
+          totalItems: list.length,
+          totalPages: 1,
+        },
+      );
+    } catch (err) {
+      setError(extractServerError(err, "Failed to load events."));
+    } finally {
+      setLoading(false);
+    }
+  }, [page, limit]);
+
+  useEffect(() => {
+    loadEvents();
+  }, [loadEvents]);
+
+  useEffect(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = q
+      ? allData.filter(
+          (e) =>
+            e.title.toLowerCase().includes(q) ||
+            (e.venue || e.location || "").toLowerCase().includes(q) ||
+            (e.eventType || e.type || "").toLowerCase().includes(q),
+        )
+      : allData;
+    setData(sortData(filtered, sortKey, sortDirection));
+  }, [allData, searchQuery, sortKey, sortDirection, sortData]);
 
   const handleSort = (key: string) => {
     if (sortKey === key) {
@@ -62,103 +121,123 @@ export default function EventListPage() {
     }
   };
 
-  useEffect(() => {
-    setLoading(true);
-    eventService
-      .getEvents(page, limit)
-      .then((res) => {
-        const sorted = sortData(res.data.data, sortKey, sortDirection);
-        setData(sorted);
-        setAllData(res.data.data);
-        setMeta(res.data.meta);
-      })
-      .catch(() => toast.error("Failed to load events"))
-      .finally(() => setLoading(false));
-  }, [page, limit]);
-
-  useEffect(() => {
-    setData((prev) => sortData(prev, sortKey, sortDirection));
-  }, [sortKey, sortDirection]);
-
-  const handleSearch = (query: string) => {
-    if (!query.trim()) {
-      setData(sortData(allData, sortKey, sortDirection));
-      return;
-    }
-    const q = query.toLowerCase();
-    const filtered = allData.filter(
-      (e) =>
-        e.title.toLowerCase().includes(q) ||
-        e.location?.toLowerCase().includes(q),
-    );
-    setData(sortData(filtered, sortKey, sortDirection));
-  };
-
-  const columns = [
-    { key: "title", header: "Title", sortable: true },
+  const columns: Column[] = [
+    {
+      key: "title",
+      header: "Title",
+      sortable: true,
+      render: (item: Event) => (
+        <span className="font-medium text-ink">{item.title}</span>
+      ),
+    },
+    {
+      key: "eventType",
+      header: "Type",
+      sortable: true,
+      hideOnMobile: true,
+      render: (item: Event) => (
+        <span className="text-ink-secondary">
+          {item.eventType || item.type || "—"}
+        </span>
+      ),
+    },
     {
       key: "status",
       header: "Status",
       sortable: true,
       render: (item: Event) => (
-        <AnimatedBadge
-          className={`px-3 py-1 rounded-full text-xs font-bold tracking-wide uppercase ${
-            item.status === "upcoming"
-              ? "bg-primary/20 text-primary dark:text-blue-400 border border-primary/20"
-              : item.status === "completed"
-                ? "bg-green-500/20 text-green-700 dark:text-green-400 border border-green-500/20"
-                : item.status === "cancelled"
-                  ? "bg-red-500/20 text-red-700 dark:text-red-400 border border-red-500/20"
-                  : "bg-orange-500/20 text-orange-700 dark:text-orange-400 border border-orange-500/20"
-          }`}
-        >
-          {item.status}
-        </AnimatedBadge>
+        <Badge variant={statusBadgeVariant(item.status)}>
+          <span className="capitalize">{formatStatus(item.status)}</span>
+        </Badge>
       ),
     },
     {
       key: "date",
       header: "Date",
       sortable: true,
-      render: (item: Event) =>
-        item.date ? new Date(item.date).toLocaleDateString(undefined, { dateStyle: 'medium' }) : "—",
+      render: (item: Event) => (
+        <span className="text-ink-muted tabular-nums">
+          {formatDate(item.date)}
+        </span>
+      ),
     },
     {
-      key: "location",
+      key: "venue",
       header: "Location",
       sortable: true,
-      render: (item: Event) => item.location || "—",
+      hideOnMobile: true,
+      render: (item: Event) => (
+        <span className="text-ink-secondary">
+          {item.venue || item.location || "—"}
+        </span>
+      ),
     },
   ];
 
-  if (loading) return <LoadingSpinner />;
-
   return (
-    <PageTransition className="max-w-7xl mx-auto flex flex-col gap-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mt-2">
-        <div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-ink mb-1">Events</h1>
-          <p className="text-ink-muted text-sm font-medium">Manage and discover branch activities</p>
-        </div>
-        <div className="flex items-center gap-4">
-          <div className="w-full sm:w-72">
-            <SearchInput onSearch={handleSearch} placeholder="Search events..." />
+    <div className="flex flex-col gap-4">
+      <PageHeader
+        title="Events"
+        count={loading ? undefined : meta.totalItems}
+        actions={
+          <div className="flex items-center gap-2">
+            <div className="w-48 sm:w-64">
+              <SearchInput
+                onSearch={setSearchQuery}
+                placeholder="Search events..."
+              />
+            </div>
+            <PermissionGate module="events" action="write">
+              <Button size="sm" onClick={() => navigate("/events/new")}>
+                <Plus size={14} />
+                <span>New event</span>
+              </Button>
+            </PermissionGate>
           </div>
-          <PermissionGate module="events" action="write">
-            <Button onClick={() => navigate("/events/new")} className="shadow-soft-1">New Event</Button>
-          </PermissionGate>
-        </div>
-      </div>
-      
-      <DataTable
-        columns={columns}
-        data={data}
-        onRowClick={(item) => navigate(`/events/${slugify(item.title)}`)}
-        sortKey={sortKey}
-        sortDirection={sortDirection}
-        onSort={handleSort}
+        }
       />
+
+      {error ? (
+        <div className="border border-hairline rounded-md bg-surface p-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-body-sm text-red-600">
+            <AlertCircle size={15} />
+            <span>{error}</span>
+          </div>
+          <Button variant="secondary" size="sm" onClick={loadEvents}>
+            Retry
+          </Button>
+        </div>
+      ) : (
+        <DataTable
+          columns={columns}
+          data={data}
+          loading={loading}
+          onRowClick={(item: Event) =>
+            navigate(`/events/${item.slug || slugify(item.title)}`)
+          }
+          sortKey={sortKey}
+          sortDirection={sortDirection}
+          onSort={handleSort}
+          emptyState={
+            <EmptyState
+              className="border-0 py-8"
+              icon={<Calendar size={20} />}
+              title={
+                searchQuery
+                  ? "No events match your search"
+                  : "No events scheduled"
+              }
+              description={
+                searchQuery
+                  ? "Try clearing your search query."
+                  : "Branch and society events will appear here."
+              }
+            />
+          }
+        />
+      )}
+
       <Pagination meta={meta} onPageChange={goToPage} />
-    </PageTransition>
+    </div>
   );
 }

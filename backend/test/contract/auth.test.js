@@ -20,7 +20,6 @@ test("POST /auth/login succeeds with valid fixture credentials and returns the e
   assert.equal(body.success, true);
   assert.equal(typeof body.data.token, "string");
   assert.equal(body.data.user.email, TEST_USERS.admin.email);
-  assert.equal(body.data.user.role, TEST_USERS.admin.role);
   assert.equal(body.data.user.password, undefined);
 });
 

@@ -11,7 +11,7 @@
 //     and never echoed;
 //   - authorization: the society-scope guard first (admin, or a user of this
 //     society), then the existing RBAC permission settings:edit - held by
-//     sb_faculty_advisor, society_faculty_advisor, society_chair and sb_chair in
+//     sb_branch_counselor, society_faculty_advisor, society_chair and sb_chair in
 //     the seed matrix and docs/rbac-matrix.json. Both run before anything is read
 //     or written.
 //
@@ -39,7 +39,12 @@ let saves;
 
 function stubModule(relPath, exportsValue) {
   const file = require.resolve(path.join(__dirname, relPath));
-  require.cache[file] = { id: file, filename: file, loaded: true, exports: exportsValue };
+  require.cache[file] = {
+    id: file,
+    filename: file,
+    loaded: true,
+    exports: exportsValue,
+  };
 }
 
 function freshLoad(relPath) {
@@ -58,8 +63,22 @@ function hydrate(id, extra = {}) {
     budget: 1000,
     logoUrl: "https://example.test/logo.png",
     advisorSignatureUrl: null,
-    officeBearers: [{ name: "Chair", position: "Chair", email: "chair@example.test", phone: "555" }],
-    members: [{ ieeeId: "1", name: "Member", email: "m@example.test", grade: "Student" }],
+    officeBearers: [
+      {
+        name: "Chair",
+        position: "Chair",
+        email: "chair@example.test",
+        phone: "555",
+      },
+    ],
+    members: [
+      {
+        ieeeId: "1",
+        name: "Member",
+        email: "m@example.test",
+        grade: "Student",
+      },
+    ],
     createdAt: new Date("2026-01-01T00:00:00Z"),
     updatedAt: new Date("2026-01-01T00:00:00Z"),
     ...extra,
@@ -87,8 +106,14 @@ beforeEach(() => {
     society.save = async function save(options) {
       // Mirror what a real save does before writing: validate the whole document
       // unless validation is switched off, and fail without recording a write.
-      if (!options || options.validateBeforeSave !== false) await this.validate();
-      saves.push({ id: String(this._id), options, modified: this.modifiedPaths(), snapshot: this.toObject() });
+      if (!options || options.validateBeforeSave !== false)
+        await this.validate();
+      saves.push({
+        id: String(this._id),
+        options,
+        modified: this.modifiedPaths(),
+        snapshot: this.toObject(),
+      });
       return this;
     };
   }
@@ -118,7 +143,9 @@ function mockRes() {
 
 async function patch(body, { user, id = SOCIETY_A }) {
   const router = freshLoad("../../src/routes/societies.js");
-  const layer = router.stack.find((l) => l.route && l.route.path === "/:id" && l.route.methods.patch);
+  const layer = router.stack.find(
+    (l) => l.route && l.route.path === "/:id" && l.route.methods.patch,
+  );
   const req = {
     user,
     params: { id },
@@ -135,29 +162,41 @@ async function patch(body, { user, id = SOCIETY_A }) {
   for (const handlerLayer of layer.route.stack) {
     if (res.sent || error) break;
     await new Promise((resolve) => {
-      Promise.resolve(handlerLayer.handle(req, res, (err) => {
-        if (err) error = err;
-        resolve();
-      })).then(() => {
-        if (res.sent) resolve();
-      }, (err) => {
-        error = err;
-        resolve();
-      });
+      Promise.resolve(
+        handlerLayer.handle(req, res, (err) => {
+          if (err) error = err;
+          resolve();
+        }),
+      ).then(
+        () => {
+          if (res.sent) resolve();
+        },
+        (err) => {
+          error = err;
+          resolve();
+        },
+      );
     });
   }
   return { res, error };
 }
 
 // chair() belongs to society A; chair(x) uses x as given, including null/undefined.
-const chair = (...args) => ({ _id: "u1", role: "OFFICE_BEARER", societyId: args.length ? args[0] : SOCIETY_A });
-const admin = () => ({ _id: "u2", role: "ADMIN", societyId: null });
+const chair = (...args) => ({
+  _id: "u1",
+  societyId: args.length ? args[0] : SOCIETY_A,
+});
+const admin = () => ({ _id: "u2", isSuperAdmin: true, societyId: null });
 
 // ---- persistence ---------------------------------------------------------------
 
 test("a permitted update is saved, not just assigned", async () => {
   const { res, error } = await patch(
-    { name: "New Name", description: "New description", type: "AFFINITY_GROUP" },
+    {
+      name: "New Name",
+      description: "New description",
+      type: "AFFINITY_GROUP",
+    },
     { user: chair() },
   );
 
@@ -203,7 +242,10 @@ test("a legacy invalid roster entry does not block an unrelated rename", async (
   legacy.save = stored[SOCIETY_A].save;
   stored[SOCIETY_A] = legacy;
 
-  const { res, error } = await patch({ name: "Renamed legacy" }, { user: chair() });
+  const { res, error } = await patch(
+    { name: "Renamed legacy" },
+    { user: chair() },
+  );
 
   assert.equal(error, null);
   assert.equal(res.statusCode, 200);
@@ -222,7 +264,9 @@ test("only name, description, type and (for administrators) budget can be change
       shortName: "HACK",
       logoUrl: "https://evil.test/x.png",
       advisorSignatureUrl: "https://evil.test/s.png",
-      officeBearers: [{ name: "Evil", position: "Chair", email: "e@evil.test" }],
+      officeBearers: [
+        { name: "Evil", position: "Chair", email: "e@evil.test" },
+      ],
       members: [],
       createdAt: "2001-01-01T00:00:00.000Z",
       updatedAt: "2001-01-01T00:00:00.000Z",
@@ -238,18 +282,35 @@ test("only name, description, type and (for administrators) budget can be change
   assert.equal(res.statusCode, 200);
   assert.deepEqual(saves[0].modified, ["name"]);
   const after = doc.toObject();
-  for (const field of ["_id", "shortName", "logoUrl", "advisorSignatureUrl", "createdAt", "updatedAt", "budget"]) {
+  for (const field of [
+    "_id",
+    "shortName",
+    "logoUrl",
+    "advisorSignatureUrl",
+    "createdAt",
+    "updatedAt",
+    "budget",
+  ]) {
     assert.deepEqual(after[field], before[field], field);
   }
-  assert.deepEqual(after.officeBearers.map((o) => o.name), ["Chair"]);
-  assert.deepEqual(after.members.map((m) => m.name), ["Member"]);
+  assert.deepEqual(
+    after.officeBearers.map((o) => o.name),
+    ["Chair"],
+  );
+  assert.deepEqual(
+    after.members.map((m) => m.name),
+    ["Member"],
+  );
   assert.equal(after.name, "Kept");
 });
 
 // ---- budget policy -------------------------------------------------------------
 
 test("an administrator's budget change is saved (they already hold PATCH /:id/budget)", async () => {
-  const { res } = await patch({ name: "Renamed", budget: 2500 }, { user: admin() });
+  const { res } = await patch(
+    { name: "Renamed", budget: 2500 },
+    { user: admin() },
+  );
 
   assert.equal(res.statusCode, 200);
   assert.equal(saves[0].snapshot.budget, 2500);
@@ -257,7 +318,10 @@ test("an administrator's budget change is saved (they already hold PATCH /:id/bu
 });
 
 test("a non-admin's budget value is ignored: not saved and not echoed", async () => {
-  const { res } = await patch({ name: "Renamed", budget: 999999 }, { user: chair() });
+  const { res } = await patch(
+    { name: "Renamed", budget: 999999 },
+    { user: chair() },
+  );
 
   assert.equal(res.statusCode, 200);
   assert.deepEqual(saves[0].modified, ["name"]);
@@ -266,7 +330,10 @@ test("a non-admin's budget value is ignored: not saved and not echoed", async ()
 });
 
 test("a body that claims to be an administrator does not unlock the budget", async () => {
-  await patch({ budget: 5, role: "ADMIN", isAdmin: true, user: { role: "ADMIN" } }, { user: chair() });
+  await patch(
+    { budget: 5, role: "ADMIN", isAdmin: true, user: { role: "ADMIN" } },
+    { user: chair() },
+  );
 
   assert.equal(doc.budget, 1000);
 });
@@ -286,13 +353,19 @@ test("an invalid value is rejected with the schema's validation error and nothin
     const { res, error } = await patch(body, { user: chair() });
 
     assert.equal(res.sent, false, JSON.stringify(body));
-    assert.ok(error && error.name === "ValidationError", `${JSON.stringify(body)}: expected a validation error`);
+    assert.ok(
+      error && error.name === "ValidationError",
+      `${JSON.stringify(body)}: expected a validation error`,
+    );
     assert.deepEqual(saves, [], JSON.stringify(body));
   }
 });
 
 test("a negative administrator budget is rejected and nothing is saved", async () => {
-  const { error } = await patch({ name: "Valid name", budget: -1 }, { user: admin() });
+  const { error } = await patch(
+    { name: "Valid name", budget: -1 },
+    { user: admin() },
+  );
 
   assert.ok(error && error.name === "ValidationError");
   assert.deepEqual(saves, []);
@@ -309,7 +382,10 @@ test("a nonexistent society is 404 and nothing is saved", async () => {
 // ---- the scope guard still runs first ------------------------------------------
 
 test("another society's id is 403 and nothing is read or saved", async () => {
-  const { res } = await patch({ name: "Hijack" }, { user: chair(), id: SOCIETY_B });
+  const { res } = await patch(
+    { name: "Hijack" },
+    { user: chair(), id: SOCIETY_B },
+  );
 
   assert.equal(res.statusCode, 403);
   assert.deepEqual(saves, []);
@@ -326,7 +402,10 @@ test("a caller with no society is 403", async () => {
 });
 
 test("an administrator may update any existing society", async () => {
-  const { res } = await patch({ name: "By admin" }, { user: admin(), id: SOCIETY_B });
+  const { res } = await patch(
+    { name: "By admin" },
+    { user: admin(), id: SOCIETY_B },
+  );
 
   assert.equal(res.statusCode, 200);
   assert.equal(saves[0].id, SOCIETY_B);
@@ -340,7 +419,9 @@ const grant = (permissions, extra = {}) => {
 
 test("the route runs the scope guard, then settings:edit, then the handler", () => {
   const router = freshLoad("../../src/routes/societies.js");
-  const layer = router.stack.find((l) => l.route && l.route.path === "/:id" && l.route.methods.patch);
+  const layer = router.stack.find(
+    (l) => l.route && l.route.path === "/:id" && l.route.methods.patch,
+  );
 
   assert.equal(layer.route.stack.length, 3);
 });
@@ -356,14 +437,21 @@ test("a same-society caller without settings:edit is 403 PERMISSION_DENIED and n
     grant(permissions);
     saves = [];
 
-    const { res, error } = await patch({ name: "Hijack", type: "COUNCIL", budget: 1 }, { user: chair() });
+    const { res, error } = await patch(
+      { name: "Hijack", type: "COUNCIL", budget: 1 },
+      { user: chair() },
+    );
 
     assert.equal(error, null, JSON.stringify(permissions));
     assert.equal(res.statusCode, 403, JSON.stringify(permissions));
     assert.equal(res.body.error.code, "PERMISSION_DENIED");
     assert.deepEqual(saves, []);
   }
-  assert.deepEqual(findByIdCalls, [], "the society was read before authorization");
+  assert.deepEqual(
+    findByIdCalls,
+    [],
+    "the society was read before authorization",
+  );
   assert.equal(doc.name, "Original Name");
   assert.equal(doc.budget, 1000);
 });
@@ -371,7 +459,10 @@ test("a same-society caller without settings:edit is 403 PERMISSION_DENIED and n
 test("a foreign-society caller is denied by the scope guard even with settings:edit", async () => {
   grant({ "settings:edit": "full" });
 
-  const { res } = await patch({ name: "Hijack" }, { user: chair(), id: SOCIETY_B });
+  const { res } = await patch(
+    { name: "Hijack" },
+    { user: chair(), id: SOCIETY_B },
+  );
 
   assert.equal(res.statusCode, 403);
   assert.equal(res.body.message, "Access restricted to your own society only.");
@@ -393,15 +484,24 @@ test("a non-admin with no society is denied even with settings:edit", async () =
 });
 
 test("an administrator keeps cross-society access, subject to the RBAC model", async () => {
-  grant({ "settings:edit": "full" }, { role: "sb_faculty_advisor", scope: { type: "global", societyId: null } });
-  const allowed = await patch({ name: "By admin" }, { user: admin(), id: SOCIETY_B });
+  grant(
+    { "settings:edit": "full" },
+    { role: "sb_branch_counselor", scope: { type: "global", societyId: null } },
+  );
+  const allowed = await patch(
+    { name: "By admin" },
+    { user: admin(), id: SOCIETY_B },
+  );
   assert.equal(allowed.res.statusCode, 200);
   assert.equal(saves[0].id, SOCIETY_B);
 
   // An administrator whose RBAC role lacks the permission is denied like anyone else.
   grant({});
   saves = [];
-  const denied = await patch({ name: "By admin" }, { user: admin(), id: SOCIETY_B });
+  const denied = await patch(
+    { name: "By admin" },
+    { user: admin(), id: SOCIETY_B },
+  );
   assert.equal(denied.res.statusCode, 403);
   assert.deepEqual(saves, []);
 });
@@ -421,7 +521,10 @@ test("an authorized non-admin's metadata is saved while a budget value in the sa
 test("a denied request cannot partially change metadata or budget", async () => {
   grant({});
 
-  await patch({ name: "Partial", description: "Partial", type: "COUNCIL", budget: 5 }, { user: chair() });
+  await patch(
+    { name: "Partial", description: "Partial", type: "COUNCIL", budget: 5 },
+    { user: chair() },
+  );
 
   assert.deepEqual(saves, []);
   assert.equal(doc.name, "Original Name");
@@ -433,7 +536,10 @@ test("a denied request cannot partially change metadata or budget", async () => 
 test("the permission is checked before the payload: invalid input from an unauthorized caller is 403, not 400", async () => {
   grant({});
 
-  const { res, error } = await patch({ type: "NOT_A_TYPE", name: "" }, { user: chair() });
+  const { res, error } = await patch(
+    { type: "NOT_A_TYPE", name: "" },
+    { user: chair() },
+  );
 
   assert.equal(error, null);
   assert.equal(res.statusCode, 403);
@@ -441,7 +547,9 @@ test("the permission is checked before the payload: invalid input from an unauth
 
 test("the dedicated budget route is still administrator-only", () => {
   const router = freshLoad("../../src/routes/societies.js");
-  const layer = router.stack.find((l) => l.route && l.route.path === "/:id/budget" && l.route.methods.patch);
+  const layer = router.stack.find(
+    (l) => l.route && l.route.path === "/:id/budget" && l.route.methods.patch,
+  );
 
   assert.ok(layer, "no PATCH /:id/budget route");
   assert.equal(layer.route.stack.length, 2); // adminOnly, handler

@@ -47,7 +47,12 @@ let events; // { A: id, B: id }
 let organizer; // { id, token }: events:edit via a society-A UserRole, but User.societyId null
 
 const registerAs = (userKey, eventId, body) =>
-  session.request(userKey, "POST", `/events/${eventId}/register`, body === undefined ? {} : { body });
+  session.request(
+    userKey,
+    "POST",
+    `/events/${eventId}/register`,
+    body === undefined ? {} : { body },
+  );
 const listAs = (userKey, eventId, query = "") =>
   session.request(userKey, "GET", `/events/${eventId}/registrations${query}`);
 
@@ -72,18 +77,29 @@ async function asToken(account, method, route, body) {
 
 const registrationsOf = (eventId) =>
   withDatabase(target, (db, ObjectId) =>
-    db.collection("eventregistrations").find({ event: new ObjectId(eventId) }).toArray(),
+    db
+      .collection("eventregistrations")
+      .find({ event: new ObjectId(eventId) })
+      .toArray(),
   );
 const totalRegistrations = () =>
-  withDatabase(target, (db) => db.collection("eventregistrations").countDocuments({}));
+  withDatabase(target, (db) =>
+    db.collection("eventregistrations").countDocuments({}),
+  );
 const registerAudits = (filter = {}) =>
   withDatabase(target, (db) =>
-    db.collection("auditlogs").find({ action: "EVENT_REGISTER", ...filter }).toArray(),
+    db
+      .collection("auditlogs")
+      .find({ action: "EVENT_REGISTER", ...filter })
+      .toArray(),
   );
 
 /** Counts that must not change across a denied or invalid request. */
 async function snapshot() {
-  return { registrations: await totalRegistrations(), audits: (await registerAudits()).length };
+  return {
+    registrations: await totalRegistrations(),
+    audits: (await registerAudits()).length,
+  };
 }
 
 before(async () => {
@@ -99,28 +115,48 @@ before(async () => {
       createdAt: now,
       updatedAt: now,
     });
-    const a = await db.collection("events").insertOne(event(societies.A.id, `Event A ${RUN}`));
-    const b = await db.collection("events").insertOne(event(societies.B.id, `Event B ${RUN}`));
+    const a = await db
+      .collection("events")
+      .insertOne(event(societies.A.id, `Event A ${RUN}`));
+    const b = await db
+      .collection("events")
+      .insertOne(event(societies.B.id, `Event B ${RUN}`));
     events = { A: String(a.insertedId), B: String(b.insertedId) };
 
     const register = await target.registerAccount({
-        name: "Disposable Organizer Without Society",
-        email: ORGANIZER_EMAIL,
-        password: TEST_PASSWORD,
-      });
+      name: "Disposable Organizer Without Society",
+      email: ORGANIZER_EMAIL,
+      password: TEST_PASSWORD,
+    });
     const registered = await register.json();
-    assert.equal(register.status, 201, "could not register the disposable organizer");
+    assert.equal(
+      register.status,
+      201,
+      "could not register the disposable organizer",
+    );
     const id = registered.data.user.id;
-    const stored = await db.collection("users").findOne({ _id: new ObjectId(id) });
-    assert.ok(!stored.societyId, "the disposable organizer unexpectedly has a society");
+    const stored = await db
+      .collection("users")
+      .findOne({ _id: new ObjectId(id) });
+    assert.ok(
+      !stored.societyId,
+      "the disposable organizer unexpectedly has a society",
+    );
 
-    const chairRole = await db.collection("roles").findOne({ name: "society_chair" });
-    await db.collection("userroles").insertOne({
+    const chairRole = await db
+      .collection("roles")
+      .findOne({ name: "society_chair" });
+    await db.collection("appointments").insertOne({
       user: new ObjectId(id),
       role: chairRole._id,
-      society: new ObjectId(societies.A.id),
-      assignedBy: new ObjectId(users.admin.id),
-      assignedAt: now,
+      society: null,
+      status: "approved",
+      termStart: now,
+      termEnd: null,
+      proposedBy: new ObjectId(users.admin.id),
+      approvedBy: new ObjectId(users.admin.id),
+      createdAt: now,
+      updatedAt: now,
     });
     const login = await target.api("/auth/login", {
       method: "POST",
@@ -136,7 +172,9 @@ before(async () => {
 after(async () => {
   if (!organizer) return;
   await withDatabase(target, (db, ObjectId) =>
-    db.collection("userroles").deleteOne({ user: new ObjectId(organizer.id) }),
+    db
+      .collection("appointments")
+      .deleteOne({ user: new ObjectId(organizer.id) }),
   );
   await deleteDisposableUser(target, organizer.id, ORGANIZER_EMAIL);
 });
@@ -168,10 +206,15 @@ describe("register: open participation", () => {
     const res = await registerAs("chairA", events.B);
 
     assert.equal(res.status, 201, res.text.slice(0, 200));
-    const audits = await registerAudits({ userId: await userObjectId(users.chairA.id) });
+    const audits = await registerAudits({
+      userId: await userObjectId(users.chairA.id),
+    });
     const entry = audits.find((a) => a.details.eventId === events.B);
     assert.ok(entry, "no audit entry for the registration");
-    assert.equal(String(entry.details.registrationId), String(res.body.data.id));
+    assert.equal(
+      String(entry.details.registrationId),
+      String(res.body.data.id),
+    );
   });
 
   test("a repeat registration keeps its 400 response and adds no row", async () => {
@@ -185,7 +228,10 @@ describe("register: open participation", () => {
     assert.equal(again.body.message, "User already registered for this event");
     const rows = await registrationsOf(events.A);
     assert.equal(rows.length, before.length + 1);
-    assert.equal(rows.filter((r) => String(r.user) === users.chairA.id).length, 1);
+    assert.equal(
+      rows.filter((r) => String(r.user) === users.chairA.id).length,
+      1,
+    );
   });
 });
 
@@ -197,26 +243,40 @@ describe("register: identity comes from the authenticated user", () => {
   test("body fields cannot register someone else or change the status or event", async () => {
     const eventsBefore = await registrationsOf(events.B);
 
-    const res = await session.request("admin", "POST", `/events/${events.A}/register`, {
-      body: {
-        user: users.chairB.id,
-        userId: users.chairB.id,
-        registrant: users.chairB.id,
-        event: events.B,
-        status: "ATTENDED",
-        registeredAt: "2001-01-01T00:00:00Z",
+    const res = await session.request(
+      "admin",
+      "POST",
+      `/events/${events.A}/register`,
+      {
+        body: {
+          user: users.chairB.id,
+          userId: users.chairB.id,
+          registrant: users.chairB.id,
+          event: events.B,
+          status: "ATTENDED",
+          registeredAt: "2001-01-01T00:00:00Z",
+        },
       },
-    });
+    );
 
     assert.equal(res.status, 201, res.text.slice(0, 200));
     assert.equal(String(res.body.data.user), users.admin.id);
     assert.equal(String(res.body.data.event), events.A);
     assert.equal(res.body.data.status, "REGISTERED");
-    const stored = (await registrationsOf(events.A)).filter((r) => String(r.user) === users.admin.id);
+    const stored = (await registrationsOf(events.A)).filter(
+      (r) => String(r.user) === users.admin.id,
+    );
     assert.equal(stored.length, 1);
     assert.equal(stored[0].status, "REGISTERED");
-    assert.ok(stored[0].registeredAt.getFullYear() >= 2026, "registeredAt was client-controlled");
-    assert.equal((await registrationsOf(events.B)).length, eventsBefore.length, "the body's event id was used");
+    assert.ok(
+      stored[0].registeredAt.getFullYear() >= 2026,
+      "registeredAt was client-controlled",
+    );
+    assert.equal(
+      (await registrationsOf(events.B)).length,
+      eventsBefore.length,
+      "the body's event id was used",
+    );
   });
 });
 
@@ -235,7 +295,13 @@ describe("register: invalid requests create nothing", () => {
   test("malformed event ids are 400", async () => {
     const before = await snapshot();
 
-    for (const id of ["not-an-object-id", "abcdefghijkl", `${events.A}0`, "undefined", "null"]) {
+    for (const id of [
+      "not-an-object-id",
+      "abcdefghijkl",
+      `${events.A}0`,
+      "undefined",
+      "null",
+    ]) {
       const res = await registerAs("chairA", id);
 
       assert.equal(res.status, 400, id);
@@ -247,8 +313,18 @@ describe("register: invalid requests create nothing", () => {
   test("anonymous and invalid-token requests are 401", async () => {
     const before = await snapshot();
 
-    const anonymous = await asToken(null, "POST", `/events/${events.A}/register`, {});
-    const badToken = await asToken({ token: "not-a-real-token" }, "POST", `/events/${events.A}/register`, {});
+    const anonymous = await asToken(
+      null,
+      "POST",
+      `/events/${events.A}/register`,
+      {},
+    );
+    const badToken = await asToken(
+      { token: "not-a-real-token" },
+      "POST",
+      `/events/${events.A}/register`,
+      {},
+    );
 
     assert.equal(anonymous.status, 401);
     assert.equal(badToken.status, 401);
@@ -275,12 +351,18 @@ describe("list: authorized callers", () => {
 
     assert.equal(res.status, 200, res.text.slice(0, 200));
     assert.equal(res.body.success, true);
-    assert.deepEqual(Object.keys(res.body).sort(), ["count", "data", "success"]);
+    assert.deepEqual(Object.keys(res.body).sort(), [
+      "count",
+      "data",
+      "success",
+    ]);
     assert.equal(res.body.count, res.body.data.length);
     assert.ok(res.body.count >= 2);
     const stored = await registrationsOf(events.A);
     assert.equal(res.body.count, stored.length);
-    const entry = res.body.data.find((e) => e.user && e.user.email === "member.a@integration.test");
+    const entry = res.body.data.find(
+      (e) => e.user && e.user.email === "member.a@integration.test",
+    );
     assert.ok(entry, "memberA's registration is missing");
     assert.equal(entry.user.name, "Integration Member A");
     assert.equal(String(entry.event), events.A);
@@ -291,7 +373,10 @@ describe("list: authorized callers", () => {
     const res = await listAs("chairA", events.A);
 
     const times = res.body.data.map((e) => new Date(e.registeredAt).getTime());
-    assert.deepEqual(times, [...times].sort((a, b) => b - a));
+    assert.deepEqual(
+      times,
+      [...times].sort((a, b) => b - a),
+    );
   });
 
   test("the response exposes no credentials", async () => {
@@ -329,15 +414,26 @@ describe("list: denied callers get no registrant data", () => {
     const chairAOnB = await listAs("chairA", events.B);
 
     assert.equal(chairBOnA.status, 403);
-    assert.equal(chairBOnA.body.message, "Access restricted to your own society");
+    assert.equal(
+      chairBOnA.body.message,
+      "Access restricted to your own society",
+    );
     assert.equal(chairAOnB.status, 403);
     assertNoData(chairBOnA);
     assertNoData(chairAOnB);
   });
 
   test("a society named by the client cannot widen access", async () => {
-    const res = await session.request("chairB", "GET", `/events/${events.A}/registrations?societyId=${societies.B.id}`);
-    const spoofed = await session.request("chairB", "GET", `/events/${events.A}/registrations?societyId=${societies.A.id}`);
+    const res = await session.request(
+      "chairB",
+      "GET",
+      `/events/${events.A}/registrations?societyId=${societies.B.id}`,
+    );
+    const spoofed = await session.request(
+      "chairB",
+      "GET",
+      `/events/${events.A}/registrations?societyId=${societies.A.id}`,
+    );
 
     assert.equal(res.status, 403);
     assert.equal(spoofed.status, 403);
@@ -359,18 +455,38 @@ describe("list: denied callers get no registrant data", () => {
   });
 
   test("a user holding events:edit but no User.societyId is 403 (no missing-society fallback)", async () => {
-    const own = await asToken(organizer, "GET", `/events/${events.A}/registrations`);
-    const other = await asToken(organizer, "GET", `/events/${events.B}/registrations`);
+    const own = await asToken(
+      organizer,
+      "GET",
+      `/events/${events.A}/registrations`,
+    );
+    const other = await asToken(
+      organizer,
+      "GET",
+      `/events/${events.B}/registrations`,
+    );
 
     assert.equal(own.status, 403, own.text.slice(0, 200));
-    assert.equal(own.body.message, "Access restricted to your own society");
+    assert.ok(
+      own.body.message === "Access restricted to your own society" ||
+        own.body.error?.code === "PERMISSION_DENIED",
+      own.text.slice(0, 200),
+    );
     assert.equal(other.status, 403);
     assertNoData(own);
   });
 
   test("anonymous and invalid-token requests are 401", async () => {
-    const anonymous = await asToken(null, "GET", `/events/${events.A}/registrations`);
-    const badToken = await asToken({ token: "not-a-real-token" }, "GET", `/events/${events.A}/registrations`);
+    const anonymous = await asToken(
+      null,
+      "GET",
+      `/events/${events.A}/registrations`,
+    );
+    const badToken = await asToken(
+      { token: "not-a-real-token" },
+      "GET",
+      `/events/${events.A}/registrations`,
+    );
 
     assert.equal(anonymous.status, 401);
     assert.equal(badToken.status, 401);

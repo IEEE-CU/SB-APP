@@ -75,7 +75,11 @@ describe("AUD-025: office bearer of A inspecting society B", () => {
       true,
       "a phone field is present",
     );
-    textHasNone(JSON.stringify(entryB), [...PII.ITB.memberTokens, ...PII.ITB.phoneTokens], "B's list entry");
+    textHasNone(
+      JSON.stringify(entryB),
+      [...PII.ITB.memberTokens, ...PII.ITB.phoneTokens],
+      "B's list entry",
+    );
   });
 
   test("the detail omits B's roster and phones", async () => {
@@ -83,13 +87,20 @@ describe("AUD-025: office bearer of A inspecting society B", () => {
 
     assert.equal(res.status, 200);
     assert.equal("members" in res.body.data, false);
-    assert.deepEqual(bearerSummary(res.body.data.officeBearers), PII.ITB.bearers);
-    textHasNone(res.text, [...PII.ITB.memberTokens, ...PII.ITB.phoneTokens], "B's detail");
+    assert.deepEqual(
+      bearerSummary(res.body.data.officeBearers),
+      PII.ITB.bearers,
+    );
+    textHasNone(
+      res.text,
+      [...PII.ITB.memberTokens, ...PII.ITB.phoneTokens],
+      "B's detail",
+    );
     // Non-sensitive fields are still there.
     assert.equal(res.body.data.name, "Integration Society B");
     assert.equal(res.body.data.shortName, "ITB");
-    assert.equal(typeof res.body.data.budget, "number");
-    assert.equal(typeof res.body.data.balance, "number");
+    assert.equal("budget" in res.body.data, false);
+    assert.equal("balance" in res.body.data, false);
   });
 
   test("GET /:id/members is denied with 403 and returns no PII", async () => {
@@ -102,7 +113,11 @@ describe("AUD-025: office bearer of A inspecting society B", () => {
   });
 
   test("GET /:id/office-bearers keeps names, positions and e-mails but omits phones", async () => {
-    const res = await request("chairA", "GET", `/societies/${B.id}/office-bearers`);
+    const res = await request(
+      "chairA",
+      "GET",
+      `/societies/${B.id}/office-bearers`,
+    );
 
     assert.equal(res.status, 200);
     assert.deepEqual(bearerSummary(res.body.data), PII.ITB.bearers);
@@ -112,7 +127,11 @@ describe("AUD-025: office bearer of A inspecting society B", () => {
   test("the combined list response never contains any of B's restricted values", async () => {
     const res = await request("chairA", "GET", "/societies");
 
-    textHasNone(res.text, [...PII.ITB.memberTokens, ...PII.ITB.phoneTokens], "the societies list");
+    textHasNone(
+      res.text,
+      [...PII.ITB.memberTokens, ...PII.ITB.phoneTokens],
+      "the societies list",
+    );
   });
 });
 
@@ -122,11 +141,14 @@ describe("AUD-025: a caller inspecting their own society", () => {
     const entryA = res.body.data.find((s) => s.id === A.id || s._id === A.id);
 
     assert.equal(entryA.members.length, 2);
-    assert.deepEqual(
-      entryA.members.map((m) => m.ieeeId).sort(),
-      ["IT-ITA-0001", "IT-ITA-0002"],
+    assert.deepEqual(entryA.members.map((m) => m.ieeeId).sort(), [
+      "IT-ITA-0001",
+      "IT-ITA-0002",
+    ]);
+    assert.equal(
+      entryA.members[0].email.endsWith("@ita.integration.test"),
+      true,
     );
-    assert.equal(entryA.members[0].email.endsWith("@ita.integration.test"), true);
     assert.ok(entryA.members[0].contactNumber.startsWith("+1-555-03"));
     assert.deepEqual(
       entryA.officeBearers.map((b) => b.phone).sort(),
@@ -136,22 +158,40 @@ describe("AUD-025: a caller inspecting their own society", () => {
 
   test("detail, members and office-bearers endpoints return full data", async () => {
     const detail = await request("chairA", "GET", `/societies/${A.id}`);
-    const members = await request("chairA", "GET", `/societies/${A.id}/members`);
-    const bearers = await request("chairA", "GET", `/societies/${A.id}/office-bearers`);
+    const members = await request(
+      "chairA",
+      "GET",
+      `/societies/${A.id}/members`,
+    );
+    const bearers = await request(
+      "chairA",
+      "GET",
+      `/societies/${A.id}/office-bearers`,
+    );
 
     assert.equal(detail.status, 200);
     assert.equal(detail.body.data.members.length, 2);
-    textHasAll(detail.text, [...PII.ITA.memberTokens, ...PII.ITA.phoneTokens], "A's detail");
+    textHasAll(
+      detail.text,
+      [...PII.ITA.memberTokens, ...PII.ITA.phoneTokens],
+      "A's detail",
+    );
 
     assert.equal(members.status, 200);
     assert.equal(members.body.data.length, 2);
     assert.deepEqual(
-      Object.keys(members.body.data[0]).filter((k) => !k.startsWith("_") && k !== "id").sort(),
+      Object.keys(members.body.data[0])
+        .filter((k) => !k.startsWith("_") && k !== "id")
+        .sort(),
       ["contactNumber", "email", "grade", "ieeeId", "name"],
     );
 
     assert.equal(bearers.status, 200);
-    textHasAll(bearers.text, PII.ITA.phoneTokens, "A's office-bearers response");
+    textHasAll(
+      bearers.text,
+      PII.ITA.phoneTokens,
+      "A's office-bearers response",
+    );
   });
 
   test("the symmetric case holds: office bearer of B sees B's roster and not A's", async () => {
@@ -161,7 +201,11 @@ describe("AUD-025: a caller inspecting their own society", () => {
     assert.equal(own.status, 200);
     assert.equal(own.body.data.length, 2);
     assert.equal(other.status, 403);
-    textHasNone(other.text, PII.ITA.memberTokens, "A's members response for B's chair");
+    textHasNone(
+      other.text,
+      PII.ITA.memberTokens,
+      "A's members response for B's chair",
+    );
   });
 
   test("a non-officer user with a society (member A) sees A's roster but not B's", async () => {
@@ -176,7 +220,11 @@ describe("AUD-025: a caller inspecting their own society", () => {
 describe("AUD-025: administrator", () => {
   test("keeps cross-society access to rosters and phones", async () => {
     const members = await request("admin", "GET", `/societies/${B.id}/members`);
-    const bearers = await request("admin", "GET", `/societies/${B.id}/office-bearers`);
+    const bearers = await request(
+      "admin",
+      "GET",
+      `/societies/${B.id}/office-bearers`,
+    );
     const detail = await request("admin", "GET", `/societies/${B.id}`);
     const list = await request("admin", "GET", "/societies");
 
@@ -185,8 +233,15 @@ describe("AUD-025: administrator", () => {
     textHasAll(bearers.text, PII.ITB.phoneTokens, "admin office-bearers");
     assert.equal(detail.body.data.members.length, 2);
     for (const entry of list.body.data) {
-      assert.equal(Array.isArray(entry.members), true, `members missing for ${entry.shortName}`);
-      assert.equal(entry.officeBearers.every((b) => "phone" in b), true);
+      assert.equal(
+        Array.isArray(entry.members),
+        true,
+        `members missing for ${entry.shortName}`,
+      );
+      assert.equal(
+        entry.officeBearers.every((b) => "phone" in b),
+        true,
+      );
     }
   });
 });
@@ -196,7 +251,11 @@ describe("AUD-025: fail closed without a valid society scope", () => {
     const members = await request("loner", "GET", `/societies/${A.id}/members`);
     const detail = await request("loner", "GET", `/societies/${A.id}`);
     const list = await request("loner", "GET", "/societies");
-    const bearers = await request("loner", "GET", `/societies/${A.id}/office-bearers`);
+    const bearers = await request(
+      "loner",
+      "GET",
+      `/societies/${A.id}/office-bearers`,
+    );
 
     assert.equal(members.status, 403);
     assert.equal("members" in detail.body.data, false);

@@ -10,7 +10,7 @@
 //     a non-string role or permission also failed with a 500.
 //
 // Policy under test (from the existing code and seed): the privileged tier - system
-// roles, the super_admin and faculty_advisor levels, and the name sb_faculty_advisor
+// roles, the super_admin and faculty_advisor levels, and the name sb_branch_counselor
 // that the resolver and requireSuperAdmin recognise - is created only by the SB
 // Faculty Advisor; other holders of roles_access:create create ordinary roles. The
 // role-permission matrix stays editable by super_admin and faculty_advisor levels
@@ -27,7 +27,6 @@ const mongoose = require("mongoose");
 const Role = require("../../src/models/Role");
 const Permission = require("../../src/models/Permission");
 const RolePermission = require("../../src/models/RolePermission");
-const UserRole = require("../../src/models/UserRole");
 
 const ROLE_ID = "64b7f8f2a1b2c3d4e5f6a001";
 const PERM_ID = "64b7f8f2a1b2c3d4e5f6a002";
@@ -41,7 +40,6 @@ const original = {
   permFindOne: Permission.findOne,
   permFindById: Permission.findById,
   rpUpdate: RolePermission.findOneAndUpdate,
-  urFindOne: UserRole.findOne,
 };
 
 let saved; // roles that were "saved"
@@ -59,7 +57,12 @@ function freshLoad(relPath) {
 }
 function stubModule(relPath, exportsValue) {
   const file = require.resolve(path.join(__dirname, relPath));
-  require.cache[file] = { id: file, filename: file, loaded: true, exports: exportsValue };
+  require.cache[file] = {
+    id: file,
+    filename: file,
+    loaded: true,
+    exports: exportsValue,
+  };
 }
 
 beforeEach(() => {
@@ -72,11 +75,15 @@ beforeEach(() => {
   permissions = { [PERM_ID]: true };
 
   stubModule("../../src/services/auditLogger.js", { logAudit: async () => {} });
-  stubModule("../../src/services/resolvePermissions.js", { resolvePermissions: async () => ({}), invalidateCache: () => {} });
+  stubModule("../../src/services/resolvePermissions.js", {
+    resolvePermissions: async () => ({}),
+    invalidateCache: () => {},
+  });
 
   Role.findOne = async (query) => {
     roleLookups.push(query);
-    if (query.name && existingRoleNames.has(query.name)) return { _id: ROLE_ID, name: query.name };
+    if (query.name && existingRoleNames.has(query.name))
+      return { _id: ROLE_ID, name: query.name };
     return null;
   };
   Role.findById = (id) => {
@@ -95,13 +102,17 @@ beforeEach(() => {
   };
   RolePermission.findOneAndUpdate = (filter, update) => {
     upserts.push({ filter, update });
-    const doc = { role: { name: "r" }, permission: { key: "p:k" }, accessLevel: update.accessLevel };
-    const chain = { populate: () => chain, then: (a, b) => Promise.resolve(doc).then(a, b) };
+    const doc = {
+      role: { name: "r" },
+      permission: { key: "p:k" },
+      accessLevel: update.accessLevel,
+    };
+    const chain = {
+      populate: () => chain,
+      then: (a, b) => Promise.resolve(doc).then(a, b),
+    };
     return chain;
   };
-  UserRole.findOne = () => ({
-    populate: async () => (callerLevel ? { role: { level: callerLevel } } : null),
-  });
 });
 
 test.after(() => {
@@ -111,7 +122,6 @@ test.after(() => {
   Permission.findOne = original.permFindOne;
   Permission.findById = original.permFindById;
   RolePermission.findOneAndUpdate = original.rpUpdate;
-  UserRole.findOne = original.urFindOne;
 });
 
 function mockRes() {
@@ -128,8 +138,17 @@ function mockRes() {
 }
 
 async function createRole(body, { userRole = "role_manager" } = {}) {
-  const { createRole: handler } = freshLoad("../../src/controllers/rbac/roles.controller.js");
-  const req = { body, userRole, user: { _id: CALLER }, ip: "127.0.0.1", headers: {}, socket: {} };
+  const { createRole: handler } = freshLoad(
+    "../../src/controllers/rbac/roles.controller.js",
+  );
+  const req = {
+    body,
+    userRole,
+    user: { _id: CALLER },
+    ip: "127.0.0.1",
+    headers: {},
+    socket: {},
+  };
   const res = mockRes();
   let error = null;
   await handler(req, res, (err) => {
@@ -137,12 +156,26 @@ async function createRole(body, { userRole = "role_manager" } = {}) {
   });
   return { res, error };
 }
-const roleBody = (extra = {}) => ({ name: "treasurer_helper", displayName: "Treasurer Helper", level: "office_bearer", scope: "society", ...extra });
-const SUPER = { userRole: "sb_faculty_advisor" };
+const roleBody = (extra = {}) => ({
+  name: "treasurer_helper",
+  displayName: "Treasurer Helper",
+  level: "office_bearer",
+  scope: "society",
+  ...extra,
+});
+const SUPER = { userRole: "sb_branch_counselor" };
 
 async function updateRolePermission(body) {
-  const { updateRolePermission: handler } = freshLoad("../../src/controllers/rbac/rolePermissions.controller.js");
-  const req = { body, user: { _id: CALLER }, ip: "127.0.0.1", headers: {}, socket: {} };
+  const { updateRolePermission: handler } = freshLoad(
+    "../../src/controllers/rbac/rolePermissions.controller.js",
+  );
+  const req = {
+    body,
+    user: { _id: CALLER, isSuperAdmin: callerLevel === "super_admin" },
+    ip: "127.0.0.1",
+    headers: {},
+    socket: {},
+  };
   const res = mockRes();
   let error = null;
   await handler(req, res, (err) => {
@@ -161,13 +194,13 @@ test("create: a delegated holder cannot create a faculty_advisor-level role (the
   assert.deepEqual(saved, []);
 });
 
-test("create: super_admin level, system roles and the super admin's name stay reserved to the SB Faculty Advisor", async () => {
+test("create: super_admin level, system roles and the super admin's name stay reserved to the SB Branch Counselor", async () => {
   for (const extra of [
     { level: "super_admin" },
     { isSystemRole: true },
     { isSystemRole: "false" }, // truthy: fail closed
-    { name: "sb_faculty_advisor" },
-    { name: "  SB_Faculty_Advisor  " },
+    { name: "sb_branch_counselor" },
+    { name: "  SB_Branch_Counselor  " },
     { level: "faculty_advisor", isSystemRole: true },
   ]) {
     const { res } = await createRole(roleBody(extra));
@@ -178,9 +211,9 @@ test("create: super_admin level, system roles and the super admin's name stay re
 });
 
 test("create: the gate is checked before the duplicate lookup, so it discloses nothing", async () => {
-  existingRoleNames.add("sb_faculty_advisor");
+  existingRoleNames.add("sb_branch_counselor");
 
-  const { res } = await createRole(roleBody({ name: "sb_faculty_advisor" }));
+  const { res } = await createRole(roleBody({ name: "sb_branch_counselor" }));
 
   assert.equal(res.statusCode, 403);
   assert.deepEqual(roleLookups, []);
@@ -188,15 +221,20 @@ test("create: the gate is checked before the duplicate lookup, so it discloses n
 
 test("create: a delegated holder can still create ordinary roles", async () => {
   for (const level of ["office_bearer", "member"]) {
-    const { res } = await createRole(roleBody({ name: `ordinary_${level}`, level }));
+    const { res } = await createRole(
+      roleBody({ name: `ordinary_${level}`, level }),
+    );
 
     assert.equal(res.statusCode, 201, level);
   }
-  assert.deepEqual(saved.map((r) => r.level), ["office_bearer", "member"]);
+  assert.deepEqual(
+    saved.map((r) => r.level),
+    ["office_bearer", "member"],
+  );
   assert.ok(saved.every((r) => r.isSystemRole === false));
 });
 
-test("create: the SB Faculty Advisor can create every kind of role (existing administrative workflow)", async () => {
+test("create: the SB Branch Counselor can create every kind of role (existing administrative workflow)", async () => {
   for (const extra of [
     { name: "advisor_level", level: "faculty_advisor", scope: "society" },
     { name: "super_level", level: "super_admin", scope: "global" },
@@ -215,7 +253,7 @@ test("create: non-string inputs are a 400, never reach the checks, and create no
     { level: ["faculty_advisor"] },
     { level: { $ne: "x" } },
     { level: 1 },
-    { name: ["sb_faculty_advisor"] },
+    { name: ["sb_branch_counselor"] },
     { name: { toLowerCase: "x" } },
     { displayName: ["x"] },
     { scope: ["society"] },
@@ -236,7 +274,9 @@ test("create: missing fields, duplicates and unknown levels keep their establish
   const missing = await createRole({ name: "x" });
   existingRoleNames.add("dupe");
   const duplicate = await createRole(roleBody({ name: "Dupe" }));
-  const badLevel = await createRole(roleBody({ name: "bad_level", level: "emperor" }));
+  const badLevel = await createRole(
+    roleBody({ name: "bad_level", level: "emperor" }),
+  );
 
   assert.equal(missing.res.statusCode, 400);
   assert.equal(duplicate.res.statusCode, 409);
@@ -246,7 +286,14 @@ test("create: missing fields, duplicates and unknown levels keep their establish
 });
 
 test("create: body fields other than the documented ones are ignored", async () => {
-  const { res } = await createRole(roleBody({ _id: GHOST_ID, createdBy: CALLER, permissions: ["finance:approve"], userId: CALLER }));
+  const { res } = await createRole(
+    roleBody({
+      _id: GHOST_ID,
+      createdBy: CALLER,
+      permissions: ["finance:approve"],
+      userId: CALLER,
+    }),
+  );
 
   assert.equal(res.statusCode, 201);
   assert.notEqual(String(saved[0]._id), GHOST_ID);
@@ -255,10 +302,15 @@ test("create: body fields other than the documented ones are ignored", async () 
 
 // ---- updateRolePermission ----------------------------------------------------------------
 
-const rpBody = (extra = {}) => ({ role: ROLE_ID, permission: PERM_ID, accessLevel: "full", ...extra });
+const rpBody = (extra = {}) => ({
+  role: ROLE_ID,
+  permission: PERM_ID,
+  accessLevel: "full",
+  ...extra,
+});
 
-test("role-permission: only super_admin and faculty_advisor levels may edit the matrix (unchanged)", async () => {
-  for (const level of ["office_bearer", "member", null]) {
+test("role-permission: only the super_admin level may edit the shared matrix", async () => {
+  for (const level of ["faculty_advisor", "office_bearer", "member", null]) {
     callerLevel = level;
 
     const { res } = await updateRolePermission(rpBody());
@@ -267,7 +319,7 @@ test("role-permission: only super_admin and faculty_advisor levels may edit the 
     assert.equal(res.body.error.code, "PERMISSION_DENIED");
   }
   assert.deepEqual(upserts, []);
-  for (const level of ["super_admin", "faculty_advisor"]) {
+  for (const level of ["super_admin"]) {
     callerLevel = level;
 
     const { res } = await updateRolePermission(rpBody());
@@ -293,7 +345,9 @@ test("role-permission: a permission id that does not exist is a 404 and nothing 
 
 test("role-permission: unknown role names and permission keys are still 404s", async () => {
   const roleName = await updateRolePermission(rpBody({ role: "no_such_role" }));
-  const permKey = await updateRolePermission(rpBody({ permission: "no:such_key" }));
+  const permKey = await updateRolePermission(
+    rpBody({ permission: "no:such_key" }),
+  );
 
   assert.equal(roleName.res.statusCode, 404);
   assert.equal(permKey.res.statusCode, 404);
@@ -301,7 +355,13 @@ test("role-permission: unknown role names and permission keys are still 404s", a
 });
 
 test("role-permission: non-string inputs are a 400, not a 500", async () => {
-  for (const extra of [{ role: { a: 1 } }, { role: [ROLE_ID] }, { permission: { a: 1 } }, { permission: 5 }, { accessLevel: ["full"] }]) {
+  for (const extra of [
+    { role: { a: 1 } },
+    { role: [ROLE_ID] },
+    { permission: { a: 1 } },
+    { permission: 5 },
+    { accessLevel: ["full"] },
+  ]) {
     const { res, error } = await updateRolePermission(rpBody(extra));
 
     assert.equal(error, null, JSON.stringify(extra));
@@ -320,7 +380,9 @@ test("role-permission: an invalid access level and missing fields keep their 400
 });
 
 test("role-permission: a valid update upserts exactly the verified role and permission", async () => {
-  const { res } = await updateRolePermission(rpBody({ accessLevel: "approval" }));
+  const { res } = await updateRolePermission(
+    rpBody({ accessLevel: "approval" }),
+  );
 
   assert.equal(res.statusCode, 200);
   assert.equal(upserts.length, 1);

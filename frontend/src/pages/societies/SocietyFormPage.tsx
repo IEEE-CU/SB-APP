@@ -1,24 +1,32 @@
-import { useEffect, useState } from "react";
-import { useParams, useNavigate, Navigate } from "react-router-dom";
+import { useCallback, useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { Tag } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { societyService } from "@/services/societies";
-import { Button, LoadingSpinner } from "@/components/ui";
-import { usePermissions } from "@/hooks/usePermissions";
-import { slugify } from "@/utils/slug";
 import toast from "react-hot-toast";
+import { societyService } from "@/services/societies";
+import { CreateLayout, Input, SelectChip, Textarea } from "@/components/ui";
+import { classifyLoadError } from "@/components/layout/PageLayouts";
+import { usePermissions } from "@/hooks/usePermissions";
+import { useBreadcrumbLabel } from "@/store/breadcrumbStore";
+import { slugify } from "@/utils/slug";
+import { extractServerError } from "@/lib/format";
+import type { SocietyType } from "@/types/models";
+
+const SOCIETY_TYPES: { value: SocietyType; label: string }[] = [
+  { value: "SOCIETY", label: "Society" },
+  { value: "COUNCIL", label: "Council" },
+  { value: "CHAPTER", label: "Chapter" },
+  { value: "AFFINITY_GROUP", label: "Affinity Group" },
+  { value: "BRANCH", label: "Branch" },
+];
 
 const schema = z.object({
-  name: z.string().min(1, "Society name is required"),
-  shortName: z.string().optional(),
-  category: z.string().optional(),
-  budget: z.coerce.number().min(0, "Budget must be a positive number"),
-  balance: z.coerce.number().min(0, "Balance must be a positive number"),
-  memberCount: z.coerce
-    .number()
-    .min(0, "Member count must be a positive number"),
-  websiteUrl: z.string().optional(),
+  name: z.string().trim().min(1, "Society name is required"),
+  shortName: z.string().trim().optional(),
+  type: z.enum(["SOCIETY", "COUNCIL", "CHAPTER", "AFFINITY_GROUP", "BRANCH"]),
+  budget: z.coerce.number().min(0, "Budget must be 0 or greater"),
   description: z.string().optional(),
 });
 
@@ -31,241 +39,196 @@ export default function SocietyFormPage() {
   const isEdit = !!targetIdentifier;
 
   const [loading, setLoading] = useState(isEdit);
+  const [loadStatus, setLoadStatus] = useState<
+    "ready" | "not-found" | "forbidden" | "error"
+  >("ready");
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
   const [societyId, setSocietyId] = useState<string | null>(null);
+  const [societyName, setSocietyName] = useState<string | null>(null);
   const navigate = useNavigate();
 
-  const { hasAccess } = usePermissions();
-  const canEdit = hasAccess("societies", "write");
-  const canCreate = hasAccess("societies", "create");
-  const isAuthorized = isEdit ? canEdit : canCreate;
+  const { isSuperAdmin } = usePermissions();
+
+  useBreadcrumbLabel(
+    targetIdentifier,
+    societyName,
+    isEdit ? "Society" : undefined,
+  );
 
   const {
     register,
     handleSubmit,
     reset,
+    watch,
+    setValue,
     formState: { errors },
-  } = useForm<FormInput, any, Form>({
+  } = useForm<FormInput, unknown, Form>({
     resolver: zodResolver(schema),
     defaultValues: {
-      budget: 50000,
-      balance: 35000,
-      memberCount: 15,
-      category: "Technical Chapter",
+      name: "",
+      shortName: "",
+      type: "SOCIETY",
+      budget: 0,
+      description: "",
     },
   });
 
-  useEffect(() => {
-    if (!targetIdentifier) return;
+  const watchedType = watch("type");
+  const watchedBudget = watch("budget");
+
+  const loadSociety = useCallback(async () => {
+    if (!targetIdentifier || !isSuperAdmin) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
-    societyService
-      .getSocieties(1, 100)
-      .then((res) => {
-        const found = res.data.data.find(
-          (s) =>
-            s.id === targetIdentifier ||
-            slugify(s.shortName || s.name) === targetIdentifier ||
-            slugify(s.name) === targetIdentifier,
-        );
-        const resolvedId = found ? found.id : targetIdentifier;
-        setSocietyId(resolvedId);
+    setLoadError(null);
+    setLoadStatus("ready");
+    try {
+      const res = await societyService.getSocieties(1, 100, true);
+      const found = res.data.data.find(
+        (s) =>
+          s.id === targetIdentifier ||
+          slugify(s.shortName || s.name) === targetIdentifier ||
+          slugify(s.name) === targetIdentifier,
+      );
+      const resolvedId = found ? found.id : targetIdentifier;
+      setSocietyId(resolvedId);
 
-        return societyService.getSociety(resolvedId).then((r) => {
-          const s = r.data.data;
-          reset({
-            name: s.name,
-            shortName: s.shortName || "",
-            category: s.category || "Technical Chapter",
-            budget: s.budget ?? 50000,
-            balance: s.balance ?? s.budget ?? 35000,
-            memberCount: s.memberIds?.length || 15,
-            websiteUrl: s.websiteUrl || "",
-            description: s.description || "",
-          });
-        });
-      })
-      .catch(() => toast.error("Failed to load society parameters"))
-      .finally(() => setLoading(false));
-  }, [targetIdentifier, reset]);
+      const detailRes = await societyService.getSociety(resolvedId);
+      const s = detailRes.data.data;
+      if (!s) {
+        setLoadStatus("not-found");
+        return;
+      }
+      setSocietyName(s.name);
+      reset({
+        name: s.name,
+        shortName: s.shortName || "",
+        type: s.type || "SOCIETY",
+        budget: s.budget ?? 0,
+        description: s.description || "",
+      });
+    } catch (err) {
+      const classified = classifyLoadError(err, "Failed to load society.");
+      setLoadStatus(classified.status);
+      setLoadError(classified.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [targetIdentifier, isSuperAdmin, reset]);
 
-  if (!isAuthorized) return <Navigate to="/societies" replace />;
+  useEffect(() => {
+    loadSociety();
+  }, [loadSociety]);
 
   const onSubmit = async (data: Form) => {
+    setServerError(null);
     setSubmitting(true);
     try {
-      const payload = {
-        ...data,
-        memberIds: Array.from(
-          { length: data.memberCount },
-          (_, i) => `m-${i + 1}`,
-        ),
-      };
-
       if (isEdit && societyId) {
-        await societyService.updateSociety(societyId, payload as any);
-        toast.success("Society parameters updated successfully!");
+        await societyService.updateSociety(societyId, {
+          name: data.name,
+          type: data.type,
+          budget: data.budget,
+          description: data.description || "",
+        });
+        toast.success("Society updated");
       } else {
-        await societyService.createSociety(payload as any);
-        toast.success("New IEEE Society registered!");
+        await societyService.createSociety({
+          name: data.name,
+          shortName: data.shortName?.trim() || undefined,
+          type: data.type,
+          budget: data.budget,
+          description: data.description || "",
+        });
+        toast.success("Society created");
       }
+      window.dispatchEvent(new Event("societies-updated"));
       navigate("/societies");
-    } catch {
-      toast.error("Failed to save society details");
+    } catch (err) {
+      const msg = extractServerError(err, "Failed to save society");
+      setServerError(msg);
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
   };
 
-  if (loading) return <LoadingSpinner />;
-
   return (
-    <div className="max-w-2xl">
-      <h1 className="text-heading-1 font-bold text-ink mb-6">
-        {isEdit
-          ? "Edit Society Configuration"
-          : "Register New IEEE Society / Chapter"}
-      </h1>
-      <form
-        onSubmit={handleSubmit(onSubmit)}
-        className="bg-surface rounded-2xl border border-hairline p-6 shadow-sm space-y-4"
-      >
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="sm:col-span-2">
-            <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
-              Society Name *
-            </label>
-            <input
-              {...register("name")}
-              placeholder="e.g. IEEE Computer Society"
-              className="w-full px-3.5 py-2.5 bg-surface border border-hairline rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 font-medium"
-            />
-            {errors.name && (
-              <p className="text-caption text-red-500 mt-1">
-                {errors.name.message}
-              </p>
-            )}
-          </div>
+    <CreateLayout
+      backTo="/societies"
+      backLabel="Societies"
+      contextLabel={isEdit ? "Edit society" : "New society"}
+      fallbackTitle={isEdit ? "Edit society" : "New society"}
+      formId="society-form"
+      onSubmit={handleSubmit(onSubmit)}
+      submitLabel={isEdit ? "Save changes" : "Create society"}
+      submitting={submitting}
+      serverError={serverError}
+      loading={loading}
+      forbidden={!isSuperAdmin || loadStatus === "forbidden"}
+      forbiddenMessage="Only administrators can create or edit societies."
+      notFound={loadStatus === "not-found"}
+      notFoundTitle="Society not found"
+      notFoundMessage="The requested society could not be found."
+      error={loadStatus === "error" ? loadError : null}
+      onRetry={loadSociety}
+      titleInputProps={{
+        id: "society-name",
+        placeholder: "Society name",
+        "aria-label": "Society name",
+        ...register("name"),
+      }}
+      titleError={errors.name?.message}
+      footerLeft={
+        <span className="text-caption text-ink-muted tabular-nums">
+          Annual allocation: ₹{Number(watchedBudget || 0).toLocaleString()}
+        </span>
+      }
+      chips={
+        <SelectChip
+          label="Type"
+          icon={<Tag size={13} />}
+          value={watchedType || "SOCIETY"}
+          options={SOCIETY_TYPES}
+          error={errors.type?.message}
+          onChange={(val) =>
+            setValue("type", val as SocietyType, { shouldValidate: true })
+          }
+        />
+      }
+    >
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <Input
+          id="society-short-name"
+          label="Short code"
+          placeholder="e.g. CS"
+          disabled={isEdit}
+          className="uppercase"
+          error={errors.shortName?.message}
+          {...register("shortName")}
+        />
+        <Input
+          id="society-budget"
+          type="number"
+          min={0}
+          label="Allocated annual budget (₹)"
+          error={errors.budget?.message}
+          {...register("budget")}
+        />
+      </div>
 
-          <div>
-            <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
-              Short Code / Abbr
-            </label>
-            <input
-              {...register("shortName")}
-              placeholder="e.g. CS"
-              className="w-full px-3.5 py-2.5 bg-surface border border-hairline rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 font-bold uppercase"
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
-              Chapter Category
-            </label>
-            <select
-              {...register("category")}
-              className="w-full px-3.5 py-2.5 bg-surface border border-hairline rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30"
-            >
-              <option value="Technical Chapter">Technical Chapter</option>
-              <option value="Affinity Group">Affinity Group</option>
-              <option value="Student Branch">Student Branch Main</option>
-              <option value="Special Interest Group">
-                Special Interest Group
-              </option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
-              Active Members Count (Headcount)
-            </label>
-            <input
-              type="number"
-              {...register("memberCount")}
-              placeholder="15"
-              className="w-full px-3.5 py-2.5 bg-surface border border-hairline rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30"
-            />
-            {errors.memberCount && (
-              <p className="text-caption text-red-500 mt-1">
-                {errors.memberCount.message}
-              </p>
-            )}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
-              Allocated Annual Budget (₹)
-            </label>
-            <input
-              type="number"
-              {...register("budget")}
-              placeholder="50000"
-              className="w-full px-3.5 py-2.5 bg-surface border border-hairline rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 font-semibold"
-            />
-            {errors.budget && (
-              <p className="text-caption text-red-500 mt-1">
-                {errors.budget.message}
-              </p>
-            )}
-          </div>
-
-          <div>
-            <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
-              Current Operating Balance (₹)
-            </label>
-            <input
-              type="number"
-              {...register("balance")}
-              placeholder="35000"
-              className="w-full px-3.5 py-2.5 bg-surface border border-hairline rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 font-semibold text-emerald-600"
-            />
-            {errors.balance && (
-              <p className="text-caption text-red-500 mt-1">
-                {errors.balance.message}
-              </p>
-            )}
-          </div>
-        </div>
-
-        <div>
-          <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
-            Official Website / Portal URL
-          </label>
-          <input
-            {...register("websiteUrl")}
-            placeholder="https://cs.ieee.org"
-            className="w-full px-3.5 py-2.5 bg-surface border border-hairline rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30"
-          />
-        </div>
-
-        <div>
-          <label className="block text-body-sm font-medium text-ink-secondary mb-1.5">
-            Society Overview & Mission
-          </label>
-          <textarea
-            {...register("description")}
-            rows={5}
-            placeholder="Describe the goals, flagship activities, domain focus, and benefits of joining this chapter..."
-            className="w-full px-3.5 py-2.5 bg-surface border border-hairline rounded-lg text-body-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 leading-relaxed"
-          />
-        </div>
-
-        <div className="flex gap-3 pt-2">
-          <Button type="submit" loading={submitting}>
-            {isEdit ? "Save Changes" : "Create Society"}
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => navigate("/societies")}
-          >
-            Cancel
-          </Button>
-        </div>
-      </form>
-    </div>
+      <Textarea
+        id="society-description"
+        label="Description"
+        rows={6}
+        placeholder="Overview of the society's focus and activities..."
+        error={errors.description?.message}
+        {...register("description")}
+      />
+    </CreateLayout>
   );
 }

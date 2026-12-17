@@ -16,7 +16,10 @@ const { test, describe } = require("node:test");
 const assert = require("node:assert/strict");
 const jwt = require("jsonwebtoken");
 
-const { requireHarnessTarget, deleteDisposableUser } = require("./helpers/target");
+const {
+  requireHarnessTarget,
+  deleteDisposableUser,
+} = require("./helpers/target");
 const { TEST_JWT_SECRET, TEST_PASSWORD, USERS } = require("./helpers/fixtures");
 
 const target = requireHarnessTarget(); // throws (fails the run) if unsafe
@@ -44,8 +47,16 @@ async function me(headers) {
 /** Never put a token or password into an assertion message. */
 const noSecrets = (value) => {
   const text = JSON.stringify(value);
-  assert.equal(/\$2[aby]\$/.test(text), false, "response contains a password hash");
-  assert.equal(text.includes(TEST_PASSWORD), false, "response contains the password");
+  assert.equal(
+    /\$2[aby]\$/.test(text),
+    false,
+    "response contains a password hash",
+  );
+  assert.equal(
+    text.includes(TEST_PASSWORD),
+    false,
+    "response contains the password",
+  );
 };
 
 describe("health", () => {
@@ -62,12 +73,21 @@ describe("health", () => {
     assert.equal(body.db, "connected", `database state: ${body.db}`);
     assert.equal(body.message, "IEEE Campus Community Hub API is running");
     assert.equal(typeof body.pid, "number");
-    assert.ok(!Number.isNaN(Date.parse(body.timestamp)), "timestamp is not a date");
-    assert.equal(body.pid, ready.pid, "health is served by the harness process");
+    assert.ok(
+      !Number.isNaN(Date.parse(body.timestamp)),
+      "timestamp is not a date",
+    );
+    assert.equal(
+      body.pid,
+      ready.pid,
+      "health is served by the harness process",
+    );
   });
 
   test("the health endpoint is not authenticated and sets no cookies", async () => {
-    const res = await api("/health", { headers: { Authorization: "Bearer not-a-token" } });
+    const res = await api("/health", {
+      headers: { Authorization: "Bearer not-a-token" },
+    });
 
     assert.equal(res.status, 200);
     assert.equal(res.headers.get("set-cookie"), null);
@@ -106,7 +126,10 @@ describe("login", () => {
   });
 
   test("B. a wrong password is rejected with 401 and discloses nothing", async () => {
-    const { res, body } = await login(USERS.chairA.email, `${TEST_PASSWORD}-wrong`);
+    const { res, body } = await login(
+      USERS.chairA.email,
+      `${TEST_PASSWORD}-wrong`,
+    );
 
     assert.equal(res.status, 401);
     assert.equal(body.success, false);
@@ -136,7 +159,10 @@ describe("login", () => {
   // ("Invalid email address" vs "Incorrect password"). Both now return the same status and
   // body; the full matrix is in login-hardening.integration.test.js.
   test("B. unknown e-mail and wrong password are indistinguishable (account enumeration)", async () => {
-    const wrongPassword = await login(USERS.chairA.email, `${TEST_PASSWORD}-wrong`);
+    const wrongPassword = await login(
+      USERS.chairA.email,
+      `${TEST_PASSWORD}-wrong`,
+    );
     const unknownEmail = await login("nobody@integration.test", TEST_PASSWORD);
 
     assert.equal(unknownEmail.res.status, wrongPassword.res.status);
@@ -157,7 +183,10 @@ describe("GET /auth/me", () => {
     assert.equal(body.user.role, USERS.chairB.role);
     assert.equal(body.user.id, fixtureUsers.chairB.id);
     const society = body.user.societyId;
-    assert.equal(String(society._id ?? society.id ?? society), ready.fixtures.societies.B.id);
+    assert.equal(
+      String(society._id ?? society.id ?? society),
+      ready.fixtures.societies.B.id,
+    );
     assert.equal("password" in body.user, false);
     noSecrets(body);
   });
@@ -169,7 +198,7 @@ describe("GET /auth/me", () => {
 
     assert.equal(res.status, 200);
     assert.equal(body.user.id, fixtureUsers.admin.id);
-    assert.equal(body.user.role, "ADMIN");
+    assert.equal("role" in body.user, false);
     assert.equal(body.user.societyId, null);
   });
 
@@ -235,7 +264,11 @@ describe("token lifetime and account existence", () => {
 
     // Control: the same token is accepted while it is still valid.
     const whileValid = await me(bearer(token));
-    assert.equal(whileValid.res.status, 200, "token was not valid before expiry");
+    assert.equal(
+      whileValid.res.status,
+      200,
+      "token was not valid before expiry",
+    );
 
     // Wait until the wall clock is strictly past exp (the server shares it).
     while (Date.now() / 1000 <= exp + 0.5) {
@@ -253,15 +286,27 @@ describe("token lifetime and account existence", () => {
   test("E. a valid token for a deleted user is rejected with 401", async () => {
     // Disposable user created through the public registration endpoint.
     const email = `deleted-user-${Date.now()}@integration.test`;
-    const registration = await target.registerAccount({ name: "Disposable User", email, password: TEST_PASSWORD });
+    const registration = await target.registerAccount({
+      name: "Disposable User",
+      email,
+      password: TEST_PASSWORD,
+    });
     const registered = await registration.json();
-    assert.equal(registration.status, 201, "could not create the disposable user");
+    assert.equal(
+      registration.status,
+      201,
+      "could not create the disposable user",
+    );
     const userId = registered.data.user.id;
 
     // A valid, non-expired token for that user id, signed like the app does.
-    const token = jwt.sign({ id: userId, role: "OFFICE_BEARER" }, TEST_JWT_SECRET, {
-      expiresIn: "1h",
-    });
+    const token = jwt.sign(
+      { id: userId, role: "OFFICE_BEARER" },
+      TEST_JWT_SECRET,
+      {
+        expiresIn: "1h",
+      },
+    );
 
     // Control: accepted while the user exists.
     const whileExists = await me(bearer(token));
@@ -289,7 +334,11 @@ describe("health after authentication traffic", () => {
     const res = await api("/health");
     const body = await res.json();
 
-    assert.equal(res.status, 200, `health returned ${res.status}: ${JSON.stringify(body)}`);
+    assert.equal(
+      res.status,
+      200,
+      `health returned ${res.status}: ${JSON.stringify(body)}`,
+    );
     assert.equal(body.db, "connected");
     assert.equal(body.success, true);
   });

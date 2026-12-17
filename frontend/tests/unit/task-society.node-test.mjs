@@ -9,13 +9,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { resolveTaskSociety, taskSocietyNotice } from "../../src/lib/taskSociety.ts";
+import { resolveTaskSociety as resolve, taskSocietyNotice } from "../../src/lib/taskSociety.ts";
+
+// The page passes the super admin flag from the permissions hook.
+const resolveTaskSociety = (input) => resolve({ isSuperAdmin: input.user?.superAdmin === true, ...input });
 
 // Alphabetical order, as the society list is returned: "alpha" is first.
 const societies = [{ id: "alpha" }, { id: "beta" }, { id: "gamma" }];
 
-const nonAdmin = (societyId) => ({ role: "OFFICE_BEARER", societyId });
-const admin = (societyId = null) => ({ role: "ADMIN", societyId });
+const nonAdmin = (societyId) => ({ societyId });
+const admin = (societyId = null) => ({ superAdmin: true, societyId });
 
 // ---- non-admin ------------------------------------------------------------------
 
@@ -50,8 +53,8 @@ test("a non-admin with no society cannot create tasks and is never given a defau
   }
 });
 
-test("a role other than ADMIN is treated as a non-admin", () => {
-  for (const role of [undefined, null, "", "admin", "OFFICE_BEARER", "SUPER"]) {
+test("a role string on the user never grants administrator", () => {
+  for (const role of [undefined, null, "", "ADMIN", "OFFICE_BEARER", "SUPER"]) {
     const context = resolveTaskSociety({ user: { role, societyId: "gamma" }, activeSocietyId: "alpha", societies });
 
     assert.equal(context.societyId, "gamma", String(role));

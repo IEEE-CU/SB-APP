@@ -10,7 +10,7 @@
  * details.metadata.targetUserId (auditLogger.js maps user -> userId and keeps the
  * remaining context under details).
  *
- * Fixture identities: admin holds the sb_faculty_advisor role (level
+ * Fixture identities: admin holds the sb_branch_counselor role (level
  * super_admin); chairA/chairB are society chairs; memberA is a member; loner has
  * no RBAC role. A disposable faculty_advisor is created here because the shared
  * fixtures have none.
@@ -57,7 +57,8 @@ async function asToken(account, route, body) {
   return { status: res.status, body: JSON.parse(text), text };
 }
 
-const check = (userKey, body) => session.request(userKey, "POST", "/access/check", { body });
+const check = (userKey, body) =>
+  session.request(userKey, "POST", "/access/check", { body });
 
 const request = (userId, extra = {}) => ({
   userId,
@@ -69,7 +70,11 @@ const request = (userId, extra = {}) => ({
 /** Newest saved audit rows for a unique module name, oldest first. */
 function auditRows(module) {
   return withDatabase(target, (db) =>
-    db.collection("auditlogs").find({ module }).sort({ createdAt: 1 }).toArray(),
+    db
+      .collection("auditlogs")
+      .find({ module })
+      .sort({ createdAt: 1 })
+      .toArray(),
   );
 }
 
@@ -96,12 +101,16 @@ before(async () => {
 
     // A disposable user holding a faculty_advisor-level role.
     const register = await target.registerAccount({
-        name: "Disposable Faculty Advisor",
-        email: ADVISOR_EMAIL,
-        password: TEST_PASSWORD,
-      });
+      name: "Disposable Faculty Advisor",
+      email: ADVISOR_EMAIL,
+      password: TEST_PASSWORD,
+    });
     const registered = await register.json();
-    assert.equal(register.status, 201, "could not register the disposable advisor");
+    assert.equal(
+      register.status,
+      201,
+      "could not register the disposable advisor",
+    );
     const advisorId = registered.data.user.id;
 
     const role = await db.collection("roles").findOneAndUpdate(
@@ -120,12 +129,17 @@ before(async () => {
       },
       { upsert: true, returnDocument: "after" },
     );
-    await db.collection("userroles").insertOne({
+    await db.collection("appointments").insertOne({
       user: new ObjectId(advisorId),
       role: role._id,
       society: null,
-      assignedBy: new ObjectId(users.admin.id),
-      assignedAt: now,
+      status: "approved",
+      termStart: now,
+      termEnd: null,
+      proposedBy: new ObjectId(users.admin.id),
+      approvedBy: new ObjectId(users.admin.id),
+      createdAt: now,
+      updatedAt: now,
     });
 
     const login = await target.api("/auth/login", {
@@ -134,27 +148,45 @@ before(async () => {
       body: JSON.stringify({ email: ADVISOR_EMAIL, password: TEST_PASSWORD }),
     });
     const body = await login.json();
-    assert.equal(login.status, 200, "could not log in as the disposable advisor");
+    assert.equal(
+      login.status,
+      200,
+      "could not log in as the disposable advisor",
+    );
     advisor = { id: advisorId, token: body.data.token };
 
-    // A user that is ADMIN in User.role but holds no UserRole at all.
+    // A user with no active appointment at all.
     const registerLegacy = await target.registerAccount({
-        name: "Disposable Legacy Admin",
-        email: LEGACY_ADMIN_EMAIL,
-        password: TEST_PASSWORD,
-      });
+      name: "Disposable Legacy Admin",
+      email: LEGACY_ADMIN_EMAIL,
+      password: TEST_PASSWORD,
+    });
     const legacy = await registerLegacy.json();
-    assert.equal(registerLegacy.status, 201, "could not register the legacy admin");
+    assert.equal(
+      registerLegacy.status,
+      201,
+      "could not register the legacy admin",
+    );
     await db
       .collection("users")
-      .updateOne({ _id: new ObjectId(legacy.data.user.id) }, { $set: { role: "ADMIN" } });
+      .updateOne(
+        { _id: new ObjectId(legacy.data.user.id) },
+        { $set: { role: "ADMIN" } },
+      );
     const loginLegacy = await target.api("/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: LEGACY_ADMIN_EMAIL, password: TEST_PASSWORD }),
+      body: JSON.stringify({
+        email: LEGACY_ADMIN_EMAIL,
+        password: TEST_PASSWORD,
+      }),
     });
     const legacyBody = await loginLegacy.json();
-    assert.equal(loginLegacy.status, 200, "could not log in as the legacy admin");
+    assert.equal(
+      loginLegacy.status,
+      200,
+      "could not log in as the legacy admin",
+    );
     legacyAdmin = { id: legacy.data.user.id, token: legacyBody.data.token };
   });
 });
@@ -162,7 +194,9 @@ before(async () => {
 after(async () => {
   if (advisor) {
     await withDatabase(target, (db, ObjectId) =>
-      db.collection("userroles").deleteOne({ user: new ObjectId(advisor.id) }),
+      db
+        .collection("appointments")
+        .deleteOne({ user: new ObjectId(advisor.id) }),
     );
     await deleteDisposableUser(target, advisor.id, ADVISOR_EMAIL);
   }
@@ -194,12 +228,22 @@ describe("authentication", () => {
 
 describe("self-check", () => {
   test("a user can check their own permissions, and the answer is theirs", async () => {
-    const granted = await check("chairA", request(users.chairA.id, { module: "events", action: "edit" }));
-    const notGranted = await check("memberA", request(users.memberA.id, { module: "events", action: "edit" }));
+    const granted = await check(
+      "chairA",
+      request(users.chairA.id, { module: "events", action: "edit" }),
+    );
+    const notGranted = await check(
+      "memberA",
+      request(users.memberA.id, { module: "events", action: "edit" }),
+    );
 
     assert.equal(granted.status, 200);
     assert.equal(granted.body.success, true);
-    assert.deepEqual(Object.keys(granted.body.data).sort(), ["accessLevel", "allowed", "reason"]);
+    assert.deepEqual(Object.keys(granted.body.data).sort(), [
+      "accessLevel",
+      "allowed",
+      "reason",
+    ]);
     assert.equal(granted.body.data.allowed, true);
     assert.equal(granted.body.data.accessLevel, "limited_own_scope");
     assert.equal(notGranted.status, 200);
@@ -241,8 +285,16 @@ describe("cross-user checks by unprivileged callers", () => {
   });
 
   test("User.role === 'ADMIN' without a super_admin/faculty_advisor UserRole is not privileged", async () => {
-    const other = await asToken(legacyAdmin, "/access/check", request(users.chairA.id));
-    const self = await asToken(legacyAdmin, "/access/check", request(legacyAdmin.id));
+    const other = await asToken(
+      legacyAdmin,
+      "/access/check",
+      request(users.chairA.id),
+    );
+    const self = await asToken(
+      legacyAdmin,
+      "/access/check",
+      request(legacyAdmin.id),
+    );
 
     assert.equal(other.status, 403, other.text.slice(0, 160));
     assert.equal(other.body.error.code, "PERMISSION_DENIED");
@@ -274,9 +326,18 @@ describe("cross-user checks by unprivileged callers", () => {
 
 describe("cross-user checks by privileged callers", () => {
   test("a super_admin can check another user and gets the target's permissions", async () => {
-    const asTarget = await check("admin", request(users.memberA.id, { module: "community_hub", action: "create" }));
-    const notGranted = await check("admin", request(users.memberA.id, { module: "events", action: "edit" }));
-    const own = await check("admin", request(users.admin.id, { module: "events", action: "edit" }));
+    const asTarget = await check(
+      "admin",
+      request(users.memberA.id, { module: "community_hub", action: "create" }),
+    );
+    const notGranted = await check(
+      "admin",
+      request(users.memberA.id, { module: "events", action: "edit" }),
+    );
+    const own = await check(
+      "admin",
+      request(users.admin.id, { module: "events", action: "edit" }),
+    );
 
     assert.equal(asTarget.status, 200);
     assert.equal(asTarget.body.data.allowed, true);
@@ -289,7 +350,11 @@ describe("cross-user checks by privileged callers", () => {
   });
 
   test("a faculty_advisor can check another user", async () => {
-    const res = await asToken(advisor, "/access/check", request(users.chairA.id, { action: "edit" }));
+    const res = await asToken(
+      advisor,
+      "/access/check",
+      request(users.chairA.id, { action: "edit" }),
+    );
 
     assert.equal(res.status, 200, res.text.slice(0, 160));
     assert.equal(res.body.data.allowed, true);
@@ -352,7 +417,10 @@ describe("audit attribution (persisted rows)", () => {
   test("a self-check is audited to the caller with the same user as target", async () => {
     const module = uniqueModule("self");
 
-    const res = await check("chairA", request(users.chairA.id, { module, action: "edit" }));
+    const res = await check(
+      "chairA",
+      request(users.chairA.id, { module, action: "edit" }),
+    );
     assert.equal(res.status, 200);
 
     const rows = await auditRows(module);
@@ -367,14 +435,25 @@ describe("audit attribution (persisted rows)", () => {
   test("a cross-user check is audited to the privileged caller, with the target as metadata", async () => {
     const module = uniqueModule("cross");
 
-    const res = await check("admin", request(users.chairB.id, { module, action: "edit" }));
+    const res = await check(
+      "admin",
+      request(users.chairB.id, { module, action: "edit" }),
+    );
     assert.equal(res.status, 200);
 
     const rows = await auditRows(module);
     assert.equal(rows.length, 1);
     const [row] = rows;
-    assert.equal(String(row.userId), users.admin.id, "the actor is not the caller");
-    assert.notEqual(String(row.userId), users.chairB.id, "the target was saved as the actor");
+    assert.equal(
+      String(row.userId),
+      users.admin.id,
+      "the actor is not the caller",
+    );
+    assert.notEqual(
+      String(row.userId),
+      users.chairB.id,
+      "the target was saved as the actor",
+    );
     assert.equal(row.details.metadata.targetUserId, users.chairB.id);
     assert.equal(row.details.metadata.requestedAction, "edit");
     assert.equal(row.details.method, "POST");
@@ -388,7 +467,11 @@ describe("audit attribution (persisted rows)", () => {
   test("a faculty_advisor's cross-user check is audited to the advisor", async () => {
     const module = uniqueModule("advisor");
 
-    const res = await asToken(advisor, "/access/check", request(users.memberA.id, { module, action: "edit" }));
+    const res = await asToken(
+      advisor,
+      "/access/check",
+      request(users.memberA.id, { module, action: "edit" }),
+    );
     assert.equal(res.status, 200, res.text.slice(0, 160));
 
     const rows = await auditRows(module);
@@ -415,7 +498,11 @@ describe("other logAudit callers keep working over HTTP", () => {
     const rows = await withDatabase(target, (db, ObjectId) =>
       db
         .collection("auditlogs")
-        .find({ module: "roles_access", action: "access_check", userId: new ObjectId(users.admin.id) })
+        .find({
+          module: "roles_access",
+          action: "access_check",
+          userId: new ObjectId(users.admin.id),
+        })
         .sort({ createdAt: -1 })
         .limit(1)
         .toArray(),
@@ -431,12 +518,20 @@ describe("other logAudit callers keep working over HTTP", () => {
     const name = `it-audit-probe-${Date.now()}`;
 
     const res = await session.request("admin", "POST", "/roles", {
-      body: { name, displayName: "Audit Probe", level: "member", scope: "society" },
+      body: {
+        name,
+        displayName: "Audit Probe",
+        level: "member",
+        scope: "society",
+      },
     });
     assert.equal(res.status, 201, res.text.slice(0, 160));
 
     const rows = await withDatabase(target, (db) =>
-      db.collection("auditlogs").find({ action: "role_created", "details.metadata.roleName": name }).toArray(),
+      db
+        .collection("auditlogs")
+        .find({ action: "role_created", "details.metadata.roleName": name })
+        .toArray(),
     );
     assert.equal(rows.length, 1);
     assert.equal(String(rows[0].userId), users.admin.id);

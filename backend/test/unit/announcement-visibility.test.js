@@ -41,7 +41,9 @@ beforeEach(() => {
   found = null;
   findOneError = null;
 
-  const authFile = require.resolve(path.join(__dirname, "../../src/middleware/auth.js"));
+  const authFile = require.resolve(
+    path.join(__dirname, "../../src/middleware/auth.js"),
+  );
   delete require.cache[authFile];
   const auth = require(authFile);
   require.cache[authFile] = {
@@ -53,18 +55,28 @@ beforeEach(() => {
 
   Announcement.find = (filter) => {
     calls.find.push(filter);
-    const chain = { populate: () => chain, sort: () => chain, limit: async () => [] };
+    const chain = {
+      populate: () => chain,
+      sort: () => chain,
+      limit: async () => [],
+    };
     return chain;
   };
   Announcement.findOne = (filter) => {
     calls.findOne.push(filter);
     if (findOneError) throw findOneError;
-    const chain = { populate: () => chain, then: (a, b) => Promise.resolve(found).then(a, b) };
+    const chain = {
+      populate: () => chain,
+      then: (a, b) => Promise.resolve(found).then(a, b),
+    };
     return chain;
   };
   Announcement.findById = (id) => {
     calls.findById.push(String(id));
-    const chain = { populate: () => chain, then: (a, b) => Promise.resolve(null).then(a, b) };
+    const chain = {
+      populate: () => chain,
+      then: (a, b) => Promise.resolve(null).then(a, b),
+    };
     return chain;
   };
 });
@@ -91,23 +103,40 @@ function mockRes() {
 
 async function get(routePath, { user, params = {}, query = {} }) {
   const router = freshLoad("../../src/routes/announcements.js");
-  const layer = router.stack.find((l) => l.route && l.route.path === routePath && l.route.methods.get);
+  const layer = router.stack.find(
+    (l) => l.route && l.route.path === routePath && l.route.methods.get,
+  );
   assert.ok(layer, `no GET ${routePath}`);
-  const req = { user, params, query, body: {}, method: "GET", originalUrl: "/api/v1/announcements", ip: "127.0.0.1", headers: {}, socket: {} };
+  const req = {
+    user,
+    params,
+    query,
+    body: {},
+    method: "GET",
+    originalUrl: "/api/v1/announcements",
+    ip: "127.0.0.1",
+    headers: {},
+    socket: {},
+  };
   const res = mockRes();
   let error = null;
   for (const handlerLayer of layer.route.stack) {
     if (res.sent || error) break;
     await new Promise((resolve) => {
-      Promise.resolve(handlerLayer.handle(req, res, (err) => {
-        if (err) error = err;
-        resolve();
-      })).then(() => {
-        if (res.sent) resolve();
-      }, (err) => {
-        error = err;
-        resolve();
-      });
+      Promise.resolve(
+        handlerLayer.handle(req, res, (err) => {
+          if (err) error = err;
+          resolve();
+        }),
+      ).then(
+        () => {
+          if (res.sent) resolve();
+        },
+        (err) => {
+          error = err;
+          resolve();
+        },
+      );
     });
   }
   return { res, error };
@@ -116,13 +145,28 @@ const list = (user) => get("/", { user });
 const detail = (user, id = ANN) => get("/:id", { user, params: { id } });
 
 // officeBearer() belongs to society A; officeBearer(x) uses x as given, including null/undefined.
-const officeBearer = (...args) => ({ _id: "u1", role: "OFFICE_BEARER", societyId: args.length ? args[0] : SOCIETY_A });
-const admin = () => ({ _id: "u2", role: "ADMIN", societyId: null });
+const officeBearer = (...args) => ({
+  _id: "u1",
+  hasActiveAppointment: true,
+  societyId: args.length ? args[0] : SOCIETY_A,
+});
+const admin = () => ({
+  _id: "u2",
+  isSuperAdmin: true,
+  hasActiveAppointment: true,
+  societyId: null,
+});
 
 // ---- one rule for both endpoints --------------------------------------------------
 
 test("the detail applies exactly the filter the list applies, for every kind of caller", async () => {
-  for (const user of [admin(), officeBearer(), officeBearer({ _id: SOCIETY_A, name: "A" }), officeBearer(null), { _id: "u3", role: "STRANGER" }]) {
+  for (const user of [
+    admin(),
+    officeBearer(),
+    officeBearer({ _id: SOCIETY_A, name: "A" }),
+    officeBearer(null),
+    { _id: "u3", hasActiveAppointment: false },
+  ]) {
     calls = { find: [], findOne: [], findById: [] };
 
     await list(user);
@@ -131,7 +175,11 @@ test("the detail applies exactly the filter the list applies, for every kind of 
     assert.equal(calls.find.length, 1);
     assert.equal(calls.findOne.length, 1);
     const [byId, visibility] = calls.findOne[0].$and;
-    assert.deepEqual(visibility, calls.find[0], `the detail and the list disagree for ${JSON.stringify(user.role)}`);
+    assert.deepEqual(
+      visibility,
+      calls.find[0],
+      `the detail and the list disagree for ${JSON.stringify(user.role)}`,
+    );
     assert.deepEqual(byId, { _id: ANN });
   }
 });
@@ -163,15 +211,24 @@ test("a user without a society gets ALL and LEADERSHIP only: no SOCIETY clause, 
     assert.deepEqual(calls.find[0], {
       $or: [{ targetAudience: "ALL" }, { targetAudience: "LEADERSHIP" }],
     });
-    assert.ok(!JSON.stringify(calls.find[0]).includes("societyId"), JSON.stringify(societyId));
-    assert.ok(!JSON.stringify(calls.find[0]).includes("SOCIETY"), JSON.stringify(societyId));
+    assert.ok(
+      !JSON.stringify(calls.find[0]).includes("societyId"),
+      JSON.stringify(societyId),
+    );
+    assert.ok(
+      !JSON.stringify(calls.find[0]).includes("SOCIETY"),
+      JSON.stringify(societyId),
+    );
   }
 });
 
 test("a user with a society still has the SOCIETY clause for exactly their society", async () => {
   await list(officeBearer());
 
-  assert.deepEqual(calls.find[0].$or[2], { targetAudience: "SOCIETY", societyId: SOCIETY_A });
+  assert.deepEqual(calls.find[0].$or[2], {
+    targetAudience: "SOCIETY",
+    societyId: SOCIETY_A,
+  });
   assert.equal(calls.find[0].$or.length, 3);
 });
 
@@ -182,7 +239,10 @@ test("the detail uses the same society-less filter, and a hidden announcement is
     $or: [{ targetAudience: "ALL" }, { targetAudience: "LEADERSHIP" }],
   });
   assert.equal(res.statusCode, 404);
-  assert.deepEqual(res.body, { success: false, message: "Announcement not found" });
+  assert.deepEqual(res.body, {
+    success: false,
+    message: "Announcement not found",
+  });
 });
 
 test("a populated society reference on the caller is understood", async () => {
@@ -218,12 +278,17 @@ test("an announcement the caller may not see is the same 404 as one that does no
   const missing = await detail(officeBearer(), "64b7f8f2a1b2c3d4e5f6d0ff");
 
   assert.equal(hidden.res.statusCode, 404);
-  assert.deepEqual(hidden.res.body, { success: false, message: "Announcement not found" });
+  assert.deepEqual(hidden.res.body, {
+    success: false,
+    message: "Announcement not found",
+  });
   assert.deepEqual(missing.res.body, hidden.res.body);
 });
 
 test("a malformed id keeps flowing to the error handler (a 400 there), not to the client as data", async () => {
-  findOneError = Object.assign(new Error("Cast to ObjectId failed"), { name: "CastError" });
+  findOneError = Object.assign(new Error("Cast to ObjectId failed"), {
+    name: "CastError",
+  });
 
   const { res, error } = await detail(officeBearer(), "not-an-object-id");
 
@@ -233,7 +298,10 @@ test("a malformed id keeps flowing to the error handler (a 400 there), not to th
 
 test("the mutation routes still look the announcement up by id and check ownership (AUD-022 untouched)", async () => {
   const router = freshLoad("../../src/routes/announcements.js");
-  const source = require("node:fs").readFileSync(path.join(__dirname, "../../src/routes/announcements.js"), "utf8");
+  const source = require("node:fs").readFileSync(
+    path.join(__dirname, "../../src/routes/announcements.js"),
+    "utf8",
+  );
 
   assert.ok(router.stack.some((l) => l.route && l.route.methods.patch));
   assert.ok(router.stack.some((l) => l.route && l.route.methods.delete));

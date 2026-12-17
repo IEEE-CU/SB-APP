@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Award,
   Check,
   ChevronDown,
   ExternalLink,
@@ -14,7 +13,7 @@ import {
   type Opportunity,
   type OpportunitySociety,
 } from "@/services/opportunities";
-import { LoadingSpinner, SearchInput } from "@/components/ui";
+import { LoadingSpinner, PageHeader, SearchInput } from "@/components/ui";
 import { safeExternalUrl } from "@/lib/safeUrl";
 import {
   PageTransition,
@@ -104,23 +103,23 @@ export default function OpportunitiesPage() {
   }, [items, query]);
 
   return (
-    <PageTransition className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-primary/10 rounded-2xl">
-            <Award className="text-primary" size={24} />
-          </div>
-          <div>
-            <h1 className="text-heading-1 font-bold text-ink">
-              Awards & Scholarships
-            </h1>
-            <p className="text-body-sm text-ink-muted mt-0.5">
-              Grants, fellowships, and scholarships sourced from official IEEE
-              society pages.
-            </p>
-          </div>
-        </div>
-      </div>
+    <PageTransition className="space-y-4">
+      <PageHeader
+        title="Awards & Scholarships"
+        count={loading ? undefined : filteredItems.length}
+        subtitle="Grants, fellowships, and scholarships from official IEEE society pages."
+        actions={
+          items.length > 0 ? (
+            <div className="w-48 sm:w-64">
+              <SearchInput
+                key={selected}
+                onSearch={setQuery}
+                placeholder="Search opportunities..."
+              />
+            </div>
+          ) : undefined
+        }
+      />
 
       <div className="relative z-30 bg-surface/60 backdrop-blur-xl border border-white/20 dark:border-white/5 rounded-2xl p-4 shadow-lg space-y-3">
         <span className="text-body-xs text-ink-muted uppercase font-bold px-1">

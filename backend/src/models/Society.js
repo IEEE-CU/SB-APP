@@ -43,8 +43,12 @@ const societySchema = new mongoose.Schema(
     },
     type: {
       type: String,
-      enum: ["SOCIETY", "AFFINITY_GROUP", "COUNCIL"],
+      enum: ["SOCIETY", "COUNCIL", "CHAPTER", "AFFINITY_GROUP", "BRANCH"],
       default: "SOCIETY",
+    },
+    isActive: {
+      type: Boolean,
+      default: true,
     },
     budget: {
       type: Number,

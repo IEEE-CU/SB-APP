@@ -40,7 +40,7 @@ async function main() {
   const Role = require("../src/models/Role");
   const Permission = require("../src/models/Permission");
   const RolePermission = require("../src/models/RolePermission");
-  const UserRole = require("../src/models/UserRole");
+  const Appointment = require("../src/models/Appointment");
 
   const adminUser = new User({
     email: TEST_USERS.admin.email,
@@ -60,8 +60,8 @@ async function main() {
 
   const [adminRole, officeBearerRole] = await Role.create([
     {
-      name: "admin",
-      displayName: "Admin",
+      name: "sb_branch_counselor",
+      displayName: "SB Branch Counselor",
       level: "super_admin",
       scope: "global",
       isSystemRole: true,
@@ -103,12 +103,20 @@ async function main() {
     },
   ]);
 
-  await UserRole.create([
-    { user: adminUser._id, role: adminRole._id, assignedBy: adminUser._id },
+  await Appointment.create([
+    {
+      user: adminUser._id,
+      role: adminRole._id,
+      status: "approved",
+      proposedBy: adminUser._id,
+      approvedBy: adminUser._id,
+    },
     {
       user: officeBearerUser._id,
       role: officeBearerRole._id,
-      assignedBy: adminUser._id,
+      status: "approved",
+      proposedBy: adminUser._id,
+      approvedBy: adminUser._id,
     },
   ]);
 

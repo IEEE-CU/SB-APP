@@ -38,6 +38,7 @@ const DATABASE_NAME_PATTERN = /^[A-Za-z0-9_.-]{1,63}$/;
  */
 const RESTORABLE_COLLECTIONS = Object.freeze([
   "announcements",
+  "appointments",
   "auditlogs",
   "boardcards",
   "calendarevents",
@@ -48,7 +49,6 @@ const RESTORABLE_COLLECTIONS = Object.freeze([
   "events",
   "files",
   "institutions",
-  "memberships",
   "messages",
   "milestones",
   "notes",
@@ -59,7 +59,6 @@ const RESTORABLE_COLLECTIONS = Object.freeze([
   "projects",
   "reactions",
   "reportsnapshots",
-  "roleassignments",
   "rolepermissions",
   "roles",
   "societies",
@@ -67,7 +66,6 @@ const RESTORABLE_COLLECTIONS = Object.freeze([
   "sprints",
   "tasks",
   "transactions",
-  "userroles",
   "users",
 ]);
 const RESTORABLE_SET = new Set(RESTORABLE_COLLECTIONS);

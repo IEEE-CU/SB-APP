@@ -33,7 +33,7 @@ export const conversationsService = {
     api.post<ApiResponse<Message>>(
       `/conversations/${conversationId}/messages`,
       {
-        content,
+        body: content,
         parentId,
         attachments,
       },

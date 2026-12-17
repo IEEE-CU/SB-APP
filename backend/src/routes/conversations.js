@@ -4,8 +4,15 @@ const Message = require("../models/Message");
 const Reaction = require("../models/Reaction");
 const Society = require("../models/Society");
 const User = require("../models/User");
+const Appointment = require("../models/Appointment");
 const { authenticate } = require("../middleware/auth");
 const { requirePermission } = require("../middleware/rbac");
+const {
+  selectAppointment,
+  isActive,
+  isSuper,
+  unitOf,
+} = require("../services/appointments");
 const { withLastMessages } = require("../utils/conversationPreview");
 
 const OBJECT_ID_PATTERN = /^[0-9a-fA-F]{24}$/;
@@ -55,7 +62,21 @@ router.get(
         return res.json({ success: true, count: 0, data: [] });
       }
 
-      const filter = { societyId, _id: { $ne: req.user._id } };
+      // Same rule as starting a conversation: the recipient must hold an
+      // active appointment in this unit.
+      const appointments = await Appointment.find({
+        society: societyId,
+        status: "approved",
+      })
+        .select("user status termStart termEnd")
+        .lean();
+      const recipientIds = [
+        ...new Set(
+          appointments.filter((a) => isActive(a)).map((a) => String(a.user)),
+        ),
+      ].filter((id) => id !== String(req.user._id));
+
+      const filter = { _id: { $in: recipientIds } };
       const term = typeof q === "string" ? q.trim() : "";
       if (term) filter.name = new RegExp(escapeRegex(term), "i");
 
@@ -125,12 +146,10 @@ router.post("/", async (req, res, next) => {
     let recipientId = body.recipientId;
     if (recipientId === undefined && Array.isArray(body.participantIds)) {
       if (body.participantIds.length !== 1) {
-        return res
-          .status(400)
-          .json({
-            success: false,
-            message: "Exactly one other participant is required",
-          });
+        return res.status(400).json({
+          success: false,
+          message: "Exactly one other participant is required",
+        });
       }
       recipientId = body.participantIds[0];
     }
@@ -154,15 +173,13 @@ router.post("/", async (req, res, next) => {
         .json({ success: false, message: "Invalid ID format." });
     }
     if (recipientId.toLowerCase() === callerId.toLowerCase()) {
-      return res
-        .status(400)
-        .json({
-          success: false,
-          message: "You cannot start a conversation with yourself",
-        });
+      return res.status(400).json({
+        success: false,
+        message: "You cannot start a conversation with yourself",
+      });
     }
 
-    const isAdmin = req.user.role === "ADMIN";
+    const isAdmin = Boolean(req.user.isSuperAdmin);
     const callerSocietyId = idOf(req.user.societyId);
     const targetSocietyId = body.societyId || callerSocietyId;
     if (!targetSocietyId) {
@@ -176,36 +193,37 @@ router.post("/", async (req, res, next) => {
       targetSocietyId.toLowerCase() !==
         String(callerSocietyId || "").toLowerCase()
     ) {
-      return res
-        .status(403)
-        .json({
-          success: false,
-          message: "Access restricted to your own society only.",
-        });
+      return res.status(403).json({
+        success: false,
+        message: "Access restricted to your own society only.",
+      });
     }
     if (!(await Society.exists({ _id: targetSocietyId }))) {
       return res
         .status(404)
         .json({ success: false, message: "Society not found" });
     }
-    const recipient = await User.findById(recipientId).select("role societyId");
+    const recipient = await User.findById(recipientId).select("_id");
     if (!recipient) {
       return res
         .status(404)
         .json({ success: false, message: "Recipient not found" });
     }
-    // The other participant must belong to the same society (administrators belong to none
-    // and may be messaged from any society).
-    if (
-      recipient.role !== "ADMIN" &&
-      idOf(recipient.societyId) !== String(targetSocietyId)
-    ) {
-      return res
-        .status(403)
-        .json({
-          success: false,
-          message: "The recipient is not a member of this society.",
-        });
+    // The other participant must hold an active appointment in the target society
+    // (or hold an active super admin appointment, which spans all societies).
+    const { active: recipientActive, chosen: recipientChosen } =
+      await selectAppointment(recipientId, String(targetSocietyId));
+    const recipientIsSuperAdmin = Boolean(
+      recipientChosen && isSuper(recipientChosen),
+    );
+    const recipientInSociety = recipientActive.some(
+      (a) => unitOf(a) === String(targetSocietyId),
+    );
+    if (!recipientIsSuperAdmin && !recipientInSociety) {
+      return res.status(403).json({
+        success: false,
+        message: "The recipient is not a member of this society.",
+      });
     }
 
     const userOneId =
@@ -256,13 +274,11 @@ router.get("/:id/messages", async (req, res, next) => {
       conversation.userTwoId.toString() === req.user._id.toString();
 
     if (!isParticipant) {
-      return res
-        .status(403)
-        .json({
-          success: false,
-          message:
-            "Access denied. You are not a participant in this conversation.",
-        });
+      return res.status(403).json({
+        success: false,
+        message:
+          "Access denied. You are not a participant in this conversation.",
+      });
     }
 
     const messages = await Message.find({
@@ -318,13 +334,11 @@ router.post("/:id/messages", async (req, res, next) => {
       conversation.userTwoId.toString() === req.user._id.toString();
 
     if (!isParticipant) {
-      return res
-        .status(403)
-        .json({
-          success: false,
-          message:
-            "Access denied. You are not a participant in this conversation.",
-        });
+      return res.status(403).json({
+        success: false,
+        message:
+          "Access denied. You are not a participant in this conversation.",
+      });
     }
 
     if (!body) {

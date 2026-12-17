@@ -17,7 +17,8 @@ const HARNESS_DB_NAME = "sbapp_integration";
 const MONGOD_VERSION = "7.0.24";
 
 // Test-only values (not used by any other configuration).
-const TEST_JWT_SECRET = "sbapp-integration-harness-secret-not-for-any-other-use";
+const TEST_JWT_SECRET =
+  "sbapp-integration-harness-secret-not-for-any-other-use";
 const TEST_PASSWORD = "Integration-Test-Pw-2026!"; // >= 15 chars (registration rule)
 
 // Users created for later integration tests. `society` refers to SOCIETIES.
@@ -25,35 +26,30 @@ const USERS = {
   admin: {
     email: "admin@integration.test",
     name: "Integration Admin",
-    role: "ADMIN",
     society: null,
-    roleName: "sb_faculty_advisor",
+    roleName: "sb_branch_counselor",
   },
   chairA: {
     email: "chair.a@integration.test",
     name: "Integration Chair A",
-    role: "OFFICE_BEARER",
     society: "A",
     roleName: "society_chair",
   },
   chairB: {
     email: "chair.b@integration.test",
     name: "Integration Chair B",
-    role: "OFFICE_BEARER",
     society: "B",
     roleName: "society_chair",
   },
   memberA: {
     email: "member.a@integration.test",
     name: "Integration Member A",
-    role: "OFFICE_BEARER",
     society: "A",
     roleName: "ieee_member",
   },
   loner: {
     email: "loner@integration.test",
     name: "Integration Loner",
-    role: "OFFICE_BEARER",
     society: null,
     roleName: null, // no society and no RBAC role
   },
@@ -70,8 +66,8 @@ const SOCIETIES = {
 // modules; members get hub view/create only.
 const ROLES = [
   {
-    name: "sb_faculty_advisor",
-    displayName: "SB Faculty Advisor",
+    name: "sb_branch_counselor",
+    displayName: "SB Branch Counselor",
     level: "super_admin",
     scope: "global",
   },
@@ -154,7 +150,7 @@ async function createFixtures(models) {
     Role,
     Permission,
     RolePermission,
-    UserRole,
+    Appointment,
     Channel,
     Conversation,
     ProjectReport,
@@ -204,24 +200,25 @@ async function createFixtures(models) {
   await grant("society_chair", chairGrants());
   await grant("ieee_member", MEMBER_GRANTS);
 
-  // Users + their RBAC assignment
+  // Users + their RBAC appointment
   const users = {};
   for (const [key, def] of Object.entries(USERS)) {
     users[key] = await User.create({
       email: def.email,
       password: TEST_PASSWORD,
       name: def.name,
-      role: def.role,
       societyId: def.society ? societies[def.society]._id : null,
     });
   }
   for (const [key, def] of Object.entries(USERS)) {
     if (!def.roleName) continue;
-    await UserRole.create({
+    await Appointment.create({
       user: users[key]._id,
       role: roles[def.roleName]._id,
       society: def.society ? societies[def.society]._id : null,
-      assignedBy: users.admin._id,
+      status: "approved",
+      proposedBy: users.admin._id,
+      approvedBy: users.admin._id,
     });
   }
 
@@ -256,16 +253,22 @@ async function createFixtures(models) {
   const id = (doc) => String(doc._id);
   return {
     societies: Object.fromEntries(
-      Object.entries(societies).map(([k, v]) => [k, { id: id(v), name: v.name }]),
+      Object.entries(societies).map(([k, v]) => [
+        k,
+        { id: id(v), name: v.name },
+      ]),
     ),
     users: Object.fromEntries(
       Object.entries(users).map(([k, v]) => [
         k,
-        { id: id(v), email: USERS[k].email, role: USERS[k].role },
+        { id: id(v), email: USERS[k].email },
       ]),
     ),
     channels: Object.fromEntries(
-      Object.entries(channels).map(([k, v]) => [k, { id: id(v), name: v.name }]),
+      Object.entries(channels).map(([k, v]) => [
+        k,
+        { id: id(v), name: v.name },
+      ]),
     ),
     reports: Object.fromEntries(
       Object.entries(reports).map(([k, v]) => [k, { id: id(v) }]),

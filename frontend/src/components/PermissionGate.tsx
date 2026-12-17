@@ -2,8 +2,9 @@ import { ReactNode } from "react";
 import { usePermissions } from "@/hooks/usePermissions";
 
 interface PermissionGateProps {
-  module: string;
+  module?: string;
   action?: string;
+  requireSuperAdmin?: boolean;
   children: ReactNode;
   fallback?: ReactNode;
 }
@@ -11,12 +12,16 @@ interface PermissionGateProps {
 export default function PermissionGate({
   module,
   action = "read",
+  requireSuperAdmin = false,
   children,
   fallback = null,
 }: PermissionGateProps) {
-  const { hasAccess } = usePermissions();
-  const allowed = hasAccess(module, action);
+  const { hasAccess, isSuperAdmin } = usePermissions();
+  const allowed = requireSuperAdmin
+    ? isSuperAdmin
+    : module
+      ? hasAccess(module, action)
+      : true;
 
   return allowed ? <>{children}</> : <>{fallback}</>;
 }
-

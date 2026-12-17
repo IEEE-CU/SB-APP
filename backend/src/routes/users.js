@@ -91,10 +91,16 @@ router.post(
       user.password = newPassword;
       await user.save();
       try {
-        const io = req.app && typeof req.app.get === "function" ? req.app.get("io") : null;
+        const io =
+          req.app && typeof req.app.get === "function"
+            ? req.app.get("io")
+            : null;
         if (io) disconnectUserSockets(io, user._id);
       } catch (socketError) {
-        console.error("Could not close the user's sockets after a password reset:", socketError.message);
+        console.error(
+          "Could not close the user's sockets after a password reset:",
+          socketError.message,
+        );
       }
 
       res.json({
@@ -114,10 +120,7 @@ router.post(
  */
 router.patch("/:id", async (req, res, next) => {
   try {
-    if (
-      req.user.role !== "ADMIN" &&
-      req.user._id.toString() !== req.params.id
-    ) {
+    if (!req.user.isSuperAdmin && req.user._id.toString() !== req.params.id) {
       return res.status(403).json({
         success: false,
         message: "Access denied: You can only update your own profile",
@@ -144,7 +147,6 @@ router.patch("/:id", async (req, res, next) => {
         id: user._id,
         email: user.email,
         name: user.name,
-        role: user.role,
         avatarUrl: user.avatarUrl,
         societyId: user.societyId,
       },

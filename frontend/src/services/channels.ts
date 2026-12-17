@@ -18,14 +18,20 @@ export const channelsService = {
 
   createChannel: (data: {
     name: string;
-    description?: string;
-    isPrivate?: boolean;
+    icon?: string;
+    type?: "chat" | "board";
+    categoryName?: string;
     societyId?: string;
   }) => api.post<ApiResponse<Channel>>("/channels", data),
 
   updateChannel: (
     channelId: string,
-    data: { name?: string; description?: string; isPrivate?: boolean },
+    data: {
+      name?: string;
+      icon?: string;
+      type?: "chat" | "board";
+      categoryName?: string;
+    },
   ) => api.put<ApiResponse<Channel>>(`/channels/${channelId}`, data),
 
   deleteChannel: (channelId: string) =>
@@ -33,6 +39,15 @@ export const channelsService = {
 
   getChannelMessages: (channelId: string) =>
     api.get<ApiResponse<Message[]>>(`/channels/${channelId}/messages`),
+
+  getMessageReplies: (messageId: string) =>
+    api.get<ApiResponse<Message[]>>(`/channels/messages/${messageId}/replies`),
+
+  sendMessageReply: (messageId: string, body: string) =>
+    api.post<ApiResponse<Message>>(`/channels/messages/${messageId}/replies`, {
+      body,
+      plainText: body,
+    }),
 
   sendChannelMessage: (
     channelId: string,

@@ -38,37 +38,64 @@ let lonelyToken;
 
 async function makeUser(label, { societyId = null, role = null } = {}) {
   const email = `dm-${label}-${RUN}@integration.test`;
-  const created = await target.registerAccount({ name: `Zed ${label}`, email, password: PASSWORD });
+  const created = await target.registerAccount({
+    name: `Zed ${label}`,
+    email,
+    password: PASSWORD,
+  });
   const body = await created.json();
   assert.equal(created.status, 201, JSON.stringify(body).slice(0, 160));
   const id = body.data.user.id;
   await withDatabase(target, async (db, ObjectId) => {
-    if (societyId) await db.collection("users").updateOne({ _id: new ObjectId(id) }, { $set: { societyId: new ObjectId(societyId) } });
+    if (societyId)
+      await db
+        .collection("users")
+        .updateOne(
+          { _id: new ObjectId(id) },
+          { $set: { societyId: new ObjectId(societyId) } },
+        );
     if (role) {
       const roleDoc = await db.collection("roles").findOne({ name: role });
-      await db.collection("userroles").insertOne({
-        user: new ObjectId(id), role: roleDoc._id, society: societyId ? new ObjectId(societyId) : null,
-        assignedBy: new ObjectId(users.admin.id), assignedAt: new Date(),
+      await db.collection("appointments").insertOne({
+        user: new ObjectId(id),
+        role: roleDoc._id,
+        society: societyId ? new ObjectId(societyId) : null,
+        status: "approved",
+        termStart: new Date(),
+        termEnd: null,
+        proposedBy: new ObjectId(users.admin.id),
+        approvedBy: new ObjectId(users.admin.id),
+        createdAt: new Date(),
+        updatedAt: new Date(),
       });
     }
   });
   return { id, email, name: `Zed ${label}`, token: body.data.token };
 }
 
-const list = (key, query = "") => session.request(key, "GET", `/conversations/recipients${query}`);
+const list = (key, query = "") =>
+  session.request(key, "GET", `/conversations/recipients${query}`);
 const names = (res) => res.body.data.map((u) => u.name);
 const ids = (res) => res.body.data.map((u) => u.id);
 
 before(async () => {
-  peerA = await makeUser("peerA", { societyId: A });
-  peerB = await makeUser("peerB", { societyId: B });
+  peerA = await makeUser("peerA", { societyId: A, role: "ieee_member" });
+  peerB = await makeUser("peerB", { societyId: B, role: "ieee_member" });
   roamer = await makeUser("roamer", { role: "ieee_member" });
   const emptySociety = await withDatabase(target, async (db) => {
     const now = new Date();
-    const inserted = await db.collection("societies").insertOne({ name: `DM empty ${RUN}`, shortName: `D${String(RUN).slice(-6)}`, createdAt: now, updatedAt: now });
+    const inserted = await db.collection("societies").insertOne({
+      name: `DM empty ${RUN}`,
+      shortName: `D${String(RUN).slice(-6)}`,
+      createdAt: now,
+      updatedAt: now,
+    });
     return String(inserted.insertedId);
   });
-  lonelyMember = await makeUser("lonely", { societyId: emptySociety, role: "ieee_member" });
+  lonelyMember = await makeUser("lonely", {
+    societyId: emptySociety,
+    role: "ieee_member",
+  });
   lonelyToken = lonelyMember.token;
 });
 
@@ -86,14 +113,24 @@ describe("the recipient list", () => {
   test("no one from another society, no administrator and no society-less account is listed", async () => {
     const res = await list("memberA");
 
-    for (const excluded of [users.chairB.id, peerB.id, users.admin.id, users.loner.id, roamer.id]) assert.ok(!ids(res).includes(excluded), excluded);
+    for (const excluded of [
+      users.chairB.id,
+      peerB.id,
+      users.admin.id,
+      users.loner.id,
+      roamer.id,
+    ])
+      assert.ok(!ids(res).includes(excluded), excluded);
     const other = await list("chairB");
     assert.deepEqual(ids(other).sort(), [peerB.id].sort());
   });
 
   test("a society id in the query string cannot widen or redirect the result", async () => {
     const asMember = await list("memberA", `?societyId=${B}`);
-    const withArray = await list("memberA", `?societyId[]=${B}&societyId[]=${A}`);
+    const withArray = await list(
+      "memberA",
+      `?societyId[]=${B}&societyId[]=${A}`,
+    );
     const forged = await list("memberA", `?societyId[$ne]=${A}`);
 
     for (const res of [asMember, withArray, forged]) {
@@ -105,14 +142,24 @@ describe("the recipient list", () => {
   test("each entry is { id, name } and nothing else; no e-mail, role, society or secret appears anywhere", async () => {
     const res = await list("memberA");
 
-    for (const entry of res.body.data) assert.deepEqual(Object.keys(entry).sort(), ["id", "name"]);
-    assert.equal(/@integration\.test|password|\$2[aby]\$|passwordChangedAt|societyId|role|token/i.test(res.text.replace(/"success"/g, "")), false, res.text.slice(0, 300));
+    for (const entry of res.body.data)
+      assert.deepEqual(Object.keys(entry).sort(), ["id", "name"]);
+    assert.equal(
+      /@integration\.test|password|\$2[aby]\$|passwordChangedAt|societyId|role|token/i.test(
+        res.text.replace(/"success"/g, ""),
+      ),
+      false,
+      res.text.slice(0, 300),
+    );
   });
 
   test("results are sorted by name", async () => {
     const res = await list("memberA");
 
-    assert.deepEqual(names(res), [...names(res)].sort((a, b) => a.localeCompare(b)));
+    assert.deepEqual(
+      names(res),
+      [...names(res)].sort((a, b) => a.localeCompare(b)),
+    );
   });
 });
 
@@ -163,9 +210,14 @@ describe("who may ask", () => {
   });
 
   test("an account holding the role but with no society is refused (no scope) and never sees the global directory", async () => {
-    const res = await session.request(null, "GET", "/conversations/recipients", {
-      headers: { Authorization: `Bearer ${roamer.token}` },
-    });
+    const res = await session.request(
+      null,
+      "GET",
+      "/conversations/recipients",
+      {
+        headers: { Authorization: `Bearer ${roamer.token}` },
+      },
+    );
 
     assert.equal(res.status, 403, res.text.slice(0, 160));
     assert.equal(res.text.includes("@integration.test"), false);
@@ -173,9 +225,14 @@ describe("who may ask", () => {
   });
 
   test("a member alone in their society gets an empty list", async () => {
-    const res = await session.request(null, "GET", "/conversations/recipients", {
-      headers: { Authorization: `Bearer ${lonelyToken}` },
-    });
+    const res = await session.request(
+      null,
+      "GET",
+      "/conversations/recipients",
+      {
+        headers: { Authorization: `Bearer ${lonelyToken}` },
+      },
+    );
 
     assert.equal(res.status, 200);
     assert.deepEqual(res.body.data, []);
@@ -198,21 +255,31 @@ describe("the user directory stays administrator-only", () => {
     for (const key of ["memberA", "chairA", "chairB", "loner"]) {
       const res = await session.request(key, "GET", "/users");
       assert.equal(res.status, 403, key);
-      assert.equal(res.text.includes("@integration.test"), false, `${key} received user data`);
+      assert.equal(
+        res.text.includes("@integration.test"),
+        false,
+        `${key} received user data`,
+      );
     }
     assert.equal((await session.request("admin", "GET", "/users")).status, 200);
   });
 });
 
 describe("starting a conversation is limited to the same scope, however the request is made", () => {
-  const start = (key, body) => session.request(key, "POST", "/conversations", { body });
-  const count = () => withDatabase(target, (db) => db.collection("conversations").countDocuments({}));
+  const start = (key, body) =>
+    session.request(key, "POST", "/conversations", { body });
+  const count = () =>
+    withDatabase(target, (db) =>
+      db.collection("conversations").countDocuments({}),
+    );
 
   test("a listed recipient can be messaged (the list and the creation rule agree)", async () => {
     const res = await start("memberA", { recipientId: peerA.id });
 
     assert.equal(res.status, 201, res.text.slice(0, 200));
-    const viaClientShape = await start("memberA", { participantIds: [peerA.id] });
+    const viaClientShape = await start("memberA", {
+      participantIds: [peerA.id],
+    });
     assert.equal(viaClientShape.status, 201);
     assert.equal(String(viaClientShape.body.data.id), String(res.body.data.id));
   });
@@ -230,13 +297,23 @@ describe("starting a conversation is limited to the same scope, however the requ
     ];
     for (const body of attempts) {
       const res = await start("memberA", body);
-      assert.ok([403, 404].includes(res.status), `${JSON.stringify(body)} -> ${res.status} ${res.text.slice(0, 120)}`);
+      assert.ok(
+        [403, 404].includes(res.status),
+        `${JSON.stringify(body)} -> ${res.status} ${res.text.slice(0, 120)}`,
+      );
     }
     assert.equal(await count(), before);
   });
 
   test("an unknown recipient is a 404 and a malformed one a 400", async () => {
-    assert.equal((await start("memberA", { recipientId: "64b7f8f2a1b2c3d4e5f6ffff" })).status, 404);
-    assert.equal((await start("memberA", { recipientId: "not-an-id" })).status, 400);
+    assert.equal(
+      (await start("memberA", { recipientId: "64b7f8f2a1b2c3d4e5f6ffff" }))
+        .status,
+      404,
+    );
+    assert.equal(
+      (await start("memberA", { recipientId: "not-an-id" })).status,
+      400,
+    );
   });
 });

@@ -3,7 +3,6 @@ import Layout from "@/components/layout/Layout";
 import AuthLayout from "@/components/layout/AuthLayout";
 import ProtectedRoute from "@/components/auth/ProtectedRoute";
 import LoginPage from "@/pages/auth/LoginPage";
-import RegisterPage from "@/pages/auth/RegisterPage";
 import ChangePasswordPage from "@/pages/auth/ChangePasswordPage";
 import DashboardPage from "@/pages/DashboardPage";
 import ProfilePage from "@/pages/ProfilePage";
@@ -27,80 +26,90 @@ import CommunityPage from "@/pages/community/CommunityPage";
 import CalendarPage from "@/pages/calendar/CalendarPage";
 import OpportunitiesPage from "@/pages/opportunities/OpportunitiesPage";
 import ChannelDetailPage from "@/pages/channels/ChannelDetailPage";
+import BoardsPage from "@/pages/boards/BoardsPage";
 import BoardDetailPage from "@/pages/boards/BoardDetailPage";
 import TasksPage from "@/pages/tasks/TasksPage";
 import UserManagementPage from "@/pages/admin/UserManagementPage";
 import UserDetailPage from "@/pages/admin/UserDetailPage";
+import OfficersPage from "@/pages/officers/OfficersPage";
 import LandingPage from "@/pages/LandingPage";
 import NotFoundPage from "@/pages/NotFoundPage";
 
-export const router = createBrowserRouter([
+export const router = createBrowserRouter(
+  [
+    {
+      path: "/",
+      element: <LandingPage />,
+    },
+    {
+      element: <AuthLayout />,
+      children: [{ path: "/login", element: <LoginPage /> }],
+    },
+    {
+      element: <Layout />,
+      children: [
+        {
+          element: <ProtectedRoute />,
+          children: [
+            { path: "/dashboard", element: <DashboardPage /> },
+            { path: "/profile", element: <ProfilePage /> },
+            { path: "/change-password", element: <ChangePasswordPage /> },
+            { path: "/societies", element: <SocietyListPage /> },
+            { path: "/societies/:slug", element: <SocietyDetailPage /> },
+            { path: "/events", element: <EventListPage /> },
+            { path: "/events/new", element: <EventFormPage /> },
+            { path: "/events/:slug", element: <EventDetailPage /> },
+            { path: "/events/:slug/edit", element: <EventFormPage /> },
+            { path: "/projects", element: <ProjectListPage /> },
+            { path: "/projects/new", element: <ProjectFormPage /> },
+            { path: "/projects/:slug", element: <ProjectDetailPage /> },
+            { path: "/projects/:slug/edit", element: <ProjectFormPage /> },
+            { path: "/reports", element: <ReportListPage /> },
+            { path: "/reports/ai-audit", element: <AiAuditPage /> },
+            { path: "/reports/new", element: <ReportFormPage /> },
+            { path: "/reports/:slug", element: <ReportDetailPage /> },
+            { path: "/reports/:slug/edit", element: <ReportFormPage /> },
+            { path: "/announcements", element: <AnnouncementListPage /> },
+            { path: "/announcements/new", element: <AnnouncementFormPage /> },
+            {
+              path: "/announcements/:slug",
+              element: <AnnouncementDetailPage />,
+            },
+            {
+              path: "/announcements/:slug/edit",
+              element: <AnnouncementFormPage />,
+            },
+            { path: "/community", element: <CommunityPage /> },
+            { path: "/channels/:slug", element: <ChannelDetailPage /> },
+            { path: "/boards", element: <BoardsPage /> },
+            { path: "/boards/:slug", element: <BoardDetailPage /> },
+            { path: "/tasks", element: <TasksPage /> },
+            { path: "/calendar", element: <CalendarPage /> },
+            { path: "/opportunities", element: <OpportunitiesPage /> },
+            { path: "*", element: <NotFoundPage /> },
+          ],
+        },
+        {
+          element: (
+            <ProtectedRoute requiredModule="members" requiredAction="view" />
+          ),
+          children: [{ path: "/officers", element: <OfficersPage /> }],
+        },
+        {
+          element: <ProtectedRoute requireSuperAdmin />,
+          children: [
+            { path: "/societies/new", element: <SocietyFormPage /> },
+            { path: "/societies/:slug/edit", element: <SocietyFormPage /> },
+            { path: "/admin/users", element: <UserManagementPage /> },
+            { path: "/admin/users/:id", element: <UserDetailPage /> },
+          ],
+        },
+      ],
+    },
+  ],
   {
-    path: "/",
-    element: <LandingPage />,
+    future: {
+      v7_relativeSplatPath: true,
+    },
   },
-  {
-    element: <AuthLayout />,
-    children: [
-      { path: "/login", element: <LoginPage /> },
-      { path: "/register", element: <RegisterPage /> },
-    ],
-  },
-  {
-    element: <Layout />,
-    children: [
-      {
-        element: <ProtectedRoute />,
-        children: [
-          { path: "/dashboard", element: <DashboardPage /> },
-          { path: "/profile", element: <ProfilePage /> },
-          { path: "/change-password", element: <ChangePasswordPage /> },
-          { path: "/societies", element: <SocietyListPage /> },
-          { path: "/societies/new", element: <SocietyFormPage /> },
-          { path: "/societies/:slug", element: <SocietyDetailPage /> },
-          { path: "/societies/:slug/edit", element: <SocietyFormPage /> },
-          { path: "/events", element: <EventListPage /> },
-          { path: "/events/new", element: <EventFormPage /> },
-          { path: "/events/:slug", element: <EventDetailPage /> },
-          { path: "/events/:slug/edit", element: <EventFormPage /> },
-          { path: "/projects", element: <ProjectListPage /> },
-          { path: "/projects/new", element: <ProjectFormPage /> },
-          { path: "/projects/:slug", element: <ProjectDetailPage /> },
-          { path: "/projects/:slug/edit", element: <ProjectFormPage /> },
-          { path: "/reports", element: <ReportListPage /> },
-          { path: "/reports/ai-audit", element: <AiAuditPage /> },
-          { path: "/reports/new", element: <ReportFormPage /> },
-          { path: "/reports/:slug", element: <ReportDetailPage /> },
-          { path: "/reports/:slug/edit", element: <ReportFormPage /> },
-          { path: "/announcements", element: <AnnouncementListPage /> },
-          { path: "/announcements/new", element: <AnnouncementFormPage /> },
-          { path: "/announcements/:slug", element: <AnnouncementDetailPage /> },
-          {
-            path: "/announcements/:slug/edit",
-            element: <AnnouncementFormPage />,
-          },
-          { path: "/community", element: <CommunityPage /> },
-          { path: "/channels/:slug", element: <ChannelDetailPage /> },
-          { path: "/boards/:slug", element: <BoardDetailPage /> },
-          { path: "/tasks", element: <TasksPage /> },
-          { path: "/calendar", element: <CalendarPage /> },
-          { path: "/opportunities", element: <OpportunitiesPage /> },
-          { path: "*", element: <NotFoundPage /> },
-        ],
-      },
-      {
-        element: (
-          <ProtectedRoute requiredModule="users" requiredAction="admin" />
-        ),
-        children: [
-          { path: "/admin/users", element: <UserManagementPage /> },
-          { path: "/admin/users/:id", element: <UserDetailPage /> },
-        ],
-      },
-    ],
-  },
-], {
-  future: {
-    v7_relativeSplatPath: true,
-  },
-});
+);

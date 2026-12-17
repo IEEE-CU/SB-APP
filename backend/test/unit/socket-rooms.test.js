@@ -80,7 +80,7 @@ beforeEach(() => {
     },
     // branch-wide role
     [OTHER_USER]: {
-      role: "sb_faculty_advisor",
+      role: "sb_branch_counselor",
       scope: { type: "global", societyId: null },
       permissions: { "community_hub:view": "full" },
     },
@@ -89,9 +89,10 @@ beforeEach(() => {
   realChannelFindById = Channel.findById;
   realConversationFindById = Conversation.findById;
   Channel.findById = async (id) =>
-    ({ [CH_A]: { _id: CH_A, societyId: SOC_A }, [CH_B]: { _id: CH_B, societyId: SOC_B } })[
-      id
-    ] || null;
+    ({
+      [CH_A]: { _id: CH_A, societyId: SOC_A },
+      [CH_B]: { _id: CH_B, societyId: SOC_B },
+    })[id] || null;
   Conversation.findById = async (id) =>
     id === CONV ? { _id: CONV, userOneId: USER, userTwoId: OTHER_USER } : null;
 });
@@ -142,7 +143,11 @@ function connect(userId, presence = freshPresence()) {
 
 // Handlers may be async; await whatever they return.
 const fire = async (socket, event, ...args) => {
-  assert.equal(typeof socket.handlers[event], "function", `no handler for ${event}`);
+  assert.equal(
+    typeof socket.handlers[event],
+    "function",
+    `no handler for ${event}`,
+  );
   return socket.handlers[event](...args);
 };
 
@@ -361,8 +366,16 @@ test("typing and canvas handlers tolerate missing payloads", async () => {
   const socket = connect(USER);
   await settle();
 
-  for (const event of ["typing:start", "typing:stop", "canvas:draw", "presence:heartbeat"]) {
-    await assert.doesNotReject(async () => fire(socket, event, undefined), event);
+  for (const event of [
+    "typing:start",
+    "typing:stop",
+    "canvas:draw",
+    "presence:heartbeat",
+  ]) {
+    await assert.doesNotReject(
+      async () => fire(socket, event, undefined),
+      event,
+    );
   }
 });
 
