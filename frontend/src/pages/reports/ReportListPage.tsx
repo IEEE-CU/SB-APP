@@ -13,7 +13,6 @@ import {
 } from "@/components/ui";
 import type { Column } from "@/components/ui/DataTable";
 import PermissionGate from "@/components/PermissionGate";
-import { usePermissions } from "@/hooks/usePermissions";
 import { usePagination } from "@/hooks/usePagination";
 import { slugify } from "@/utils/slug";
 import {
@@ -51,9 +50,6 @@ export default function ReportListPage() {
 
   const { page, limit, goToPage } = usePagination();
   const navigate = useNavigate();
-  const { hasAccess } = usePermissions();
-  const canCreate =
-    hasAccess("reports", "create") || hasAccess("reports", "write");
 
   const sortData = useCallback(
     (list: Report[], key: string, dir: "asc" | "desc") => {
@@ -198,7 +194,13 @@ export default function ReportListPage() {
         title="Reports"
         count={loading ? undefined : meta.totalItems}
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="w-48 sm:w-64">
+              <SearchInput
+                onSearch={setSearchQuery}
+                placeholder="Search reports..."
+              />
+            </div>
             <Button
               variant="secondary"
               size="sm"
@@ -217,31 +219,22 @@ export default function ReportListPage() {
         }
       />
 
-      {/* Compact filter & search bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          {REPORT_TYPES.map((t) => (
-            <button
-              key={t.value}
-              type="button"
-              onClick={() => setSelectedType(t.value)}
-              className={`h-8 px-3 rounded-md text-body-sm font-medium border whitespace-nowrap ${
-                selectedType === t.value
-                  ? "bg-primary text-white border-primary"
-                  : "bg-surface text-ink-secondary border-hairline hover:bg-surface-hover hover:text-ink"
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="w-full sm:w-64">
-          <SearchInput
-            onSearch={setSearchQuery}
-            placeholder="Search reports..."
-          />
-        </div>
+      {/* Compact filter bar */}
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+        {REPORT_TYPES.map((t) => (
+          <button
+            key={t.value}
+            type="button"
+            onClick={() => setSelectedType(t.value)}
+            className={`h-8 px-3 rounded-md text-body-sm font-medium border whitespace-nowrap ${
+              selectedType === t.value
+                ? "bg-primary text-white border-primary"
+                : "bg-surface text-ink-secondary border-hairline hover:bg-surface-hover hover:text-ink"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
       </div>
 
       {error ? (
@@ -278,13 +271,6 @@ export default function ReportListPage() {
                 searchQuery || selectedType !== "all"
                   ? "Try clearing your search or filter."
                   : "Financial, activity, and general reports will appear here."
-              }
-              action={
-                !searchQuery && selectedType === "all" && canCreate ? (
-                  <Button size="sm" onClick={() => navigate("/reports/new")}>
-                    New report
-                  </Button>
-                ) : undefined
               }
             />
           }

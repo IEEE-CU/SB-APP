@@ -362,20 +362,12 @@ export default function DashboardPage() {
             </div>
           ) : tasksState.items.length === 0 ? (
             <EmptyState
+              icon={<CheckSquare size={20} />}
               title="No open tasks"
               description={
                 taskSociety.status === "missing"
                   ? "Select a society workspace in the sidebar to view tasks."
                   : "You have no open tasks right now."
-              }
-              action={
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => navigate("/tasks")}
-                >
-                  Go to tasks
-                </Button>
               }
             />
           ) : (
@@ -439,6 +431,7 @@ export default function DashboardPage() {
             </div>
           ) : eventsState.items.length === 0 ? (
             <EmptyState
+              icon={<Calendar size={20} />}
               title="No upcoming events"
               description="Scheduled events for your branch will appear here."
               action={
@@ -519,6 +512,7 @@ export default function DashboardPage() {
             emptyState={
               <EmptyState
                 className="border-0 py-6"
+                icon={<FolderKanban size={20} />}
                 title="No recent projects"
                 description="Active branch and society projects will appear here."
                 action={

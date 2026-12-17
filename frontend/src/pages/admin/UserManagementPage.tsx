@@ -330,27 +330,26 @@ export default function UserManagementPage() {
         title="Users & roles"
         count={users.length}
         actions={
-          <Button
-            size="sm"
-            onClick={() => {
-              resetInviteForm();
-              setInviteOpen(true);
-            }}
-          >
-            <UserPlus size={14} />
-            Invite user
-          </Button>
+          <div className="flex items-center gap-2">
+            <div className="w-48 sm:w-64">
+              <SearchInput
+                onSearch={setSearchQuery}
+                placeholder="Search by name, email, or role..."
+              />
+            </div>
+            <Button
+              size="sm"
+              onClick={() => {
+                resetInviteForm();
+                setInviteOpen(true);
+              }}
+            >
+              <UserPlus size={14} />
+              Invite user
+            </Button>
+          </div>
         }
       />
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="w-full sm:w-72">
-          <SearchInput
-            onSearch={setSearchQuery}
-            placeholder="Search by name, email, or role..."
-          />
-        </div>
-      </div>
 
       {loading ? (
         <LoadingSpinner />

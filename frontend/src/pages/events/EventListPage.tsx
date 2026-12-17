@@ -13,7 +13,6 @@ import {
 } from "@/components/ui";
 import type { Column } from "@/components/ui/DataTable";
 import PermissionGate from "@/components/PermissionGate";
-import { usePermissions } from "@/hooks/usePermissions";
 import { usePagination } from "@/hooks/usePagination";
 import { slugify } from "@/utils/slug";
 import {
@@ -42,9 +41,6 @@ export default function EventListPage() {
 
   const { page, limit, goToPage } = usePagination();
   const navigate = useNavigate();
-  const { hasAccess } = usePermissions();
-  const canCreate =
-    hasAccess("events", "create") || hasAccess("events", "write");
 
   const sortData = useCallback(
     (list: Event[], key: string, dir: "asc" | "desc") => {
@@ -138,6 +134,7 @@ export default function EventListPage() {
       key: "eventType",
       header: "Type",
       sortable: true,
+      hideOnMobile: true,
       render: (item: Event) => (
         <span className="text-ink-secondary">
           {item.eventType || item.type || "—"}
@@ -168,6 +165,7 @@ export default function EventListPage() {
       key: "venue",
       header: "Location",
       sortable: true,
+      hideOnMobile: true,
       render: (item: Event) => (
         <span className="text-ink-secondary">
           {item.venue || item.location || "—"}
@@ -233,13 +231,6 @@ export default function EventListPage() {
                 searchQuery
                   ? "Try clearing your search query."
                   : "Branch and society events will appear here."
-              }
-              action={
-                !searchQuery && canCreate ? (
-                  <Button size="sm" onClick={() => navigate("/events/new")}>
-                    New event
-                  </Button>
-                ) : undefined
               }
             />
           }

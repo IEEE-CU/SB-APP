@@ -693,19 +693,12 @@ export default function CommunityPage() {
           <div className="flex-1 overflow-y-auto p-2.5 space-y-3">
             {activeTab === "channels" ? (
               channels.length === 0 ? (
-                <div className="py-6 px-2 text-center space-y-2">
-                  <p className="text-caption text-ink-muted">
-                    No channels yet.
-                  </p>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => setShowCreateChannel(true)}
-                  >
-                    <Plus size={13} />
-                    Create first channel
-                  </Button>
-                </div>
+                <EmptyState
+                  className="border-0 bg-transparent py-6"
+                  icon={<Hash size={18} />}
+                  title="No channels yet"
+                  description="Use New channel above to create one."
+                />
               ) : (
                 Object.entries(
                   channels.reduce(
@@ -1146,17 +1139,6 @@ export default function CommunityPage() {
                   channels.length === 0
                     ? "Create the first channel in this workspace to start collaborating."
                     : "Pick a channel or direct message from the left to view messages."
-                }
-                action={
-                  channels.length === 0 ? (
-                    <Button
-                      size="sm"
-                      onClick={() => setShowCreateChannel(true)}
-                    >
-                      <Plus size={14} />
-                      Create first channel
-                    </Button>
-                  ) : undefined
                 }
               />
             </div>

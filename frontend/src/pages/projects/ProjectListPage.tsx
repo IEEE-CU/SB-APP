@@ -13,7 +13,6 @@ import {
 } from "@/components/ui";
 import type { Column } from "@/components/ui/DataTable";
 import PermissionGate from "@/components/PermissionGate";
-import { usePermissions } from "@/hooks/usePermissions";
 import { usePagination } from "@/hooks/usePagination";
 import { slugify } from "@/utils/slug";
 import {
@@ -42,9 +41,6 @@ export default function ProjectListPage() {
 
   const { page, limit, goToPage } = usePagination();
   const navigate = useNavigate();
-  const { hasAccess } = usePermissions();
-  const canCreate =
-    hasAccess("projects", "create") || hasAccess("projects", "write");
 
   const sortData = useCallback(
     (list: Project[], key: string, dir: "asc" | "desc") => {
@@ -136,6 +132,7 @@ export default function ProjectListPage() {
       key: "category",
       header: "Category",
       sortable: true,
+      hideOnMobile: true,
       render: (item: Project) => (
         <span className="text-ink-secondary capitalize">
           {formatStatus(item.category)}
@@ -146,6 +143,7 @@ export default function ProjectListPage() {
       key: "sanctioningBody",
       header: "Sanctioning body",
       sortable: true,
+      hideOnMobile: true,
       render: (item: Project) => (
         <span className="text-ink-secondary">
           {item.sanctioningBody || "—"}
@@ -243,13 +241,6 @@ export default function ProjectListPage() {
                 searchQuery
                   ? "Try clearing your search query."
                   : "Technical projects, grants, and awards will appear here."
-              }
-              action={
-                !searchQuery && canCreate ? (
-                  <Button size="sm" onClick={() => navigate("/projects/new")}>
-                    New project
-                  </Button>
-                ) : undefined
               }
             />
           }

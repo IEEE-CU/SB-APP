@@ -13,7 +13,6 @@ import {
 } from "@/components/ui";
 import type { Column } from "@/components/ui/DataTable";
 import PermissionGate from "@/components/PermissionGate";
-import { usePermissions } from "@/hooks/usePermissions";
 import { usePagination } from "@/hooks/usePagination";
 import { slugify } from "@/utils/slug";
 import {
@@ -48,9 +47,6 @@ export default function AnnouncementListPage() {
 
   const { page, limit, goToPage } = usePagination();
   const navigate = useNavigate();
-  const { hasAccess } = usePermissions();
-  const canCreate =
-    hasAccess("announcements", "create") || hasAccess("announcements", "write");
 
   const loadAnnouncements = useCallback(async () => {
     setLoading(true);
@@ -105,6 +101,7 @@ export default function AnnouncementListPage() {
     {
       key: "targetAudience",
       header: "Audience",
+      hideOnMobile: true,
       render: (item: Announcement) => (
         <span className="text-ink-secondary capitalize">
           {formatStatus(item.targetAudience || "ALL")}
@@ -140,39 +137,38 @@ export default function AnnouncementListPage() {
         title="Announcements"
         count={loading ? undefined : meta.totalItems}
         actions={
-          <PermissionGate module="announcements" action="write">
-            <Button size="sm" onClick={() => navigate("/announcements/new")}>
-              <Plus size={14} />
-              <span>New announcement</span>
-            </Button>
-          </PermissionGate>
+          <div className="flex items-center gap-2">
+            <div className="w-48 sm:w-64">
+              <SearchInput
+                onSearch={setSearchQuery}
+                placeholder="Search announcements..."
+              />
+            </div>
+            <PermissionGate module="announcements" action="write">
+              <Button size="sm" onClick={() => navigate("/announcements/new")}>
+                <Plus size={14} />
+                <span>New announcement</span>
+              </Button>
+            </PermissionGate>
+          </div>
         }
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          {PRIORITIES.map((p) => (
-            <button
-              key={p.value}
-              type="button"
-              onClick={() => setSelectedPriority(p.value)}
-              className={`h-8 px-3 rounded-md text-body-sm font-medium border whitespace-nowrap ${
-                selectedPriority === p.value
-                  ? "bg-primary text-white border-primary"
-                  : "bg-surface text-ink-secondary border-hairline hover:bg-surface-hover hover:text-ink"
-              }`}
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="w-full sm:w-64">
-          <SearchInput
-            onSearch={setSearchQuery}
-            placeholder="Search announcements..."
-          />
-        </div>
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+        {PRIORITIES.map((p) => (
+          <button
+            key={p.value}
+            type="button"
+            onClick={() => setSelectedPriority(p.value)}
+            className={`h-8 px-3 rounded-md text-body-sm font-medium border whitespace-nowrap ${
+              selectedPriority === p.value
+                ? "bg-primary text-white border-primary"
+                : "bg-surface text-ink-secondary border-hairline hover:bg-surface-hover hover:text-ink"
+            }`}
+          >
+            {p.label}
+          </button>
+        ))}
       </div>
 
       {error ? (
@@ -206,16 +202,6 @@ export default function AnnouncementListPage() {
                 searchQuery || selectedPriority !== "all"
                   ? "Try clearing your search or filter."
                   : "Branch and society notices will appear here."
-              }
-              action={
-                !searchQuery && selectedPriority === "all" && canCreate ? (
-                  <Button
-                    size="sm"
-                    onClick={() => navigate("/announcements/new")}
-                  >
-                    New announcement
-                  </Button>
-                ) : undefined
               }
             />
           }
