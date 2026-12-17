@@ -101,12 +101,22 @@ export function PropertyChip({
     };
   }, [isOpen, updatePosition]);
 
+  const wasOpenRef = useRef(false);
+  const closedByPointerRef = useRef(false);
+
   const close = useCallback(() => {
     setOpen(false);
-    requestAnimationFrame(() => {
-      triggerRef.current?.focus();
-    });
   }, [setOpen]);
+
+  // Give focus back to the chip when the popover closes, unless the user
+  // clicked somewhere else on purpose.
+  useEffect(() => {
+    if (wasOpenRef.current && !isOpen && !closedByPointerRef.current) {
+      triggerRef.current?.focus();
+    }
+    if (!isOpen) closedByPointerRef.current = false;
+    wasOpenRef.current = isOpen;
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -127,6 +137,7 @@ export function PropertyChip({
       ) {
         return;
       }
+      closedByPointerRef.current = true;
       setOpen(false);
     };
 
