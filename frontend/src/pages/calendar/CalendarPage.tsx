@@ -89,6 +89,9 @@ export default function CalendarPage() {
 
   const [selectedEvent, setSelectedEvent] =
     useState<UnifiedCalendarEvent | null>(null);
+  const [selectedDayKey, setSelectedDayKey] = useState<string>(() =>
+    toLocalDateKey(new Date()),
+  );
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [creating, setCreating] = useState(false);
 
@@ -353,15 +356,16 @@ export default function CalendarPage() {
           }
         />
       ) : viewMode === "month" ? (
-        <div className="bg-surface border border-hairline rounded-md overflow-x-auto">
-          <div className="min-w-[640px]">
+        <div className="space-y-3">
+          <div className="bg-surface border border-hairline rounded-md overflow-hidden">
             <div className="grid grid-cols-7 border-b border-hairline bg-canvas-soft text-center">
               {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => (
                 <div
                   key={day}
                   className="py-2 text-caption font-medium text-ink-muted"
                 >
-                  {day}
+                  <span className="sm:hidden">{day.slice(0, 1)}</span>
+                  <span className="hidden sm:inline">{day}</span>
                 </div>
               ))}
             </div>
@@ -371,13 +375,21 @@ export default function CalendarPage() {
                 const cellDateKey = toLocalDateKey(cell.date);
                 const cellEvents = eventsByDate[cellDateKey] || [];
                 const isToday = cellDateKey === todayKey;
+                const isSelected = cellDateKey === selectedDayKey;
 
                 return (
                   <div
                     key={idx}
-                    className={`min-h-[96px] p-1.5 flex flex-col group ${
+                    onClick={() => setSelectedDayKey(cellDateKey)}
+                    className={`min-h-[52px] sm:min-h-[96px] p-1 sm:p-1.5 flex flex-col group min-w-0 cursor-pointer sm:cursor-default ${
                       cell.isCurrentMonth ? "bg-surface" : "bg-canvas-soft/60"
-                    } ${isToday ? "ring-1 ring-inset ring-primary/40 bg-primary-soft/30" : ""}`}
+                    } ${
+                      isToday
+                        ? "ring-1 ring-inset ring-primary/40 bg-primary-soft/30"
+                        : isSelected
+                          ? "ring-1 ring-inset ring-primary/50 sm:ring-0"
+                          : ""
+                    }`}
                   >
                     <div className="flex justify-between items-center mb-1">
                       <span
@@ -395,8 +407,11 @@ export default function CalendarPage() {
                       {canCreate && (
                         <button
                           type="button"
-                          onClick={() => openCreateModalForDate(cell.date)}
-                          className="opacity-0 group-hover:opacity-100 p-0.5 text-ink-muted hover:text-primary"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openCreateModalForDate(cell.date);
+                          }}
+                          className="hidden sm:inline-flex opacity-0 group-hover:opacity-100 p-0.5 text-ink-muted hover:text-primary"
                           title="Add event on this date"
                           aria-label={`Add event on ${cellDateKey}`}
                         >
@@ -405,7 +420,25 @@ export default function CalendarPage() {
                       )}
                     </div>
 
-                    <div className="flex-1 space-y-1 overflow-y-auto max-h-[76px] no-scrollbar">
+                    {/* Mobile: dots + short count */}
+                    {cellEvents.length > 0 && (
+                      <div className="flex sm:hidden items-center gap-0.5 flex-wrap mt-auto pt-0.5">
+                        {cellEvents.slice(0, 3).map((evt) => (
+                          <span
+                            key={`${evt.source}-${evt.id}`}
+                            className="w-1.5 h-1.5 rounded-full bg-primary shrink-0"
+                          />
+                        ))}
+                        {cellEvents.length > 3 && (
+                          <span className="text-[10px] leading-none text-ink-muted tabular-nums">
+                            +{cellEvents.length - 3}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Desktop: full event chips */}
+                    <div className="hidden sm:block flex-1 space-y-1 overflow-y-auto max-h-[76px] no-scrollbar">
                       {cellEvents.map((evt) => (
                         <button
                           type="button"
@@ -428,6 +461,68 @@ export default function CalendarPage() {
                 );
               })}
             </div>
+          </div>
+
+          {/* Mobile day agenda */}
+          <div className="sm:hidden bg-surface border border-hairline rounded-md overflow-hidden">
+            <div className="flex items-center justify-between px-3 py-2 border-b border-hairline bg-canvas-soft">
+              <div className="flex items-baseline gap-2">
+                <span className="text-body-sm font-semibold text-ink">
+                  {formatDate(selectedDayKey)}
+                </span>
+                <span className="text-caption text-ink-muted tabular-nums">
+                  {(eventsByDate[selectedDayKey] || []).length}
+                </span>
+              </div>
+              {canCreate && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setNewDate(selectedDayKey);
+                    setShowCreateModal(true);
+                  }}
+                >
+                  <Plus size={13} />
+                  Add
+                </Button>
+              )}
+            </div>
+            {(eventsByDate[selectedDayKey] || []).length === 0 ? (
+              <p className="px-3 py-4 text-center text-caption text-ink-muted">
+                No scheduled items for this day.
+              </p>
+            ) : (
+              <div className="divide-y divide-hairline">
+                {(eventsByDate[selectedDayKey] || []).map((evt) => {
+                  const sourceKey = evt.source || "CalendarEvent";
+                  const meta = SOURCE_META[sourceKey] || {
+                    label: sourceKey,
+                    badgeVariant: "neutral" as const,
+                  };
+                  return (
+                    <button
+                      key={`${evt.source}-${evt.id}`}
+                      type="button"
+                      onClick={() => setSelectedEvent(evt)}
+                      className="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-surface-hover"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-body-sm font-medium text-ink truncate">
+                          {evt.title}
+                        </p>
+                        {(evt.time || evt.venue) && (
+                          <p className="text-caption text-ink-muted truncate">
+                            {[evt.time, evt.venue].filter(Boolean).join(" · ")}
+                          </p>
+                        )}
+                      </div>
+                      <Badge variant={meta.badgeVariant}>{meta.label}</Badge>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       ) : filteredEvents.length === 0 ? (
