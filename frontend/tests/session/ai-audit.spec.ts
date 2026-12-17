@@ -111,7 +111,7 @@ test.describe("AI audit page", () => {
     ).toBeVisible({ timeout: 20_000 });
 
     status = 429;
-    await page.getByRole("button", { name: /Re-Audit/ }).click();
+    await page.getByRole("button", { name: /Re-audit/i }).click();
     await expect(
       page.getByText("Too many AI audit requests. Please try again later."),
     ).toBeVisible({ timeout: 20_000 });

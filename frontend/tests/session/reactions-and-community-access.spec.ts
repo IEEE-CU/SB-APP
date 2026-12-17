@@ -198,9 +198,7 @@ test.describe("Community for a non-administrator", () => {
     await expect(
       page.getByRole("button", { name: /general/ }).first(),
     ).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText("Failed to load community chat")).toHaveCount(
-      0,
-    );
+    await expect(page.getByText("Could not load chat")).toHaveCount(0);
     await expectDelivery(wire, probe, channelId, "member joined their channel");
     expect(joinPackets(wire).length).toBeGreaterThan(0);
     expect(
@@ -276,12 +274,10 @@ test.describe("Community for a non-administrator", () => {
 
     await page.goto("/community");
 
-    await expect(page.getByText("Welcome to the Community Hub")).toBeVisible({
+    await expect(page.getByText("Nothing open yet")).toBeVisible({
       timeout: 20_000,
     });
-    await expect(page.getByText("Failed to load community chat")).toHaveCount(
-      0,
-    );
+    await expect(page.getByText("Could not load chat")).toHaveCount(0);
     await expect(page.getByText(/Unexpected Application Error/i)).toHaveCount(
       0,
     );
