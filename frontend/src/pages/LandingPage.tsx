@@ -712,7 +712,7 @@ function Modules() {
         <div
           role="tablist"
           aria-label="Modules"
-          className="flex gap-1.5 overflow-x-auto lg:flex-col lg:overflow-visible"
+          className="flex flex-wrap gap-1.5 lg:flex-col"
         >
           {MODULES.map((item) => (
             <button
@@ -765,7 +765,7 @@ function Modules() {
             ))}
           </ul>
         </div>
-        <div className="flex flex-col justify-center rounded-xl bg-canvas-soft p-4">
+        <div className="flex flex-col justify-start rounded-xl bg-canvas-soft p-4">
           <ModulePanel module={selected} />
           <p className="mt-3 text-center text-caption text-ink-muted">
             Sample data
@@ -850,17 +850,17 @@ export default function LandingPage() {
 
       <main>
         <section className={glow}>
-          <div className="mx-auto max-w-6xl px-4 pb-16 pt-14 text-center sm:px-8 sm:pt-20">
-            <h1 className="mx-auto max-w-4xl text-balance text-[40px] font-bold leading-[1.05] tracking-tight sm:text-[64px]">
+          <div className="mx-auto max-w-6xl px-4 pb-12 pt-10 text-center sm:px-8 sm:pt-14">
+            <h1 className="mx-auto max-w-4xl text-balance text-[40px] font-bold leading-[1.05] tracking-tight sm:text-[56px]">
               Your branch&apos;s work,{" "}
               <span className="text-primary">one workspace per unit</span>
             </h1>
-            <p className="mx-auto mt-5 max-w-2xl text-[17px] leading-relaxed text-ink-secondary sm:text-[19px]">
+            <p className="mx-auto mt-4 max-w-2xl text-[17px] leading-relaxed text-ink-secondary sm:text-[19px]">
               Events, reports, tasks and chat for every IEEE society, chapter
               and affinity group, with access that follows each officer&apos;s
               term.
             </p>
-            <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
               <Link
                 to={entry}
                 className="inline-flex h-12 items-center gap-2 rounded-full bg-primary px-7 text-[15px] font-semibold text-on-primary hover:opacity-90"
@@ -870,7 +870,7 @@ export default function LandingPage() {
               </Link>
               <a
                 href="#features"
-                className="inline-flex h-12 items-center rounded-full border border-hairline bg-surface px-7 text-[15px] font-semibold hover:bg-surface-hover"
+                className="inline-flex h-12 items-center rounded-full border border-ink-faint bg-surface px-7 text-[15px] font-semibold hover:bg-surface-hover"
               >
                 See how it works
               </a>
@@ -878,7 +878,7 @@ export default function LandingPage() {
             <p className="mt-3 text-body-sm text-ink-muted">
               Accounts are issued by your branch administrators.
             </p>
-            <div className="mt-12 text-left">
+            <div className="mt-8 text-left">
               <HeroApp />
             </div>
           </div>
@@ -887,8 +887,7 @@ export default function LandingPage() {
         <section id="features" className="scroll-mt-16">
           <div className="mx-auto max-w-6xl px-4 py-20 sm:px-8">
             <h2 className="text-center text-[34px] font-bold tracking-tight sm:text-[44px]">
-              Powerful <span className="text-primary">tools</span> for every
-              need
+              Everything a <span className="text-primary">unit</span> needs
             </h2>
             <p className="mx-auto mt-3 max-w-xl text-center text-[16px] text-ink-secondary">
               Each module works on its own or together with the rest of the
@@ -931,7 +930,7 @@ export default function LandingPage() {
         </section>
 
         <section id="why" className="scroll-mt-16 border-t border-hairline">
-          <div className="mx-auto max-w-4xl px-4 py-20 sm:px-8">
+          <div className="mx-auto max-w-6xl px-4 py-20 sm:px-8">
             <h2 className="text-center text-[34px] font-bold tracking-tight sm:text-[44px]">
               Replace the paper trail
             </h2>
