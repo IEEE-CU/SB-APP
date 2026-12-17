@@ -179,10 +179,13 @@ async function runLauncher() {
     );
   const resolvedReady = path.resolve(readyFile);
   if (
-    path.dirname(resolvedReady).toLowerCase() !== path.resolve(tmp).toLowerCase() ||
+    path.dirname(resolvedReady).toLowerCase() !==
+      path.resolve(tmp).toLowerCase() ||
     !/^sb-app-integration-.+\.ready$/.test(path.basename(resolvedReady))
   ) {
-    refuse("--ready-file must be sb-app-integration-*.ready inside the OS temp directory.");
+    refuse(
+      "--ready-file must be sb-app-integration-*.ready inside the OS temp directory.",
+    );
   }
   if (fs.existsSync(resolvedReady)) {
     refuse("the ready-file already exists; a unique path is required per run.");
@@ -204,7 +207,9 @@ async function runLauncher() {
   const dropped = Object.keys(process.env)
     .filter((k) => !CHILD_ENV_ALLOWLIST.includes(k.toUpperCase()))
     .filter((k) =>
-      /^(MONGO|JWT|ENABLE_CLUSTER|SCHEDULER|WEB_CONCURRENCY|FRONTEND_URL|AZURE|GEMINI|EMAIL|SMTP|PDF|BACKUP|UPLOAD|DB_|TEST_|NODE_OPTIONS|NODE_TLS|PORT|NODE_ENV)/i.test(k),
+      /^(MONGO|JWT|ENABLE_CLUSTER|SCHEDULER|WEB_CONCURRENCY|FRONTEND_URL|AZURE|GEMINI|EMAIL|SMTP|PDF|BACKUP|UPLOAD|DB_|TEST_|NODE_OPTIONS|NODE_TLS|PORT|NODE_ENV)/i.test(
+        k,
+      ),
     );
   log(
     `preconditions ok; ready-file=${path.basename(resolvedReady)}; ` +
@@ -318,7 +323,10 @@ async function runChild() {
       } else if (state.server && state.server.listening) {
         await new Promise((resolve) => state.server.close(() => resolve()));
       }
-      if (state.server && typeof state.server.closeAllConnections === "function") {
+      if (
+        state.server &&
+        typeof state.server.closeAllConnections === "function"
+      ) {
         state.server.closeAllConnections();
       }
     });
@@ -360,7 +368,9 @@ async function runChild() {
     shutdown("uncaught exception", 71);
   });
   process.on("unhandledRejection", (error) => {
-    logError(`unhandled rejection: ${error && error.message ? error.message : error}`);
+    logError(
+      `unhandled rejection: ${error && error.message ? error.message : error}`,
+    );
     shutdown("unhandled rejection", 71);
   });
 
@@ -372,9 +382,13 @@ async function runChild() {
   try {
     // ---- re-validate preconditions inside the child ---------------------
     if (!readyFile || !binaryPath) {
-      return await fail("missing launcher parameters (run through the launcher)");
+      return await fail(
+        "missing launcher parameters (run through the launcher)",
+      );
     }
-    if (Object.keys(process.env).some((k) => k.toUpperCase() === "MONGODB_URI")) {
+    if (
+      Object.keys(process.env).some((k) => k.toUpperCase() === "MONGODB_URI")
+    ) {
       return await fail("MONGODB_URI leaked into the isolated environment");
     }
     if (fs.existsSync(path.join(process.cwd(), ".env"))) {
@@ -408,8 +422,14 @@ async function runChild() {
     const uri = state.mongod.getUri(HARNESS_DB_NAME);
     const parsed = new URL(uri);
     const dbName = decodeURIComponent(parsed.pathname.replace(/^\//, ""));
-    if (parsed.hostname !== HARNESS_HOST || !parsed.port || dbName !== HARNESS_DB_NAME) {
-      return await fail("the disposable database is not bound to the expected loopback target");
+    if (
+      parsed.hostname !== HARNESS_HOST ||
+      !parsed.port ||
+      dbName !== HARNESS_DB_NAME
+    ) {
+      return await fail(
+        "the disposable database is not bound to the expected loopback target",
+      );
     }
     log(`disposable database on ${parsed.hostname}:${parsed.port}/${dbName}`);
 
@@ -461,7 +481,9 @@ async function runChild() {
       );
     }
     if (!state.io || state.io.httpServer !== state.server) {
-      return await fail("Socket.IO is not attached to the loopback HTTP server");
+      return await fail(
+        "Socket.IO is not attached to the loopback HTTP server",
+      );
     }
     if (state.mongoose.connection.name !== HARNESS_DB_NAME) {
       return await fail("the application connected to an unexpected database");
@@ -478,7 +500,7 @@ async function runChild() {
       Role: model("Role"),
       Permission: model("Permission"),
       RolePermission: model("RolePermission"),
-      UserRole: model("UserRole"),
+      Appointment: model("Appointment"),
       Channel: model("Channel"),
       Conversation: model("Conversation"),
       ProjectReport: model("ProjectReport"),
@@ -489,7 +511,9 @@ async function runChild() {
     await sleep(1500);
 
     // ---- 7. loopback health check, then readiness -----------------------
-    const health = await fetch(`http://${HARNESS_HOST}:${HARNESS_PORT}/api/v1/health`);
+    const health = await fetch(
+      `http://${HARNESS_HOST}:${HARNESS_PORT}/api/v1/health`,
+    );
     const healthBody = await health.json();
     if (health.status !== 200 || healthBody.db !== "connected") {
       return await fail(`health check failed (status ${health.status})`);
@@ -501,7 +525,11 @@ async function runChild() {
       host: HARNESS_HOST,
       port: HARNESS_PORT,
       baseUrl: `http://${HARNESS_HOST}:${HARNESS_PORT}`,
-      database: { host: parsed.hostname, port: Number(parsed.port), name: dbName },
+      database: {
+        host: parsed.hostname,
+        port: Number(parsed.port),
+        name: dbName,
+      },
       startedAt: new Date().toISOString(),
       fixtures,
       backgroundJobs: {
@@ -529,7 +557,9 @@ function installBackgroundJobStubs(counters) {
     try {
       return require.resolve(name, { paths: [BACKEND_ROOT] });
     } catch (error) {
-      throw new Error(`cannot resolve "${name}" for stubbing: ${error.message}`);
+      throw new Error(
+        `cannot resolve "${name}" for stubbing: ${error.message}`,
+      );
     }
   };
 
@@ -537,14 +567,18 @@ function installBackgroundJobStubs(counters) {
   const cronPath = modulePath("node-cron");
   for (const resolved of [axiosPath, cronPath]) {
     if (require.cache[resolved]) {
-      throw new Error(`"${resolved}" is already loaded; refusing to continue without a reliable stub`);
+      throw new Error(
+        `"${resolved}" is already loaded; refusing to continue without a reliable stub`,
+      );
     }
   }
 
   const blocked = (what) => {
     counters.blockedHttpRequests += 1;
     return Promise.reject(
-      new Error(`TEST-SAFETY: outbound HTTP is blocked by the integration harness (${what})`),
+      new Error(
+        `TEST-SAFETY: outbound HTTP is blocked by the integration harness (${what})`,
+      ),
     );
   };
   const axiosStub = new Proxy(function axios() {}, {
@@ -556,7 +590,10 @@ function installBackgroundJobStubs(counters) {
       }
       if (prop === "isAxiosError") return () => false;
       if (prop === "__esModule") return false;
-      return (...args) => blocked(`axios.${String(prop)}(${typeof args[0] === "string" ? "url" : "..."})`);
+      return (...args) =>
+        blocked(
+          `axios.${String(prop)}(${typeof args[0] === "string" ? "url" : "..."})`,
+        );
     },
   });
 
@@ -589,10 +626,14 @@ function installBackgroundJobStubs(counters) {
   );
   const fromServer = Module.createRequire(path.join(SRC_ROOT, "server.js"));
   if (fromScraper("axios") !== axiosStub) {
-    throw new Error("axios stub does not cover the module imported by the scraper");
+    throw new Error(
+      "axios stub does not cover the module imported by the scraper",
+    );
   }
   if (fromServer("node-cron") !== cronStub) {
-    throw new Error("node-cron stub does not cover the module imported by the server");
+    throw new Error(
+      "node-cron stub does not cover the module imported by the server",
+    );
   }
 }
 
@@ -602,10 +643,17 @@ function installLoopbackListener(state) {
   express.application.listen = function listenOnLoopbackOnly(...args) {
     const callback = args.find((a) => typeof a === "function");
     if (Number(args[0]) !== HARNESS_PORT) {
-      throw new Error(`unexpected listen port ${String(args[0])}; only ${HARNESS_PORT} is allowed`);
+      throw new Error(
+        `unexpected listen port ${String(args[0])}; only ${HARNESS_PORT} is allowed`,
+      );
     }
     // Always add the host; production listener code is not changed.
-    const server = originalListen.call(this, HARNESS_PORT, HARNESS_HOST, callback);
+    const server = originalListen.call(
+      this,
+      HARNESS_PORT,
+      HARNESS_HOST,
+      callback,
+    );
     state.server = server;
     return server;
   };
