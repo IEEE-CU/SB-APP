@@ -223,7 +223,9 @@ const attachScope = (fieldName = "society") => {
           !["POST", "PUT", "PATCH", "DELETE"].includes(req.method))
       ) {
         req.scopeFilter = {};
-      } else if (userScope.societyId) {
+      } else if (userScope.type !== "none" && userScope.societyId) {
+        // A role whose scope is "none" never reaches a unit's data, even when
+        // the appointment names one.
         req.scopeFilter = { [fieldName]: userScope.societyId };
       } else {
         req.scopeFilter = { [fieldName]: "000000000000000000000000" };
