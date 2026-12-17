@@ -2,7 +2,9 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
+  ArrowRight,
   CalendarDays,
+  Check,
   CheckSquare,
   FileText,
   FolderKanban,
@@ -14,7 +16,6 @@ import {
 } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
 import { useThemeStore } from "@/store/themeStore";
-import Button from "@/components/ui/Button";
 
 const MONTHS = [
   "Aug",
@@ -88,25 +89,6 @@ const POSITIONS: {
     name: "Member",
     summary: "Sees their own unit and takes part in chat.",
     levels: ["View", "None", "None", "View", "Post", "None"],
-  },
-];
-
-const STEPS: { title: string; text: string }[] = [
-  {
-    title: "Report your officers",
-    text: "The chair adds each officer with a position and a term. The faculty advisor approves.",
-  },
-  {
-    title: "Plan the year",
-    text: "Create events and projects for your unit and put them on the calendar.",
-  },
-  {
-    title: "Share the work",
-    text: "Assign tasks, post announcements and talk in the unit's channels.",
-  },
-  {
-    title: "Report and hand over",
-    text: "Submit reports for approval. When a term ends, access ends with it.",
   },
 ];
 
@@ -373,354 +355,675 @@ function PositionLens() {
   );
 }
 
-function SampleCard({
-  className = "",
-  icon,
-  title,
-  text,
-  children,
-}: {
-  className?: string;
+type ModuleKey =
+  "events" | "reports" | "tasks" | "chat" | "announcements" | "projects";
+
+const MODULES: {
+  key: ModuleKey;
+  name: string;
   icon: ReactNode;
-  title: string;
   text: string;
+  features: string[];
+}[] = [
+  {
+    key: "events",
+    name: "Events",
+    icon: <CalendarDays size={20} />,
+    text: "Plan an event once and keep everything about it in one record.",
+    features: [
+      "Venue, speakers, date and description in one place",
+      "Drafts stay private until you publish",
+      "Shown on the unit calendar automatically",
+    ],
+  },
+  {
+    key: "reports",
+    name: "Reports",
+    icon: <FileText size={20} />,
+    text: "Write the report in the app and send it to your faculty advisor.",
+    features: [
+      "Written next to the event it describes",
+      "Approved by the unit's faculty advisor",
+      "Authors cannot approve their own report",
+    ],
+  },
+  {
+    key: "tasks",
+    name: "Tasks and boards",
+    icon: <CheckSquare size={20} />,
+    text: "Hand out work to officers and follow it from start to finish.",
+    features: [
+      "Assign a task to an officer with a due date",
+      "List and board views of the same work",
+      "A personal My Tasks page for each officer",
+    ],
+  },
+  {
+    key: "chat",
+    name: "Chat",
+    icon: <MessageSquare size={20} />,
+    text: "Channels and direct messages that stay inside the unit.",
+    features: [
+      "Channels for the unit and for each project",
+      "Direct messages between officers",
+      "Only people in the unit can read them",
+    ],
+  },
+  {
+    key: "announcements",
+    name: "Announcements",
+    icon: <Megaphone size={20} />,
+    text: "Tell the whole unit something, or only its officers.",
+    features: [
+      "Post to everyone in the unit or to officers only",
+      "Pin the ones that matter this week",
+      "Branch-wide announcements reach every unit",
+    ],
+  },
+  {
+    key: "projects",
+    name: "Projects",
+    icon: <FolderKanban size={20} />,
+    text: "Keep sanctioned projects and their funding in one list.",
+    features: [
+      "Funding body, amount and status for each project",
+      "Link events and reports to the project",
+      "Filter by status and category",
+    ],
+  },
+];
+
+const frame = "rounded-xl border border-hairline bg-surface";
+
+function Pill({
+  children,
+  tone = "muted",
+}: {
   children: ReactNode;
+  tone?: "muted" | "primary" | "solid";
 }) {
+  const classes = {
+    muted: "bg-canvas-soft text-ink-muted",
+    primary: "bg-primary-soft text-primary",
+    solid: "bg-primary text-on-primary",
+  }[tone];
   return (
-    <div
-      className={`flex flex-col rounded-xl border border-hairline bg-surface p-5 ${className}`}
+    <span
+      className={`rounded-md px-2 py-0.5 text-caption font-medium ${classes}`}
     >
-      <div className="flex items-center gap-2.5">
-        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary-soft text-primary">
-          {icon}
-        </span>
-        <h3 className="text-[16px] font-semibold">{title}</h3>
+      {children}
+    </span>
+  );
+}
+
+function ModulePanel({ module }: { module: ModuleKey }) {
+  if (module === "events") {
+    return (
+      <ul className={`${frame} divide-y divide-hairline`}>
+        {[
+          ["Technical talk", "12 Feb, Seminar hall", "Published"],
+          ["Branch orientation", "3 Mar, Auditorium", "Draft"],
+          ["Workshop series", "21 Mar, Lab 2", "Draft"],
+        ].map(([name, meta, status]) => (
+          <li
+            key={name}
+            className="flex items-center justify-between gap-3 px-4 py-3.5"
+          >
+            <div>
+              <p className="text-body-sm font-medium">{name}</p>
+              <p className="text-caption text-ink-muted">{meta}</p>
+            </div>
+            <Pill tone={status === "Draft" ? "muted" : "primary"}>
+              {status}
+            </Pill>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  if (module === "reports") {
+    return (
+      <div className={`${frame} p-4`}>
+        <p className="text-body-sm font-medium">Report: Technical talk</p>
+        <ol className="mt-4 space-y-3">
+          {[
+            ["Draft", "Written by the secretary", true],
+            ["Submitted", "Sent to the faculty advisor", true],
+            ["Approved", "Waiting for the faculty advisor", false],
+          ].map(([step, note, done]) => (
+            <li key={step as string} className="flex items-center gap-3">
+              <span
+                className={`flex h-6 w-6 items-center justify-center rounded-full text-caption ${done ? "bg-primary text-on-primary" : "border border-dashed border-hairline text-ink-faint"}`}
+              >
+                {done ? <Check size={13} /> : ""}
+              </span>
+              <div>
+                <p className="text-body-sm font-medium">{step}</p>
+                <p className="text-caption text-ink-muted">{note}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
       </div>
-      <p className="mt-2 text-[15px] leading-relaxed text-ink-secondary">
-        {text}
-      </p>
-      <div className="mt-auto pt-4">{children}</div>
+    );
+  }
+  if (module === "tasks") {
+    return (
+      <div className="grid grid-cols-3 gap-2.5">
+        {[
+          ["To do", ["Book the hall", "Send invites"]],
+          ["In progress", ["Draft the report", "Print posters"]],
+          ["Done", ["Confirm speaker"]],
+        ].map(([column, cards]) => (
+          <div
+            key={column as string}
+            className="rounded-xl border border-hairline bg-canvas-soft p-2"
+          >
+            <p className="mb-2 px-1 text-caption font-medium text-ink-muted">
+              {column}
+            </p>
+            {(cards as string[]).map((card) => (
+              <p
+                key={card}
+                className="mb-2 rounded-lg border border-hairline bg-surface px-2.5 py-2.5 text-body-sm"
+              >
+                {card}
+              </p>
+            ))}
+          </div>
+        ))}
+      </div>
+    );
+  }
+  if (module === "chat") {
+    return (
+      <div className={`${frame} flex flex-col gap-2.5 p-4 text-body-sm`}>
+        <p className="text-caption font-medium text-ink-muted">
+          # computer-society
+        </p>
+        <p className="w-fit max-w-[85%] rounded-xl rounded-bl-sm border border-hairline bg-canvas-soft px-3.5 py-2.5">
+          Is the hall booked for Friday?
+        </p>
+        <p className="w-fit max-w-[85%] self-end rounded-xl rounded-br-sm bg-primary px-3.5 py-2.5 text-on-primary">
+          Yes, confirmed.
+        </p>
+        <p className="w-fit max-w-[85%] rounded-xl rounded-bl-sm border border-hairline bg-canvas-soft px-3.5 py-2.5">
+          I will send the poster tonight.
+        </p>
+      </div>
+    );
+  }
+  if (module === "announcements") {
+    return (
+      <ul className={`${frame} divide-y divide-hairline`}>
+        {[
+          ["Orientation moved to the auditorium", "Everyone"],
+          ["Officer meeting on Thursday", "Officers only"],
+        ].map(([title, audience]) => (
+          <li key={title} className="px-4 py-3.5">
+            <p className="text-body-sm font-medium">{title}</p>
+            <div className="mt-1.5">
+              <Pill tone={audience === "Everyone" ? "primary" : "muted"}>
+                {audience}
+              </Pill>
+            </div>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  return (
+    <div className={`${frame} overflow-hidden`}>
+      <div className="grid grid-cols-[1fr_auto] bg-canvas-soft px-4 py-2 text-caption font-medium text-ink-muted">
+        <span>Project</span>
+        <span>Status</span>
+      </div>
+      {[
+        ["Student scholarship", "Awarded"],
+        ["Robotics workshop kit", "Proposed"],
+      ].map(([name, status]) => (
+        <div
+          key={name}
+          className="grid grid-cols-[1fr_auto] items-center border-t border-hairline px-4 py-3.5 text-body-sm"
+        >
+          {name}
+          <Pill tone={status === "Awarded" ? "primary" : "muted"}>
+            {status}
+          </Pill>
+        </div>
+      ))}
     </div>
   );
 }
 
-function Features() {
+function HeroApp() {
+  const nav = [
+    "Dashboard",
+    "My Tasks",
+    "Calendar",
+    "Events",
+    "Projects",
+    "Reports",
+    "Chat",
+    "Officers",
+  ];
   return (
-    <div className="space-y-4">
-      <div className="grid gap-4 md:grid-cols-2">
-        <SampleCard
-          icon={<CalendarDays size={16} />}
-          title="Events"
-          text="Venue, speakers and date in one record. Drafts stay private until you publish."
-        >
-          <ul className="divide-y divide-hairline rounded-lg border border-hairline text-body-sm">
-            {[
-              ["Technical talk", "Published"],
-              ["Branch orientation", "Draft"],
-              ["Workshop series", "Draft"],
-            ].map(([name, status]) => (
+    <div className="overflow-hidden rounded-2xl border border-hairline bg-surface shadow-[0_24px_60px_-24px_rgba(0,40,70,0.35)]">
+      <div className="flex items-center justify-between border-b border-hairline px-4 py-2.5">
+        <span className="flex gap-1.5" aria-hidden="true">
+          <i className="h-2.5 w-2.5 rounded-full bg-hairline" />
+          <i className="h-2.5 w-2.5 rounded-full bg-hairline" />
+          <i className="h-2.5 w-2.5 rounded-full bg-hairline" />
+        </span>
+        <span className="text-caption text-ink-muted">
+          Sample screen, not real data
+        </span>
+      </div>
+      <div className="grid sm:grid-cols-[200px_1fr]">
+        <aside className="hidden border-r border-hairline bg-canvas-soft p-3 sm:block">
+          <p className="mb-3 rounded-lg border border-hairline bg-surface px-3 py-2 text-body-sm font-medium">
+            Computer Society
+          </p>
+          <ul className="space-y-0.5">
+            {nav.map((item, index) => (
               <li
-                key={name}
-                className="flex items-center justify-between px-3.5 py-2.5"
+                key={item}
+                className={`rounded-md px-3 py-1.5 text-body-sm ${index === 0 ? "bg-primary-soft font-semibold text-primary" : "text-ink-secondary"}`}
               >
-                {name}
-                <span
-                  className={`rounded-md px-2 py-0.5 text-caption font-medium ${status === "Draft" ? "bg-canvas-soft text-ink-muted" : "bg-primary-soft text-primary"}`}
-                >
-                  {status}
-                </span>
+                {item}
               </li>
             ))}
           </ul>
-        </SampleCard>
-
-        <SampleCard
-          icon={<FileText size={16} />}
-          title="Reports"
-          text="Written in the app, then approved by the unit's faculty advisor. Authors cannot approve their own."
-        >
-          <ol className="space-y-2 text-body-sm">
+        </aside>
+        <div className="p-4 sm:p-6">
+          <div className="flex items-center justify-between">
+            <p className="text-[20px] font-semibold">Dashboard</p>
+            <span className="rounded-lg bg-primary px-3 py-1.5 text-caption font-medium text-on-primary">
+              New event
+            </span>
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
             {[
-              ["Draft", "Written by the secretary", false],
-              ["Submitted", "Sent to the faculty advisor", false],
-              ["Approved", "Signed off by the faculty advisor", true],
-            ].map(([step, note, done]) => (
-              <li
-                key={step as string}
-                className="flex items-center gap-3 rounded-lg border border-hairline px-3.5 py-2.5"
-              >
-                <span
-                  className={`rounded-md px-2 py-0.5 text-caption font-medium ${done ? "bg-primary text-on-primary" : "bg-canvas-soft text-ink-secondary"}`}
-                >
-                  {step}
-                </span>
-                <span className="text-ink-secondary">{note}</span>
-              </li>
-            ))}
-          </ol>
-        </SampleCard>
-
-        <SampleCard
-          icon={<CheckSquare size={16} />}
-          title="Tasks and boards"
-          text="Work assigned to officers with due dates, followed on a board."
-        >
-          <div className="grid grid-cols-3 gap-2 text-body-sm">
-            {[
-              ["To do", ["Book the hall", "Send invites"]],
-              ["In progress", ["Draft the report", "Print posters"]],
-              ["Done", ["Confirm speaker", "Open form"]],
-            ].map(([column, cards]) => (
+              ["Open tasks", "6"],
+              ["Events", "3"],
+              ["Projects", "2"],
+              ["Reports", "1"],
+            ].map(([label, value]) => (
               <div
-                key={column as string}
-                className="rounded-lg border border-hairline bg-canvas-soft p-2"
+                key={label}
+                className="rounded-xl border border-hairline p-3.5"
               >
-                <p className="mb-2 text-caption font-medium text-ink-muted">
-                  {column}
-                </p>
-                {(cards as string[]).map((card) => (
-                  <p
-                    key={card}
-                    className="mb-1.5 rounded-md border border-hairline bg-surface px-2 py-2 text-caption leading-snug text-ink"
-                  >
-                    {card}
-                  </p>
-                ))}
+                <p className="text-caption text-ink-muted">{label}</p>
+                <p className="mt-1 text-[22px] font-semibold">{value}</p>
               </div>
             ))}
           </div>
-        </SampleCard>
-
-        <SampleCard
-          icon={<MessageSquare size={16} />}
-          title="Chat"
-          text="Channels and direct messages that stay inside the unit."
-        >
-          <div className="flex flex-col gap-2 rounded-lg border border-hairline bg-canvas-soft p-3 text-body-sm">
-            <p className="text-caption font-medium text-ink-muted">
-              # computer-society
-            </p>
-            <p className="w-fit max-w-[85%] rounded-lg rounded-bl-sm border border-hairline bg-surface px-3 py-2">
-              Is the hall booked for Friday?
-            </p>
-            <p className="self-end w-fit max-w-[85%] rounded-lg rounded-br-sm bg-primary px-3 py-2 text-on-primary">
-              Yes, confirmed.
-            </p>
-          </div>
-        </SampleCard>
-      </div>
-
-      <div className="grid gap-4 md:grid-cols-2">
-        <div className="flex gap-3.5 rounded-xl border border-hairline bg-surface p-5">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
-            <FolderKanban size={16} />
-          </span>
-          <div>
-            <h3 className="text-[16px] font-semibold">Projects</h3>
-            <p className="mt-1 text-[15px] leading-relaxed text-ink-secondary">
-              Sanctioned projects with their funding body, amount and status.
-            </p>
-          </div>
-        </div>
-        <div className="flex gap-3.5 rounded-xl border border-hairline bg-surface p-5">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
-            <Megaphone size={16} />
-          </span>
-          <div>
-            <h3 className="text-[16px] font-semibold">Announcements</h3>
-            <p className="mt-1 text-[15px] leading-relaxed text-ink-secondary">
-              Post to a whole unit, or only to its officers.
-            </p>
+          <div className="mt-4 grid gap-4 lg:grid-cols-2">
+            <div className="rounded-xl border border-hairline">
+              <p className="border-b border-hairline px-4 py-2.5 text-body-sm font-medium">
+                My tasks
+              </p>
+              {[
+                "Draft the talk report",
+                "Send workshop invites",
+                "Book Lab 2",
+              ].map((task) => (
+                <p
+                  key={task}
+                  className="flex items-center gap-2.5 border-b border-hairline px-4 py-2.5 text-body-sm last:border-b-0"
+                >
+                  <span className="h-3.5 w-3.5 rounded border border-ink-faint" />
+                  {task}
+                </p>
+              ))}
+            </div>
+            <div className="rounded-xl border border-hairline">
+              <p className="border-b border-hairline px-4 py-2.5 text-body-sm font-medium">
+                Upcoming events
+              </p>
+              {[
+                ["Technical talk", "12 Feb"],
+                ["Branch orientation", "3 Mar"],
+                ["Workshop series", "21 Mar"],
+              ].map(([name, date]) => (
+                <p
+                  key={name}
+                  className="flex items-center justify-between border-b border-hairline px-4 py-2.5 text-body-sm last:border-b-0"
+                >
+                  {name}
+                  <span className="text-caption text-ink-muted">{date}</span>
+                </p>
+              ))}
+            </div>
           </div>
         </div>
       </div>
     </div>
   );
 }
+
+function Modules() {
+  const [selected, setSelected] = useState<ModuleKey>("events");
+  const module = MODULES.find((m) => m.key === selected) ?? MODULES[0];
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
+      <div className={`${frame} min-w-0 p-4`}>
+        <p className="mb-3 px-1 text-[16px] font-semibold">Modules</p>
+        <div
+          role="tablist"
+          aria-label="Modules"
+          className="flex gap-1.5 overflow-x-auto lg:flex-col lg:overflow-visible"
+        >
+          {MODULES.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              role="tab"
+              aria-selected={item.key === selected}
+              onClick={() => setSelected(item.key)}
+              className={`flex shrink-0 items-center gap-3 rounded-xl border px-3 py-2.5 text-left text-body-sm ${
+                item.key === selected
+                  ? "border-primary/30 bg-primary-soft font-semibold text-primary"
+                  : "border-transparent text-ink-secondary hover:bg-surface-hover"
+              }`}
+            >
+              <span
+                className={`flex h-9 w-9 items-center justify-center rounded-lg ${item.key === selected ? "bg-primary text-on-primary" : "bg-primary-soft text-primary"}`}
+              >
+                {item.icon}
+              </span>
+              {item.name}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div
+        role="tabpanel"
+        className={`${frame} grid gap-6 p-5 sm:p-7 md:grid-cols-2`}
+      >
+        <div>
+          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary text-on-primary">
+            {module.icon}
+          </span>
+          <h3 className="mt-4 text-[22px] font-semibold">{module.name}</h3>
+          <p className="mt-1.5 text-[15px] leading-relaxed text-ink-secondary">
+            {module.text}
+          </p>
+          <p className="mt-6 text-caption font-semibold tracking-wide text-ink-muted">
+            KEY FEATURES
+          </p>
+          <ul className="mt-3 space-y-2.5">
+            {module.features.map((feature) => (
+              <li
+                key={feature}
+                className="flex gap-2.5 text-[15px] text-ink-secondary"
+              >
+                <ArrowRight size={16} className="mt-1 shrink-0 text-primary" />
+                {feature}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="flex flex-col justify-center rounded-xl bg-canvas-soft p-4">
+          <ModulePanel module={selected} />
+          <p className="mt-3 text-center text-caption text-ink-muted">
+            Sample data
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const BEFORE_AFTER: { before: string; after: string }[] = [
+  {
+    before: "Officer lists kept in spreadsheets",
+    after: "Officers appointed for a dated term, approved by the advisor",
+  },
+  {
+    before: "Reports sent around by email",
+    after: "Reports written and approved in the app",
+  },
+  {
+    before: "Tasks lost in group chats",
+    after: "Tasks assigned with a due date and an owner",
+  },
+  {
+    before: "Everyone sees everything, or nothing",
+    after: "Each unit sees only its own workspace",
+  },
+];
 
 export default function LandingPage() {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const { darkMode, toggleDarkMode } = useThemeStore();
   const entry = isAuthenticated ? "/dashboard" : "/login";
   const entryLabel = isAuthenticated ? "Open dashboard" : "Sign in";
+  const glow =
+    "bg-[radial-gradient(ellipse_70%_60%_at_50%_0%,rgba(0,98,155,0.16),transparent_70%)]";
 
   return (
     <div className="min-h-screen bg-canvas text-ink">
-      <header className="sticky top-0 z-10 border-b border-hairline bg-canvas">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:px-8">
+      <header className="sticky top-0 z-10 border-b border-hairline bg-canvas/90 backdrop-blur-sm">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-8">
           <Link to="/" className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-caption font-semibold text-on-primary">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-body-sm font-semibold text-on-primary">
               IE
             </span>
-            <span className="text-body-sm font-semibold">IEEE Campus Hub</span>
+            <span className="text-[16px] font-semibold">IEEE Campus Hub</span>
           </Link>
-          <nav className="flex items-center gap-1">
-            <a
-              href="#features"
-              className="hidden rounded-md px-3 py-1.5 text-body-sm text-ink-secondary hover:bg-surface-hover hover:text-ink sm:block"
-            >
-              Features
-            </a>
-            <a
-              href="#access"
-              className="hidden rounded-md px-3 py-1.5 text-body-sm text-ink-secondary hover:bg-surface-hover hover:text-ink sm:block"
-            >
-              Access
-            </a>
+          <nav className="hidden items-center gap-1 md:flex">
+            {[
+              ["Features", "#features"],
+              ["Access", "#access"],
+              ["Why a hub", "#why"],
+            ].map(([label, href]) => (
+              <a
+                key={href}
+                href={href}
+                className="rounded-full px-4 py-2 text-body-sm text-ink-secondary hover:bg-surface-hover hover:text-ink"
+              >
+                {label}
+              </a>
+            ))}
+          </nav>
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={toggleDarkMode}
-              className="rounded-md p-2 text-ink-secondary hover:bg-surface-hover hover:text-ink"
+              className="rounded-full p-2.5 text-ink-secondary hover:bg-surface-hover hover:text-ink"
               title="Toggle theme"
               aria-label="Toggle theme"
             >
               {darkMode ? <Sun size={16} /> : <Moon size={16} />}
             </button>
-            <Link to={entry}>
-              <Button size="sm">{entryLabel}</Button>
+            <Link
+              to={entry}
+              className="inline-flex h-10 items-center rounded-full bg-primary px-5 text-body-sm font-semibold text-on-primary hover:opacity-90"
+            >
+              {entryLabel}
             </Link>
-          </nav>
+          </div>
         </div>
       </header>
 
       <main>
-        <section className="mx-auto max-w-6xl px-4 pb-14 pt-8 sm:px-8 sm:pt-12">
-          <div className="grid items-start gap-6 lg:grid-cols-[1.25fr_1fr] lg:gap-12">
-            <h1 className="text-balance text-[36px] font-semibold leading-[1.04] tracking-tight sm:text-[56px]">
-              Access that ends when the{" "}
-              <span className="text-primary">term</span> does.
+        <section className={glow}>
+          <div className="mx-auto max-w-6xl px-4 pb-16 pt-14 text-center sm:px-8 sm:pt-20">
+            <h1 className="mx-auto max-w-4xl text-balance text-[40px] font-bold leading-[1.05] tracking-tight sm:text-[64px]">
+              Your branch&apos;s work,{" "}
+              <span className="text-primary">one workspace per unit</span>
             </h1>
-            <div>
-              <p className="text-[16px] leading-relaxed text-ink-secondary sm:text-[18px]">
-                One workspace for every IEEE society, chapter and affinity
-                group. Officers get access on the first day of their term and
-                lose it on the last.
-              </p>
-              <div className="mt-5 flex flex-wrap items-center gap-2.5">
-                <Link to={entry}>
-                  <Button size="lg">{entryLabel}</Button>
-                </Link>
-                <a href="#access">
-                  <Button size="lg" variant="secondary">
-                    What each position opens
-                  </Button>
-                </a>
-              </div>
-              <p className="mt-3 text-body-sm text-ink-muted">
-                Accounts are issued by your branch administrators.
-              </p>
+            <p className="mx-auto mt-5 max-w-2xl text-[17px] leading-relaxed text-ink-secondary sm:text-[19px]">
+              Events, reports, tasks and chat for every IEEE society, chapter
+              and affinity group, with access that follows each officer&apos;s
+              term.
+            </p>
+            <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+              <Link
+                to={entry}
+                className="inline-flex h-12 items-center gap-2 rounded-full bg-primary px-7 text-[15px] font-semibold text-on-primary hover:opacity-90"
+              >
+                {entryLabel}
+                <ArrowRight size={16} />
+              </Link>
+              <a
+                href="#features"
+                className="inline-flex h-12 items-center rounded-full border border-hairline bg-surface px-7 text-[15px] font-semibold hover:bg-surface-hover"
+              >
+                See how it works
+              </a>
+            </div>
+            <p className="mt-3 text-body-sm text-ink-muted">
+              Accounts are issued by your branch administrators.
+            </p>
+            <div className="mt-12 text-left">
+              <HeroApp />
             </div>
           </div>
-          <div className="mt-9">
-            <TermBoard />
-            <TermBoardCompact />
+        </section>
+
+        <section id="features" className="scroll-mt-16">
+          <div className="mx-auto max-w-6xl px-4 py-20 sm:px-8">
+            <h2 className="text-center text-[34px] font-bold tracking-tight sm:text-[44px]">
+              Powerful <span className="text-primary">tools</span> for every
+              need
+            </h2>
+            <p className="mx-auto mt-3 max-w-xl text-center text-[16px] text-ink-secondary">
+              Each module works on its own or together with the rest of the
+              unit&apos;s workspace.
+            </p>
+            <div className="mt-10">
+              <Modules />
+            </div>
           </div>
         </section>
 
         <section
-          id="features"
-          className="border-t border-hairline bg-canvas-soft"
+          id="access"
+          className="scroll-mt-16 border-t border-hairline bg-canvas-soft"
         >
-          <div className="mx-auto max-w-6xl px-4 py-16 sm:px-8">
-            <h2 className="text-[34px] font-semibold tracking-tight">
-              One workspace per unit
+          <div className="mx-auto max-w-6xl px-4 py-20 sm:px-8">
+            <h2 className="text-center text-[34px] font-bold tracking-tight sm:text-[44px]">
+              Access that ends when the{" "}
+              <span className="text-primary">term</span> does
             </h2>
-            <p className="mt-2 max-w-2xl text-[16px] leading-relaxed text-ink-secondary">
-              Each unit runs its year from its own space, separate from every
-              other unit on campus.
+            <p className="mx-auto mt-3 max-w-2xl text-center text-[16px] text-ink-secondary">
+              Officers are appointed for a dated term and approved by the
+              faculty advisor. When the term ends, so does their access.
             </p>
-            <p className="mt-6 text-caption text-ink-muted">
-              Sample screens, not real data.
-            </p>
-            <div className="mt-3">
-              <Features />
+            <div className="mt-10">
+              <TermBoard />
+              <TermBoardCompact />
             </div>
-          </div>
-        </section>
-
-        <section id="access" className="border-t border-hairline">
-          <div className="mx-auto max-w-6xl px-4 py-16 sm:px-8">
-            <h2 className="text-[34px] font-semibold tracking-tight">
+            <h3 className="mt-16 text-center text-[24px] font-semibold">
               Open it as a position
-            </h2>
-            <p className="mt-2 max-w-2xl text-[16px] leading-relaxed text-ink-secondary">
+            </h3>
+            <p className="mx-auto mt-2 max-w-xl text-center text-[15px] text-ink-secondary">
               Pick a position to see what that officer gets in their own unit.
-              Officers of several units switch between them, and nobody approves
-              their own appointment.
+              Officers of several units switch between them.
             </p>
-            <div className="mt-8">
+            <div className="mt-6">
               <PositionLens />
             </div>
           </div>
         </section>
 
-        <section className="border-t border-hairline bg-canvas-soft">
-          <div className="mx-auto max-w-6xl px-4 py-16 sm:px-8">
-            <h2 className="text-[34px] font-semibold tracking-tight">
-              How a year runs
+        <section id="why" className="scroll-mt-16 border-t border-hairline">
+          <div className="mx-auto max-w-4xl px-4 py-20 sm:px-8">
+            <h2 className="text-center text-[34px] font-bold tracking-tight sm:text-[44px]">
+              Replace the paper trail
             </h2>
-            <ol className="mt-8 grid overflow-hidden rounded-xl border border-hairline bg-surface sm:grid-cols-2 lg:grid-cols-4">
-              {STEPS.map((step, index) => (
-                <li
-                  key={step.title}
-                  className="border-b border-hairline p-5 last:border-b-0 sm:border-r lg:border-b-0 lg:last:border-r-0"
+            <div className="mt-10 overflow-hidden rounded-2xl border border-hairline">
+              <div className="grid grid-cols-2 bg-canvas-soft text-body-sm font-semibold">
+                <p className="px-5 py-3 text-ink-muted">Before</p>
+                <p className="px-5 py-3 text-primary">With the hub</p>
+              </div>
+              {BEFORE_AFTER.map((row) => (
+                <div
+                  key={row.before}
+                  className="grid grid-cols-2 border-t border-hairline"
                 >
-                  <span className="font-mono text-[28px] font-semibold text-primary">
-                    0{index + 1}
-                  </span>
-                  <h3 className="mt-3 text-[16px] font-semibold">
-                    {step.title}
-                  </h3>
-                  <p className="mt-1.5 text-body-sm leading-relaxed text-ink-secondary">
-                    {step.text}
+                  <p className="px-5 py-4 text-[15px] text-ink-secondary">
+                    {row.before}
                   </p>
-                </li>
+                  <p className="flex gap-2.5 border-l border-hairline px-5 py-4 text-[15px] font-medium">
+                    <Check size={17} className="mt-0.5 shrink-0 text-primary" />
+                    {row.after}
+                  </p>
+                </div>
               ))}
-            </ol>
+            </div>
           </div>
         </section>
 
-        <section className="border-t border-hairline">
-          <div className="mx-auto max-w-6xl px-4 py-16 sm:px-8">
-            <div className="rounded-2xl bg-primary px-6 py-12 text-center text-on-primary sm:px-12">
-              <h2 className="mx-auto max-w-sm text-balance text-[34px] font-semibold tracking-tight">
-                Run your unit&apos;s year here
-              </h2>
-              <p className="mx-auto mt-2 max-w-md text-body-sm opacity-90">
-                Sign in with the account your branch gave you.
-              </p>
-              <Link
-                to={entry}
-                className="mt-6 inline-flex h-11 items-center rounded-lg bg-white px-7 text-body-sm font-semibold text-primary hover:bg-white/90"
-              >
-                {entryLabel}
-              </Link>
-            </div>
+        <section className={`border-t border-hairline ${glow}`}>
+          <div className="mx-auto max-w-3xl px-4 py-24 text-center sm:px-8">
+            <h2 className="text-balance text-[34px] font-bold tracking-tight sm:text-[48px]">
+              Run your unit&apos;s year in one place
+            </h2>
+            <p className="mt-3 text-[16px] text-ink-secondary">
+              Sign in with the account your branch gave you.
+            </p>
+            <Link
+              to={entry}
+              className="mt-8 inline-flex h-12 items-center gap-2 rounded-full bg-primary px-8 text-[15px] font-semibold text-on-primary hover:opacity-90"
+            >
+              {entryLabel}
+              <ArrowRight size={16} />
+            </Link>
           </div>
         </section>
       </main>
 
-      <footer className="border-t border-hairline">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-8 sm:px-8">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-caption font-semibold text-on-primary">
-              IE
-            </span>
-            <p className="text-body-sm text-ink-secondary">
-              IEEE Campus Hub for student branches and engineering societies.
+      <footer className="border-t border-hairline bg-canvas-soft">
+        <div className="mx-auto grid max-w-6xl gap-8 px-4 py-12 sm:px-8 md:grid-cols-[2fr_1fr_1fr]">
+          <div>
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-body-sm font-semibold text-on-primary">
+                IE
+              </span>
+              <span className="text-[16px] font-semibold">IEEE Campus Hub</span>
+            </div>
+            <p className="mt-3 max-w-xs text-body-sm text-ink-secondary">
+              A workspace for student branches and engineering societies.
             </p>
           </div>
-          <nav className="flex gap-5 text-body-sm text-ink-secondary">
-            <a href="#features" className="hover:text-ink">
-              Features
-            </a>
-            <a href="#access" className="hover:text-ink">
-              Access
-            </a>
-            <Link to={entry} className="hover:text-ink">
-              {entryLabel}
-            </Link>
-          </nav>
+          <div>
+            <p className="text-caption font-semibold tracking-wide text-ink-muted">
+              PRODUCT
+            </p>
+            <ul className="mt-3 space-y-2 text-body-sm text-ink-secondary">
+              <li>
+                <a href="#features" className="hover:text-ink">
+                  Features
+                </a>
+              </li>
+              <li>
+                <a href="#access" className="hover:text-ink">
+                  Access
+                </a>
+              </li>
+              <li>
+                <a href="#why" className="hover:text-ink">
+                  Why a hub
+                </a>
+              </li>
+            </ul>
+          </div>
+          <div>
+            <p className="text-caption font-semibold tracking-wide text-ink-muted">
+              ACCOUNT
+            </p>
+            <ul className="mt-3 space-y-2 text-body-sm text-ink-secondary">
+              <li>
+                <Link to={entry} className="hover:text-ink">
+                  {entryLabel}
+                </Link>
+              </li>
+            </ul>
+          </div>
         </div>
       </footer>
     </div>
