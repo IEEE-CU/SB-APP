@@ -1,6 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertCircle, Building2, Plus } from "lucide-react";
+import {
+  AlertCircle,
+  Archive,
+  Building2,
+  MoreHorizontal,
+  Plus,
+  RotateCcw,
+} from "lucide-react";
 import toast from "react-hot-toast";
 import { societyService } from "@/services/societies";
 import {
@@ -12,6 +19,7 @@ import {
   Pagination,
   SearchInput,
 } from "@/components/ui";
+import Portal from "@/components/ui/Portal";
 import type { Column } from "@/components/ui/DataTable";
 import PermissionGate from "@/components/PermissionGate";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -60,6 +68,33 @@ export default function SocietyListPage() {
   const [sortKey, setSortKey] = useState<string>("name");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [openMenu, setOpenMenu] = useState<{
+    id: string;
+    top: number;
+    left: number;
+  } | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!openMenu) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setOpenMenu(null);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenMenu(null);
+    };
+    const handleScroll = () => setOpenMenu(null);
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("scroll", handleScroll, true);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("scroll", handleScroll, true);
+    };
+  }, [openMenu]);
 
   const { page, limit, goToPage } = usePagination();
   const navigate = useNavigate();
@@ -227,14 +262,37 @@ export default function SocietyListPage() {
                 >
                   Edit
                 </Button>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  loading={busyId === item.id}
-                  onClick={(e) => handleToggleActive(e, item)}
+                <button
+                  type="button"
+                  aria-label={`More actions for ${item.name}`}
+                  aria-haspopup="menu"
+                  aria-expanded={openMenu?.id === item.id}
+                  disabled={busyId === item.id}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (openMenu?.id === item.id) {
+                      setOpenMenu(null);
+                      return;
+                    }
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const menuWidth = 148;
+                    const left = Math.max(
+                      8,
+                      Math.min(
+                        rect.right - menuWidth,
+                        window.innerWidth - menuWidth - 8,
+                      ),
+                    );
+                    setOpenMenu({
+                      id: item.id,
+                      top: rect.bottom + 4,
+                      left,
+                    });
+                  }}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-hairline bg-surface text-ink-secondary hover:bg-surface-hover hover:text-ink disabled:opacity-50"
                 >
-                  {item.isActive !== false ? "Retire" : "Restore"}
-                </Button>
+                  <MoreHorizontal size={15} />
+                </button>
               </div>
             ),
           },
@@ -244,6 +302,7 @@ export default function SocietyListPage() {
       key: "createdAt",
       header: "Created",
       sortable: true,
+      hideOnMobile: true,
       render: (item: Society) => (
         <span className="text-ink-muted tabular-nums">
           {formatDate(item.createdAt)}
@@ -258,8 +317,8 @@ export default function SocietyListPage() {
         title="Societies"
         count={loading ? undefined : meta.totalItems}
         actions={
-          <div className="flex items-center gap-2">
-            <div className="w-48 sm:w-64">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="w-40 sm:w-64">
               <SearchInput
                 onSearch={setSearchQuery}
                 placeholder="Search societies..."
@@ -316,6 +375,46 @@ export default function SocietyListPage() {
       )}
 
       <Pagination meta={meta} onPageChange={goToPage} />
+
+      {openMenu &&
+        (() => {
+          const target = data.find((s) => s.id === openMenu.id);
+          if (!target) return null;
+          const isActive = target.isActive !== false;
+          return (
+            <Portal>
+              <div
+                ref={menuRef}
+                role="menu"
+                style={{ top: openMenu.top, left: openMenu.left }}
+                className="fixed z-50 w-[148px] rounded-md border border-hairline bg-surface p-1 shadow-popover"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={busyId === target.id}
+                  onClick={(e) => {
+                    setOpenMenu(null);
+                    handleToggleActive(e, target);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-body-sm text-ink hover:bg-surface-hover disabled:opacity-50"
+                >
+                  {isActive ? (
+                    <>
+                      <Archive size={14} className="text-ink-muted" />
+                      <span>Retire</span>
+                    </>
+                  ) : (
+                    <>
+                      <RotateCcw size={14} className="text-ink-muted" />
+                      <span>Restore</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </Portal>
+          );
+        })()}
     </div>
   );
 }
