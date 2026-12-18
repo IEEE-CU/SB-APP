@@ -1,0 +1,17 @@
+**/node_modules
+**/dist
+**/coverage
+**/test-results
+.git
+.github
+.husky
+backups
+digest.txt
+*.md
+!backend/README.md
+.env
+.env.*
+!docker/env.example
+**/.env
+**/.env.*
+!**/.env.example
