@@ -129,8 +129,9 @@ const TERMS: { key: string; bars: Bar[] }[] = [
 
 const BAR_TONE: Record<Bar["tone"], string> = {
   solid: "bg-primary text-on-primary",
-  ended: "bg-hairline text-ink-secondary",
-  pending: "border border-dashed border-primary bg-primary-soft text-primary",
+  ended: "bg-hairline text-ink",
+  pending:
+    "border border-dashed border-primary bg-primary-soft text-primary dark:text-accent-sky",
 };
 
 const LEVEL_TONE: Record<Level, string> = {
@@ -155,18 +156,18 @@ function TermBoard() {
   return (
     <div className="hidden overflow-hidden rounded-xl border border-hairline bg-surface sm:block">
       <div className="flex items-center justify-between gap-3 border-b border-hairline px-4 py-3">
-        <p className="text-body-sm font-medium">
+        <p className="text-body-md font-semibold text-ink">
           Computer Society, one year of positions
         </p>
-        <span className="text-caption text-ink-muted">
+        <span className="text-body-sm text-ink-secondary">
           Illustration, not real data
         </span>
       </div>
       <div className="relative">
-        <div className="grid grid-cols-[150px_1fr]">
+        <div className="grid grid-cols-[156px_1fr]">
           <div className="h-8 border-b-0" />
           <div className="relative h-8">
-            <span className="absolute left-1/2 top-1.5 -translate-x-1/2 rounded-md bg-ink px-2 py-0.5 text-caption font-medium text-canvas">
+            <span className="absolute left-1/2 top-1.5 -translate-x-1/2 rounded-md bg-ink px-2.5 py-0.5 text-caption font-semibold text-canvas">
               Handover
             </span>
           </div>
@@ -175,7 +176,7 @@ function TermBoard() {
             {MONTHS.map((month) => (
               <span
                 key={month}
-                className="border-l border-hairline py-2 text-center text-caption text-ink-muted first:border-l-0"
+                className="border-l border-hairline py-2 text-center text-body-sm font-medium text-ink-secondary first:border-l-0"
               >
                 {month}
               </span>
@@ -183,7 +184,7 @@ function TermBoard() {
           </div>
           {TERMS.map((row) => (
             <div key={row.key} className="contents">
-              <div className="flex h-12 items-center border-b border-hairline px-4 font-mono text-caption text-ink last:border-b-0">
+              <div className="flex h-12 items-center border-b border-hairline px-4 font-mono text-body-sm font-medium text-ink last:border-b-0">
                 {row.key}
               </div>
               <div className="relative h-12 border-b border-hairline last:border-b-0">
@@ -198,7 +199,7 @@ function TermBoard() {
                 {row.bars.map((bar) => (
                   <span
                     key={bar.label}
-                    className={`absolute top-2.5 flex h-7 items-center truncate rounded-md px-2.5 text-caption font-medium ${BAR_TONE[bar.tone]}`}
+                    className={`absolute top-2 flex h-8 items-center truncate rounded-md px-2.5 text-body-sm font-semibold ${BAR_TONE[bar.tone]}`}
                     style={{
                       left: `${(bar.from / 12) * 100}%`,
                       width: `calc(${((bar.to - bar.from) / 12) * 100}% - 2px)`,
@@ -211,7 +212,7 @@ function TermBoard() {
             </div>
           ))}
         </div>
-        <div className="pointer-events-none absolute bottom-0 left-[150px] right-0 top-8">
+        <div className="pointer-events-none absolute bottom-0 left-[156px] right-0 top-8">
           <span className="absolute inset-y-0 left-1/2 border-l-2 border-ink" />
         </div>
       </div>
@@ -224,27 +225,29 @@ function TermBoardCompact() {
   return (
     <div className="overflow-hidden rounded-xl border border-hairline bg-surface sm:hidden">
       <div className="border-b border-hairline px-4 py-3">
-        <p className="text-body-sm font-medium">
+        <p className="text-body-md font-semibold text-ink">
           Computer Society, one year of positions
         </p>
-        <p className="text-caption text-ink-muted">
+        <p className="mt-0.5 text-body-sm text-ink-secondary">
           Illustration, not real data
         </p>
       </div>
-      <div className="flex justify-between border-b border-hairline bg-canvas-soft px-4 py-2 text-caption text-ink-muted">
+      <div className="flex justify-between border-b border-hairline bg-canvas-soft px-4 py-2 text-body-sm font-medium text-ink-secondary">
         <span>Aug</span>
-        <span className="font-medium text-ink">Handover</span>
+        <span className="font-semibold text-ink">Handover</span>
         <span>Jul</span>
       </div>
       <ul className="divide-y divide-hairline">
         {TERMS.map((row) => (
           <li key={row.key} className="px-4 py-3">
-            <p className="font-mono text-caption text-ink">{row.key}</p>
-            <div className="relative mt-2 h-3 rounded-full bg-canvas-soft">
+            <p className="font-mono text-body-sm font-semibold text-ink">
+              {row.key}
+            </p>
+            <div className="relative mt-2 h-3.5 rounded-full bg-canvas-soft">
               {row.bars.map((bar) => (
                 <span
                   key={bar.label}
-                  className={`absolute top-0 h-3 rounded-full ${BAR_TONE[bar.tone]}`}
+                  className={`absolute top-0 h-3.5 rounded-full ${BAR_TONE[bar.tone]}`}
                   style={{
                     left: `${(bar.from / 12) * 100}%`,
                     width: `calc(${((bar.to - bar.from) / 12) * 100}% - 2px)`,
@@ -253,7 +256,7 @@ function TermBoardCompact() {
               ))}
               <span className="absolute -inset-y-1 left-1/2 border-l-2 border-ink" />
             </div>
-            <p className="mt-1.5 text-caption text-ink-secondary">
+            <p className="mt-2 text-body-sm font-medium text-ink">
               {row.bars.map((bar) => bar.label).join(", then ")}
             </p>
           </li>
@@ -270,11 +273,11 @@ function PositionLens() {
     area ? position.levels[AREAS.indexOf(area)] : "View";
 
   return (
-    <div className="overflow-hidden rounded-xl border border-hairline bg-surface">
+    <div className="overflow-hidden rounded-2xl border-2 border-primary/25 bg-surface shadow-elevated">
       <div
         role="tablist"
         aria-label="Positions"
-        className="flex flex-wrap gap-1 border-b border-hairline bg-canvas-soft p-2"
+        className="flex flex-wrap gap-1.5 border-b border-hairline bg-canvas p-2.5 sm:p-3"
       >
         {POSITIONS.map((item) => (
           <button
@@ -283,10 +286,10 @@ function PositionLens() {
             role="tab"
             aria-selected={item.key === selected}
             onClick={() => setSelected(item.key)}
-            className={`shrink-0 rounded-md px-3.5 py-2 text-body-sm ${
+            className={`shrink-0 rounded-lg border px-3 py-1.5 text-body-sm sm:px-3.5 sm:py-2 ${
               item.key === selected
-                ? "bg-primary font-semibold text-on-primary"
-                : "text-ink-secondary hover:bg-surface-hover"
+                ? "border-primary bg-primary font-semibold text-on-primary shadow-soft-1"
+                : "border-hairline bg-surface text-ink-secondary hover:bg-surface-hover hover:text-ink"
             }`}
           >
             {item.name}
@@ -295,14 +298,14 @@ function PositionLens() {
       </div>
 
       <div role="tabpanel" className="grid lg:grid-cols-[240px_1fr]">
-        <div className="border-b border-hairline p-4 lg:border-b-0 lg:border-r">
-          <p className="font-mono text-caption text-primary">
+        <div className="border-b border-hairline bg-canvas-soft/70 p-4 lg:border-b-0 lg:border-r">
+          <p className="font-mono text-caption font-semibold text-primary">
             cs-{position.key}
           </p>
           <p className="mt-1 text-body-sm leading-relaxed text-ink-secondary">
             {position.summary}
           </p>
-          <p className="mt-4 text-caption font-medium text-ink-muted">
+          <p className="mt-4 text-caption font-semibold text-ink-muted">
             Sidebar for this position
           </p>
           <ul className="mt-2 space-y-0.5">
@@ -312,7 +315,9 @@ function PositionLens() {
                 <li
                   key={item.label}
                   className={`flex items-center justify-between rounded-md px-2.5 py-1.5 text-body-sm ${
-                    hidden ? "text-ink-faint line-through" : "bg-canvas-soft"
+                    hidden
+                      ? "text-ink-faint line-through"
+                      : "bg-surface font-medium text-ink"
                   }`}
                 >
                   {item.label}
@@ -323,19 +328,21 @@ function PositionLens() {
           </ul>
         </div>
 
-        <div className="p-4">
-          <p className="text-caption font-medium text-ink-muted">
+        <div className="bg-surface p-4 sm:p-5">
+          <p className="text-caption font-semibold text-ink-muted">
             What they can do
           </p>
-          <ul className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-3">
+          <ul className="mt-3 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3">
             {AREAS.map((area, index) => {
               const level = position.levels[index];
               return (
                 <li
                   key={area}
-                  className="rounded-lg border border-hairline px-3.5 py-5"
+                  className="rounded-lg border border-hairline bg-canvas-soft/50 px-3.5 py-3.5 sm:py-5"
                 >
-                  <p className="text-caption text-ink-muted">{area}</p>
+                  <p className="text-caption font-medium text-ink-secondary">
+                    {area}
+                  </p>
                   <span
                     className={`mt-2 inline-block rounded-md px-2.5 py-1 text-body-sm font-semibold ${LEVEL_TONE[level]}`}
                   >
@@ -509,7 +516,7 @@ function ModulePanel({ module }: { module: ModuleKey }) {
   }
   if (module === "tasks") {
     return (
-      <div className="grid grid-cols-3 gap-2.5">
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
         {[
           ["To do", ["Book the hall", "Send invites"]],
           ["In progress", ["Draft the report", "Print posters"]],
@@ -850,50 +857,50 @@ export default function LandingPage() {
 
       <main>
         <section className={glow}>
-          <div className="mx-auto max-w-6xl px-4 pb-12 pt-10 text-center sm:px-8 sm:pt-14">
-            <h1 className="mx-auto max-w-4xl text-balance text-[40px] font-bold leading-[1.05] tracking-tight sm:text-[56px]">
+          <div className="mx-auto max-w-6xl px-4 pb-8 pt-6 text-center sm:px-8 sm:pb-12 sm:pt-14">
+            <h1 className="mx-auto max-w-4xl text-balance text-[34px] font-bold leading-[1.08] tracking-tight sm:text-[56px]">
               Your branch&apos;s work,{" "}
               <span className="text-primary">one workspace per unit</span>
             </h1>
-            <p className="mx-auto mt-4 max-w-2xl text-[17px] leading-relaxed text-ink-secondary sm:text-[19px]">
+            <p className="mx-auto mt-3 max-w-2xl text-[16px] leading-relaxed text-ink-secondary sm:mt-4 sm:text-[19px]">
               Events, reports, tasks and chat for every IEEE society, chapter
               and affinity group, with access that follows each officer&apos;s
               term.
             </p>
-            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-3 sm:mt-6">
               <Link
                 to={entry}
-                className="inline-flex h-12 items-center gap-2 rounded-full bg-primary px-7 text-[15px] font-semibold text-on-primary hover:opacity-90"
+                className="inline-flex h-11 items-center gap-2 rounded-full bg-primary px-6 text-[15px] font-semibold text-on-primary hover:opacity-90 sm:h-12 sm:px-7"
               >
                 {entryLabel}
                 <ArrowRight size={16} />
               </Link>
               <a
                 href="#features"
-                className="inline-flex h-12 items-center rounded-full border border-ink-faint bg-surface px-7 text-[15px] font-semibold hover:bg-surface-hover"
+                className="inline-flex h-11 items-center rounded-full border border-ink-faint bg-surface px-6 text-[15px] font-semibold hover:bg-surface-hover sm:h-12 sm:px-7"
               >
                 See how it works
               </a>
             </div>
-            <p className="mt-3 text-body-sm text-ink-muted">
+            <p className="mt-2.5 text-body-sm text-ink-muted sm:mt-3">
               Accounts are issued by your branch administrators.
             </p>
-            <div className="mt-8 text-left">
+            <div className="mt-6 text-left sm:mt-8">
               <HeroApp />
             </div>
           </div>
         </section>
 
         <section id="features" className="scroll-mt-16">
-          <div className="mx-auto max-w-6xl px-4 py-20 sm:px-8">
-            <h2 className="text-center text-[34px] font-bold tracking-tight sm:text-[44px]">
+          <div className="mx-auto max-w-6xl px-4 py-10 sm:px-8 sm:py-20">
+            <h2 className="text-center text-[28px] font-bold tracking-tight sm:text-[44px]">
               Everything a <span className="text-primary">unit</span> needs
             </h2>
-            <p className="mx-auto mt-3 max-w-xl text-center text-[16px] text-ink-secondary">
+            <p className="mx-auto mt-2.5 max-w-xl text-center text-[15px] text-ink-secondary sm:mt-3 sm:text-[16px]">
               Each module works on its own or together with the rest of the
               unit&apos;s workspace.
             </p>
-            <div className="mt-10">
+            <div className="mt-6 sm:mt-10">
               <Modules />
             </div>
           </div>
@@ -903,51 +910,55 @@ export default function LandingPage() {
           id="access"
           className="scroll-mt-16 border-t border-hairline bg-canvas-soft"
         >
-          <div className="mx-auto max-w-6xl px-4 py-20 sm:px-8">
-            <h2 className="text-center text-[34px] font-bold tracking-tight sm:text-[44px]">
+          <div className="mx-auto max-w-6xl px-4 py-10 sm:px-8 sm:py-20">
+            <h2 className="text-center text-[28px] font-bold tracking-tight sm:text-[44px]">
               Access that ends when the{" "}
               <span className="text-primary">term</span> does
             </h2>
-            <p className="mx-auto mt-3 max-w-2xl text-center text-[16px] text-ink-secondary">
+            <p className="mx-auto mt-2.5 max-w-2xl text-center text-[15px] text-ink-secondary sm:mt-3 sm:text-[16px]">
               Officers are appointed for a dated term and approved by the
               faculty advisor. When the term ends, so does their access.
             </p>
-            <div className="mt-10">
+            <div className="mt-6 sm:mt-10">
               <TermBoard />
               <TermBoardCompact />
             </div>
-            <h3 className="mt-16 text-center text-[24px] font-semibold">
+            <h3 className="mt-10 text-center text-[22px] font-semibold sm:mt-16 sm:text-[24px]">
               Open it as a position
             </h3>
-            <p className="mx-auto mt-2 max-w-xl text-center text-[15px] text-ink-secondary">
+            <p className="mx-auto mt-1.5 max-w-xl text-center text-[15px] text-ink-secondary sm:mt-2">
               Pick a position to see what that officer gets in their own unit.
               Officers of several units switch between them.
             </p>
-            <div className="mt-6">
+            <div className="mt-4 sm:mt-6">
               <PositionLens />
             </div>
           </div>
         </section>
 
         <section id="why" className="scroll-mt-16 border-t border-hairline">
-          <div className="mx-auto max-w-6xl px-4 py-20 sm:px-8">
-            <h2 className="text-center text-[34px] font-bold tracking-tight sm:text-[44px]">
+          <div className="mx-auto max-w-6xl px-4 py-10 sm:px-8 sm:py-20">
+            <h2 className="text-center text-[28px] font-bold tracking-tight sm:text-[44px]">
               Replace the paper trail
             </h2>
-            <div className="mt-10 overflow-hidden rounded-2xl border border-hairline">
+            <div className="mt-6 overflow-hidden rounded-2xl border border-hairline sm:mt-10">
               <div className="grid grid-cols-2 bg-canvas-soft text-body-sm font-semibold">
-                <p className="px-5 py-3 text-ink-muted">Before</p>
-                <p className="px-5 py-3 text-primary">With the hub</p>
+                <p className="px-3.5 py-2.5 text-ink-muted sm:px-5 sm:py-3">
+                  Before
+                </p>
+                <p className="px-3.5 py-2.5 text-primary sm:px-5 sm:py-3">
+                  With the hub
+                </p>
               </div>
               {BEFORE_AFTER.map((row) => (
                 <div
                   key={row.before}
                   className="grid grid-cols-2 border-t border-hairline"
                 >
-                  <p className="px-5 py-4 text-[15px] text-ink-secondary">
+                  <p className="px-3.5 py-3 text-[14px] text-ink-secondary sm:px-5 sm:py-4 sm:text-[15px]">
                     {row.before}
                   </p>
-                  <p className="flex gap-2.5 border-l border-hairline px-5 py-4 text-[15px] font-medium">
+                  <p className="flex gap-2 border-l border-hairline px-3.5 py-3 text-[14px] font-medium sm:gap-2.5 sm:px-5 sm:py-4 sm:text-[15px]">
                     <Check size={17} className="mt-0.5 shrink-0 text-primary" />
                     {row.after}
                   </p>
@@ -958,16 +969,16 @@ export default function LandingPage() {
         </section>
 
         <section className={`border-t border-hairline ${glow}`}>
-          <div className="mx-auto max-w-3xl px-4 py-24 text-center sm:px-8">
-            <h2 className="text-balance text-[34px] font-bold tracking-tight sm:text-[48px]">
+          <div className="mx-auto max-w-3xl px-4 py-12 text-center sm:px-8 sm:py-24">
+            <h2 className="text-balance text-[28px] font-bold tracking-tight sm:text-[48px]">
               Run your unit&apos;s year in one place
             </h2>
-            <p className="mt-3 text-[16px] text-ink-secondary">
+            <p className="mt-2.5 text-[15px] text-ink-secondary sm:mt-3 sm:text-[16px]">
               Sign in with the account your branch gave you.
             </p>
             <Link
               to={entry}
-              className="mt-8 inline-flex h-12 items-center gap-2 rounded-full bg-primary px-8 text-[15px] font-semibold text-on-primary hover:opacity-90"
+              className="mt-5 inline-flex h-11 items-center gap-2 rounded-full bg-primary px-7 text-[15px] font-semibold text-on-primary hover:opacity-90 sm:mt-8 sm:h-12 sm:px-8"
             >
               {entryLabel}
               <ArrowRight size={16} />
@@ -977,7 +988,7 @@ export default function LandingPage() {
       </main>
 
       <footer className="border-t border-hairline bg-canvas-soft">
-        <div className="mx-auto grid max-w-6xl gap-8 px-4 py-12 sm:px-8 md:grid-cols-[2fr_1fr_1fr]">
+        <div className="mx-auto grid max-w-6xl gap-6 px-4 py-8 sm:gap-8 sm:px-8 sm:py-12 md:grid-cols-[2fr_1fr_1fr]">
           <div>
             <div className="flex items-center gap-2.5">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-body-sm font-semibold text-on-primary">
