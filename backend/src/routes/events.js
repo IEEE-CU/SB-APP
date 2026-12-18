@@ -437,7 +437,11 @@ router.post("/:id/register", async (req, res, next) => {
     // AUD-020: the event must exist before a registration is created. The
     // registrant is always the authenticated user; nothing in the body is used.
     if (!OBJECT_ID_PATTERN.test(req.params.id)) return invalidIdResponse(res);
-    if (!(await Event.exists({ _id: req.params.id }))) {
+    // An event the caller may not see is reported as missing, the same as GET /:id.
+    const target = await Event.findById(req.params.id)
+      .select("societyId")
+      .lean();
+    if (!target || !(await canSeeSociety(req.user, target.societyId))) {
       return res
         .status(404)
         .json({ success: false, message: "Event not found" });

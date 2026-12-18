@@ -290,6 +290,8 @@ router.post(
         createdBy: req.user._id,
       });
 
+      await audit(req, "finance_transaction_created", transaction);
+
       res.status(201).json({
         success: true,
         data: await populated(transaction._id),
@@ -335,7 +337,7 @@ router.put(
       if (type) updates.type = type;
       if (amount !== undefined) updates.amount = amount;
       if (category) updates.category = category;
-      if (description) updates.description = description;
+      if (description !== undefined) updates.description = description;
       if (date) updates.date = date;
 
       // Conditional on still being PENDING, so a concurrent approval wins cleanly.

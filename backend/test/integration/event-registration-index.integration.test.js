@@ -32,15 +32,26 @@ const { users, societies } = target.ready.fixtures;
 const RUN = Date.now();
 let eventId;
 
-const register = (key, id = eventId) => session.request(key, "POST", `/events/${id}/register`);
+const register = (key, id = eventId) =>
+  session.request(key, "POST", `/events/${id}/register`);
 const registrations = (id = eventId) =>
-  withDatabase(target, (db, ObjectId) => db.collection("eventregistrations").find({ event: new ObjectId(id) }).toArray());
+  withDatabase(target, (db, ObjectId) =>
+    db
+      .collection("eventregistrations")
+      .find({ event: new ObjectId(id) })
+      .toArray(),
+  );
 const audits = (id = eventId) =>
-  withDatabase(target, (db) => db.collection("auditlogs").find({ action: "EVENT_REGISTER", "details.eventId": id }).toArray());
+  withDatabase(target, (db) =>
+    db
+      .collection("auditlogs")
+      .find({ action: "EVENT_REGISTER", "details.eventId": id })
+      .toArray(),
+  );
 
 before(async () => {
   // Warm the session tokens (logins) so the concurrent requests below are registrations only.
-  for (const key of ["memberA", "chairA", "chairB"]) await session.tokenFor(key);
+  for (const key of ["memberA", "chairA", "admin"]) await session.tokenFor(key);
   eventId = await withDatabase(target, async (db, ObjectId) => {
     const now = new Date();
     const inserted = await db.collection("events").insertOne({
@@ -59,12 +70,21 @@ before(async () => {
 
 describe("the first registrations ever made on a fresh database", () => {
   test("eight simultaneous registrations by one user create exactly one registration", async () => {
-    const responses = await Promise.all(Array.from({ length: 8 }, () => register("memberA")));
+    const responses = await Promise.all(
+      Array.from({ length: 8 }, () => register("memberA")),
+    );
 
     const statuses = responses.map((r) => r.status).sort();
-    assert.deepEqual(statuses, [201, 400, 400, 400, 400, 400, 400, 400], statuses.join(","));
+    assert.deepEqual(
+      statuses,
+      [201, 400, 400, 400, 400, 400, 400, 400],
+      statuses.join(","),
+    );
     for (const response of responses.filter((r) => r.status === 400)) {
-      assert.equal(response.body.message, "User already registered for this event");
+      assert.equal(
+        response.body.message,
+        "User already registered for this event",
+      );
     }
     assert.equal((await registrations()).length, 1);
   });
@@ -77,10 +97,15 @@ describe("the first registrations ever made on a fresh database", () => {
   });
 
   test("the unique (event, user) index exists", async () => {
-    const indexes = await withDatabase(target, (db) => db.collection("eventregistrations").indexes());
+    const indexes = await withDatabase(target, (db) =>
+      db.collection("eventregistrations").indexes(),
+    );
 
     assert.ok(
-      indexes.some((index) => index.unique && index.key.event === 1 && index.key.user === 1),
+      indexes.some(
+        (index) =>
+          index.unique && index.key.event === 1 && index.key.user === 1,
+      ),
       JSON.stringify(indexes.map((i) => i.name)),
     );
   });
@@ -97,7 +122,7 @@ describe("after the index is ready", () => {
   });
 
   test("different users registering together each get one registration and one audit row", async () => {
-    const [a, b] = await Promise.all([register("chairA"), register("chairB")]);
+    const [a, b] = await Promise.all([register("chairA"), register("admin")]);
 
     assert.equal(a.status, 201, a.text.slice(0, 160));
     assert.equal(b.status, 201, b.text.slice(0, 160));
@@ -106,7 +131,11 @@ describe("after the index is ready", () => {
   });
 
   test("registering still requires authentication, and unknown events are 404 with no row", async () => {
-    const anonymous = await session.request(null, "POST", `/events/${eventId}/register`);
+    const anonymous = await session.request(
+      null,
+      "POST",
+      `/events/${eventId}/register`,
+    );
     const missing = await register("memberA", "64b7f8f2a1b2c3d4e5f6ffff");
 
     assert.equal(anonymous.status, 401);

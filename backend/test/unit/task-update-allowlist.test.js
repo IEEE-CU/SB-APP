@@ -25,6 +25,8 @@ const TASK_ID = "64b7f8f2a1b2c3d4e5f6f001";
 
 const Task = require("../../src/models/Task");
 const originalFindOne = Task.findOne;
+const originalCountDocuments = Task.countDocuments;
+let ownedTaskIds = []; // ids the stubbed countDocuments treats as the caller's own
 
 let doc;
 let findOneQueries;
@@ -74,11 +76,17 @@ beforeEach(() => {
     findOneQueries.push(query);
     return query._id === TASK_ID && String(query.userId) === OWNER ? doc : null;
   };
+  ownedTaskIds = [];
+  Task.countDocuments = async (query) =>
+    query.$or
+      ? 0
+      : query._id.$in.filter((id) => ownedTaskIds.includes(String(id))).length;
   stubAuthenticate();
 });
 
 test.after(() => {
   Task.findOne = originalFindOne;
+  Task.countDocuments = originalCountDocuments;
 });
 
 function mockRes() {
@@ -138,6 +146,7 @@ const unchangedOwnership = () => {
 test("the content fields can still be updated", async () => {
   const dueDate = "2027-01-15T00:00:00.000Z";
   const blocker = new mongoose.Types.ObjectId().toString();
+  ownedTaskIds = [blocker];
 
   const { res, error } = await put({
     title: "Renamed",
@@ -165,6 +174,18 @@ test("the content fields can still be updated", async () => {
   assert.equal(doc.completed, true);
   assert.equal(saved, 1);
   unchangedOwnership();
+});
+
+test("blockedBy listing another user's task or a malformed id is 400 and nothing is saved", async () => {
+  const foreign = new mongoose.Types.ObjectId().toString();
+
+  for (const value of [[foreign], ["not-an-id"], "x", [{ $ne: null }]]) {
+    const { res } = await put({ blockedBy: value });
+
+    assert.equal(res.statusCode, 400, JSON.stringify(value));
+    assert.equal(res.body.message, "blockedBy must list ids of your own tasks");
+  }
+  assert.equal(saved, 0);
 });
 
 test("the only thing the frontend sends, a status change, works and COMPLETED marks it completed", async () => {

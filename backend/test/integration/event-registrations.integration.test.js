@@ -4,9 +4,10 @@
  * AUD-020 over HTTP: POST /events/:id/register and GET /events/:id/registrations.
  *
  * Policy (routes/events.js):
- *   register - any authenticated user may register for any EXISTING event (the
- *     code has no society or status rule and none is added); the registrant is
- *     always the authenticated user; nonexistent event 404, malformed id 400;
+ *   register - an authenticated user may register for an EXISTING event whose
+ *     society they can see (their own; administrators see all). An event of
+ *     another society is reported as 404, like every out-of-scope read; the
+ *     registrant is always the authenticated user; nonexistent event 404, malformed id 400;
  *     the unique (event, user) index makes a repeat registration a 400.
  *   list - events:edit (the organizer permission used by the other event
  *     routes) AND either an administrator or an office bearer whose society is
@@ -179,35 +180,65 @@ after(async () => {
   await deleteDisposableUser(target, organizer.id, ORGANIZER_EMAIL);
 });
 
-describe("register: open participation", () => {
-  test("a user from another society can register for an existing event", async () => {
-    const res = await registerAs("chairB", events.A);
+describe("register: society scope", () => {
+  test("a same-society member can register for the event", async () => {
+    const res = await registerAs("memberA", events.A);
 
     assert.equal(res.status, 201, res.text.slice(0, 200));
     assert.equal(res.body.success, true);
     assert.equal(res.body.data.status, "REGISTERED");
     assert.equal(String(res.body.data.event), events.A);
-    assert.equal(String(res.body.data.user), users.chairB.id);
+    assert.equal(String(res.body.data.user), users.memberA.id);
     const rows = await registrationsOf(events.A);
-    const mine = rows.filter((r) => String(r.user) === users.chairB.id);
+    const mine = rows.filter((r) => String(r.user) === users.memberA.id);
     assert.equal(mine.length, 1);
     assert.equal(mine[0].status, "REGISTERED");
   });
 
-  test("a member and a user with no society or role can register too", async () => {
-    const member = await registerAs("memberA", events.B);
+  test("a user from another society gets 404 and no row or audit entry is created", async () => {
+    const rowsBefore = await registrationsOf(events.A);
+    const auditsBefore = await registerAudits({
+      userId: await userObjectId(users.chairB.id),
+    });
+
+    const res = await registerAs("chairB", events.A);
+
+    assert.equal(res.status, 404, res.text.slice(0, 200));
+    assert.equal(res.body.message, "Event not found");
+    assert.equal((await registrationsOf(events.A)).length, rowsBefore.length);
+    assert.equal(
+      (await registerAudits({ userId: await userObjectId(users.chairB.id) }))
+        .length,
+      auditsBefore.length,
+    );
+  });
+
+  test("the scope rule holds in both directions and for a user with no society", async () => {
+    const aOnB = await registerAs("memberA", events.B);
     const loner = await registerAs("loner", events.B);
 
-    assert.equal(member.status, 201, member.text.slice(0, 200));
-    assert.equal(loner.status, 201, loner.text.slice(0, 200));
+    assert.equal(aOnB.status, 404, aOnB.text.slice(0, 200));
+    assert.equal(loner.status, 404, loner.text.slice(0, 200));
+    const rows = await registrationsOf(events.B);
+    assert.ok(
+      !rows.some((r) =>
+        [users.memberA.id, users.loner.id].includes(String(r.user)),
+      ),
+    );
+  });
+
+  test("an administrator can register for any society's event", async () => {
+    const res = await registerAs("admin", events.B);
+
+    assert.equal(res.status, 201, res.text.slice(0, 200));
   });
 
   test("the registration is audited to the registrant", async () => {
-    const res = await registerAs("chairA", events.B);
+    const res = await registerAs("chairB", events.B);
 
     assert.equal(res.status, 201, res.text.slice(0, 200));
     const audits = await registerAudits({
-      userId: await userObjectId(users.chairA.id),
+      userId: await userObjectId(users.chairB.id),
     });
     const entry = audits.find((a) => a.details.eventId === events.B);
     assert.ok(entry, "no audit entry for the registration");
@@ -340,10 +371,10 @@ describe("register: invalid requests create nothing", () => {
 
 describe("list: authorized callers", () => {
   before(async () => {
-    // Make sure both events have registrants from both societies.
-    await registerAs("chairB", events.A);
+    // Make sure both events have registrants from their own society.
     await registerAs("memberA", events.A);
-    await registerAs("chairA", events.B);
+    await registerAs("chairA", events.A);
+    await registerAs("chairB", events.B);
   });
 
   test("an office bearer of the event's society gets the registrants, envelope unchanged", async () => {

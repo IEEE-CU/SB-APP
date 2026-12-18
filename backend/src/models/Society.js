@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const { isSafeAssetUrl } = require("../utils/urlSafety");
 
 // Sub-schema for Office Bearers
 const officeBearerSchema = new mongoose.Schema(
@@ -58,10 +59,18 @@ const societySchema = new mongoose.Schema(
     logoUrl: {
       type: String,
       default: null,
+      validate: {
+        validator: isSafeAssetUrl,
+        message: "must be an http(s) URL, a site path, or an image data URL",
+      },
     },
     advisorSignatureUrl: {
       type: String,
       default: null,
+      validate: {
+        validator: isSafeAssetUrl,
+        message: "must be an http(s) URL, a site path, or an image data URL",
+      },
     },
     officeBearers: [officeBearerSchema],
     members: [memberSchema],

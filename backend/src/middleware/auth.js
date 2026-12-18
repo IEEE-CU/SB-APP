@@ -99,6 +99,10 @@ const authenticate = async (req, res, next) => {
  * Society-level access guard
  * Ensures non-super-admin users can only access their own society's data
  */
+// NOTE: on routes whose `:id` is NOT a society id (events, projects, calendar,
+// reports) this guard cannot know the record's society, and with no society in the
+// request it fills in the caller's own. Every such handler MUST load the record and
+// compare its societyId to the caller's before acting. Do not rely on this alone.
 const societyAccess = (req, res, next) => {
   if (!req.user) {
     return res.status(401).json({
