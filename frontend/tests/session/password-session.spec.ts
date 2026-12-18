@@ -323,8 +323,10 @@ test.describe("self-service password change", () => {
     expect(reset.status).toBe(200);
     expect((await api("GET", "/auth/me", oldToken)).status).toBe(401);
 
-    await page.reload();
-    await expect(page).toHaveURL(/\/login/);
+    // The revoked session may already be redirecting to /login on its own (the server closes its
+    // socket), which aborts a concurrent reload; the outcome asserted below is the same either way.
+    await page.reload().catch(() => {});
+    await expect(page).toHaveURL(/\/login/, { timeout: 20_000 });
     expect(await storedToken(page)).toBeNull();
   });
 });
