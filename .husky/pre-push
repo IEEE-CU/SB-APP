@@ -3,9 +3,9 @@ echo "🚀 Running Husky pre-push checks..."
 echo "🧪 Checking for changes to run tests..."
 
 # Run diff once, capture output and exit code
-DIFF_OUTPUT=$(git diff --name-only origin/main...HEAD 2>/dev/null)
-if [ $? -ne 0 ]; then
-  # If diff fails (e.g. no origin/main), default to running tests to be safe
+# (the command sits in the `if` so a failing diff does not abort the hook under `sh -e`)
+if ! DIFF_OUTPUT=$(git diff --name-only origin/main...HEAD 2>/dev/null); then
+  # If diff fails (no origin/main, or no common history after a rewrite), run all tests to be safe
   FRONTEND_CHANGED="true"
   BACKEND_CHANGED="true"
 else
