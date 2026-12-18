@@ -1,4 +1,4 @@
-import { io, Socket } from 'socket.io-client';
+import { io, Socket } from "socket.io-client";
 
 let socket: Socket | null = null;
 
@@ -8,7 +8,7 @@ let socket: Socket | null = null;
 // there is no token to reconnect with.
 const currentToken = (): string | null => {
   try {
-    return localStorage.getItem('token');
+    return localStorage.getItem("token");
   } catch {
     return null;
   }
@@ -17,8 +17,10 @@ const currentToken = (): string | null => {
 export function getSocket(): Socket {
   if (!socket) {
     socket = io(
-      import.meta.env.VITE_API_BASE_URL?.replace('/api/v1', '') ||
-        'http://localhost:5000',
+      import.meta.env.VITE_API_BASE_URL?.replace("/api/v1", "") ||
+        (import.meta.env.DEV
+          ? "http://localhost:5000"
+          : window.location.origin),
       {
         autoConnect: false,
         reconnection: true,

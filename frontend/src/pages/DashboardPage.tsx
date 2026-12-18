@@ -249,6 +249,7 @@ export default function DashboardPage() {
     {
       key: "category",
       header: "Category",
+      hideOnMobile: true,
       render: (p: Project) => (
         <span className="text-ink-secondary capitalize">
           {p.category ? formatStatus(p.category) : "—"}
@@ -267,6 +268,7 @@ export default function DashboardPage() {
     {
       key: "startDate",
       header: "Started",
+      hideOnMobile: true,
       render: (p: Project) => (
         <span className="text-ink-muted tabular-nums">
           {formatDate(p.startDate || p.createdAt)}
@@ -276,11 +278,11 @@ export default function DashboardPage() {
   ];
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4 sm:gap-5">
       <PageHeader
         title="Dashboard"
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="secondary"
               size="sm"
@@ -304,26 +306,30 @@ export default function DashboardPage() {
       />
 
       {/* Four stat tiles */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
         <StatTile
+          className="h-[74px] px-3.5 py-2.5"
           label="Open tasks"
           value={tasksState.loading ? "—" : tasksState.total}
           icon={<CheckSquare size={16} />}
           onClick={() => navigate("/tasks")}
         />
         <StatTile
+          className="h-[74px] px-3.5 py-2.5"
           label="Events"
           value={eventsState.loading ? "—" : eventsState.total}
           icon={<Calendar size={16} />}
           onClick={canReadEvents ? () => navigate("/events") : undefined}
         />
         <StatTile
+          className="h-[74px] px-3.5 py-2.5"
           label="Projects"
           value={projectsState.loading ? "—" : projectsState.total}
           icon={<FolderKanban size={16} />}
           onClick={canReadProjects ? () => navigate("/projects") : undefined}
         />
         <StatTile
+          className="h-[74px] px-3.5 py-2.5"
           label="Reports"
           value={canReadReports ? reportCount : "—"}
           icon={<FileText size={16} />}
@@ -332,9 +338,9 @@ export default function DashboardPage() {
       </div>
 
       {/* Two columns: My tasks & Upcoming events */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         {/* My tasks */}
-        <section className="flex flex-col gap-2.5 min-w-0">
+        <section className="flex flex-col gap-2 min-w-0">
           <div className="flex items-center justify-between">
             <h2 className="text-section text-ink">My tasks</h2>
             <button
@@ -362,12 +368,24 @@ export default function DashboardPage() {
             </div>
           ) : tasksState.items.length === 0 ? (
             <EmptyState
+              className="py-6"
               icon={<CheckSquare size={20} />}
               title="No open tasks"
               description={
                 taskSociety.status === "missing"
                   ? "Select a society workspace in the sidebar to view tasks."
                   : "You have no open tasks right now."
+              }
+              action={
+                taskSociety.status !== "missing" ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => navigate("/tasks")}
+                  >
+                    Open tasks
+                  </Button>
+                ) : undefined
               }
             />
           ) : (
@@ -401,7 +419,7 @@ export default function DashboardPage() {
         </section>
 
         {/* Upcoming events */}
-        <section className="flex flex-col gap-2.5 min-w-0">
+        <section className="flex flex-col gap-2 min-w-0">
           <div className="flex items-center justify-between">
             <h2 className="text-section text-ink">Upcoming events</h2>
             {canReadEvents && (
@@ -431,6 +449,7 @@ export default function DashboardPage() {
             </div>
           ) : eventsState.items.length === 0 ? (
             <EmptyState
+              className="py-6"
               icon={<Calendar size={20} />}
               title="No upcoming events"
               description="Scheduled events for your branch will appear here."
@@ -479,7 +498,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Recent projects */}
-      <section className="flex flex-col gap-2.5">
+      <section className="flex flex-col gap-2">
         <div className="flex items-center justify-between">
           <h2 className="text-section text-ink">Recent projects</h2>
           {canReadProjects && (
