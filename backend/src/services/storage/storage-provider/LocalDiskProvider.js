@@ -25,6 +25,11 @@ class LocalDiskProvider {
     if (path.dirname(full) !== this.root) throw new Error("Invalid blobName.");
     if (blobName.endsWith(".meta.json") || blobName.startsWith("."))
       throw new Error("Invalid blobName.");
+    // Leave room for the ".meta.json" sidecar within a 255-byte filename limit.
+    if (Buffer.byteLength(blobName) > 240)
+      throw new Error(
+        "Invalid blobName: too long for local storage (max 240 bytes).",
+      );
     return full;
   }
 
@@ -108,8 +113,23 @@ class LocalDiskProvider {
         e.name.startsWith(".")
       )
         continue;
-      const st = await fsp.stat(path.join(this.root, e.name));
-      out.push({ blobName: e.name, size: st.size, lastModified: st.mtime });
+      const full = path.join(this.root, e.name);
+      const st = await fsp.stat(full);
+      let contentType = "application/octet-stream";
+      try {
+        contentType =
+          JSON.parse(await fsp.readFile(`${full}.meta.json`, "utf8"))
+            .contentType || contentType;
+      } catch {
+        /* no sidecar */
+      }
+      out.push({
+        blobName: e.name,
+        size: st.size,
+        contentType,
+        etag: `"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`,
+        lastModified: st.mtime,
+      });
     }
     return out;
   }

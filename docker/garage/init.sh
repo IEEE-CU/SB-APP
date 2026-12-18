@@ -23,7 +23,15 @@ else
 fi
 
 g bucket info "$BUCKET" >/dev/null 2>&1 || g bucket create "$BUCKET"
-g key info "$KEY_ID" >/dev/null 2>&1 || g key import --yes -n sb-app-dev "$KEY_ID" "$SECRET"
+if g key info "$KEY_ID" >/dev/null 2>&1; then
+  if ! g key info --show-secret "$KEY_ID" 2>&1 | grep -qF "$SECRET"; then
+    echo "ERROR: key $KEY_ID already exists in Garage with a DIFFERENT secret than S3_SECRET_ACCESS_KEY." >&2
+    echo "Use the original secret, or delete the key first: docker compose exec garage /garage key delete --yes $KEY_ID" >&2
+    exit 1
+  fi
+else
+  g key import --yes -n sb-app-dev "$KEY_ID" "$SECRET"
+fi
 g bucket allow --read --write --owner "$BUCKET" --key "$KEY_ID"
 
 echo

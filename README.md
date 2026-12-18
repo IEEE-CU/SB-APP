@@ -1,6 +1,6 @@
 # IEEE SB APP
 
-IEEE Student Branch management app. npm-workspaces monorepo: `backend/` (Express + MongoDB + Socket.IO) and `frontend/` (React + TypeScript + Vite). Node >= 20.18.1 (CI uses 24).
+IEEE Student Branch management app. npm-workspaces monorepo: `backend/` (Express + MongoDB + Socket.IO) and `frontend/` (React + TypeScript + Vite). Node >= 20.19.0 (CI uses 24).
 
 ## Quick start
 ```

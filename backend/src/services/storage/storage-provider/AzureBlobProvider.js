@@ -1,5 +1,6 @@
 const azureConfig = require("../../../config/azure");
 const { BlobServiceClient } = require("@azure/storage-blob");
+const { assertUploadBody } = require("./common");
 
 // Azure SDK calls must remain isolated in this provider.
 // Placeholder: implement provider methods with the chosen Azure SDK.
@@ -17,11 +18,9 @@ class AzureBlobProvider {
    * @param {string} params.contentType - Blob content type.
    * @returns {Promise<Object>} Normalized upload result.
    */
-  async uploadBlob({ buffer, blobName, contentType }) {
+  async uploadBlob({ buffer, stream, blobName, contentType }) {
     try {
-      if (!Buffer.isBuffer(buffer)) {
-        throw new Error("Invalid buffer: expected a Buffer instance.");
-      }
+      const body = assertUploadBody({ buffer, stream });
 
       if (!blobName || typeof blobName !== "string") {
         throw new Error("Invalid blobName: a non-empty string is required.");
@@ -54,11 +53,12 @@ class AzureBlobProvider {
 
       const blockBlobClient = containerClient.getBlockBlobClient(blobName);
 
-      await blockBlobClient.uploadData(buffer, {
-        blobHTTPHeaders: {
-          blobContentType: contentType,
-        },
-      });
+      const options = { blobHTTPHeaders: { blobContentType: contentType } };
+      if (Buffer.isBuffer(body)) {
+        await blockBlobClient.uploadData(body, options);
+      } else {
+        await blockBlobClient.uploadStream(body, 4 * 1024 * 1024, 4, options);
+      }
 
       const properties = await blockBlobClient.getProperties();
 
