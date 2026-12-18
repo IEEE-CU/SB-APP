@@ -1,6 +1,24 @@
-# IEEE SB APP (Frontend Workspace)
+# IEEE SB APP
 
-This repository currently contains the **frontend application** for IEEE Student Branch operations (finance-oriented dashboard + society operations modules), plus local developer tooling at the root.
+IEEE Student Branch management app. npm-workspaces monorepo: `backend/` (Express + MongoDB + Socket.IO) and `frontend/` (React + TypeScript + Vite). Node >= 20.18.1 (CI uses 24).
+
+## Quick start
+```
+npm install        # ONE install at the root covers both workspaces
+npm run dev        # in-memory seeded Mongo + API on :5000 + Vite on :5173 (no Docker, no .env needed)
+```
+Dev logins are printed by the seed step (known passwords, dev only; never seed a persistent/production DB).
+
+| Command | What it does |
+| --- | --- |
+| `npm run lint` / `typecheck` / `test` / `build` | runs across both workspaces (build = frontend) |
+| `npm run dev:backend` / `dev:frontend` | one side only |
+| `npm run seed` / `backup` / `restore` | backend DB scripts (guarded by dbSafety) |
+| `docker compose up -d` + `npm run storage:init` | dev Mongo + Garage S3 storage, see `docker/README.md` |
+
+Config: copy `backend/.env.example` to `backend/.env` (needed for `dev:backend`, not for `npm run dev`). Production compose is a draft: `docker-compose.prod.yml`.
+
+> The sections below describe the frontend in detail and predate the backend; where they say "no backend", they are out of date.
 
 The app is built with **React + TypeScript + Vite + Tailwind CSS** and is already wired to connect to a backend that follows a clear API contract.
 

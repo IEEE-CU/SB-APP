@@ -1,10 +1,10 @@
-const AzureBlobProvider = require("./storage-provider/AzureBlobProvider");
+const createProvider = require("./storage-provider/createProvider");
 const path = require("path");
 const { randomUUID } = require("crypto");
 
 // Storage provider abstraction. Placeholder: add provider selection and mapping here.
 class StorageService {
-  constructor(provider = new AzureBlobProvider()) {
+  constructor(provider = createProvider()) {
     this.provider = provider;
   }
 
@@ -50,12 +50,38 @@ class StorageService {
   }
 
   /**
+   * Streams an upload (no full-file buffering). `stream` is any Readable, e.g. a request or busboy file.
+   *
+   * @param {{stream: import("stream").Readable, originalname: string, mimetype: string}} file
+   * @returns {Promise<Object>} Provider-independent file metadata.
+   */
+  async uploadStream({ stream, originalname, mimetype }) {
+    if (!originalname || typeof originalname !== "string")
+      throw new Error("File originalname is required.");
+    if (!mimetype || typeof mimetype !== "string")
+      throw new Error("File mimetype is required.");
+    const storedName = `stored-${Date.now()}-${randomUUID()}${path.extname(originalname)}`;
+    const res = await this.provider.uploadBlob({
+      stream,
+      blobName: storedName,
+      contentType: mimetype,
+    });
+    return {
+      originalName: originalname,
+      storedName,
+      contentType: res?.contentType || mimetype,
+      size: res?.size,
+      uploadedAt: new Date().toISOString(),
+    };
+  }
+
+  /**
    * Downloads a blob through the configured storage provider.
    *
    * @param {string} blobName - Blob name supplied by the caller.
    * @returns {Promise<Object>} Provider-independent download metadata.
    */
-  async downloadFile(blobName) {
+  async downloadFile(blobName, options) {
     if (!blobName || typeof blobName !== "string") {
       throw new Error("Blob name is required.");
     }
@@ -66,7 +92,7 @@ class StorageService {
       );
     }
 
-    return this.provider.downloadBlob(blobName);
+    return this.provider.downloadBlob(blobName, options);
   }
 
   /**

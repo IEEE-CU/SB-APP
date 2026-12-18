@@ -48,10 +48,11 @@ fs.writeFileSync(
 const path = require("path");
 const backend = process.env.SBAPP_BACKEND;
 const calls = { connect: 0, memoryServer: 0, writes: 0, listen: 0 };
-const mongoose = require(path.join(backend, "node_modules", "mongoose"));
+const fromBackend = (id) => require(require.resolve(id, { paths: [backend] }));
+const mongoose = fromBackend("mongoose");
 mongoose.connect = async () => { calls.connect += 1; throw new Error("blocked by test"); };
 try {
-  const mm = require(path.join(backend, "node_modules", "mongodb-memory-server"));
+  const mm = fromBackend("mongodb-memory-server");
   mm.MongoMemoryServer.create = async () => { calls.memoryServer += 1; throw new Error("blocked by test"); };
 } catch { /* not installed */ }
 for (const name of ["insertMany", "deleteMany", "deleteOne", "create", "updateMany", "bulkWrite", "findOneAndUpdate", "findByIdAndUpdate"]) {
