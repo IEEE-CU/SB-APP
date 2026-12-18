@@ -367,8 +367,8 @@ export default function OfficersPage() {
           count={loading ? undefined : filteredAppointments.length}
           subtitle={activeSociety ? activeSociety.name : "All units"}
           actions={
-            <div className="flex items-center gap-2">
-              <div className="w-48 sm:w-64">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="w-40 sm:w-64">
                 <SearchInput
                   onSearch={setSearchQuery}
                   placeholder="Search officers..."
@@ -408,13 +408,15 @@ export default function OfficersPage() {
               </div>
             )}
 
-            <DataTable
-              columns={columns}
-              data={filteredAppointments}
-              loading={loading}
-              emptyState={
+            {/* Stacked cards below 640px */}
+            <div className="sm:hidden flex flex-col gap-2.5">
+              {loading ? (
+                <div className="border border-hairline rounded-md bg-surface px-3 py-8 text-center text-body-sm text-ink-muted">
+                  Loading...
+                </div>
+              ) : filteredAppointments.length === 0 ? (
                 <EmptyState
-                  className="border-0 py-8"
+                  className="py-8"
                   icon={<UserCheck size={20} />}
                   title={
                     searchQuery
@@ -429,8 +431,110 @@ export default function OfficersPage() {
                         : "No appointments recorded yet."
                   }
                 />
-              }
-            />
+              ) : (
+                filteredAppointments.map((item) => {
+                  const userName =
+                    typeof item.user === "string" ? item.user : item.user.name;
+                  const userEmail =
+                    typeof item.user === "string" ? null : item.user.email;
+                  const showActions =
+                    canApproveOrEnd &&
+                    (item.status === "pending" || item.status !== "ended");
+
+                  return (
+                    <div
+                      key={item.id}
+                      className="border border-hairline rounded-md bg-surface p-3.5 flex flex-col gap-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-body-sm font-medium text-ink truncate">
+                            {userName}
+                          </p>
+                          {userEmail && (
+                            <p className="text-caption text-ink-muted truncate">
+                              {userEmail}
+                            </p>
+                          )}
+                        </div>
+                        <Badge variant={appointmentStatusVariant(item.status)}>
+                          {formatAppointmentStatus(item.status)}
+                        </Badge>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-ink-secondary">
+                        <span className="font-medium text-ink">
+                          {formatPositionName(item)}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>{item.societyName || "Student Branch"}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="whitespace-nowrap">
+                          {formatDate(item.termStart)} –{" "}
+                          {item.termEnd ? formatDate(item.termEnd) : "Present"}
+                        </span>
+                      </div>
+
+                      {showActions && (
+                        <div className="flex items-center gap-2 pt-2 border-t border-hairline">
+                          {item.status === "pending" && (
+                            <Button
+                              size="sm"
+                              variant="primary"
+                              disabled={busyId === item.id}
+                              loading={busyId === item.id}
+                              onClick={() =>
+                                handleStatusChange(item.id, "approve")
+                              }
+                            >
+                              <Check size={13} />
+                              Approve
+                            </Button>
+                          )}
+                          {item.status !== "ended" && (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              disabled={busyId === item.id}
+                              onClick={() => setConfirmEndItem(item)}
+                            >
+                              <XCircle size={13} />
+                              End
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="hidden sm:block">
+              <DataTable
+                columns={columns}
+                data={filteredAppointments}
+                loading={loading}
+                emptyState={
+                  <EmptyState
+                    className="border-0 py-8"
+                    icon={<UserCheck size={20} />}
+                    title={
+                      searchQuery
+                        ? "No officers match your search"
+                        : "No officer appointments"
+                    }
+                    description={
+                      searchQuery
+                        ? "Try clearing your search query."
+                        : activeSociety
+                          ? `No appointments recorded for ${activeSociety.name}.`
+                          : "No appointments recorded yet."
+                    }
+                  />
+                }
+              />
+            </div>
           </>
         )}
       </div>
