@@ -22,16 +22,42 @@ Placeholders that exist in the code on purpose, plus follow-ups from the audits.
 | Authenticated streaming upload endpoint | Current multer memory upload caps at 10 MB. Needed for big files. |
 | Real MongoDB plus Garage run | Only tested with in-memory Mongo. |
 
-## Removed unused frontend code
+## Built but not wired in (kept on purpose)
 
-Built but never imported or routed. Deleted from the tree, restore with `git show 8b9b5a7:<path>`.
+These components exist in `frontend/src/` but no route or component imports them yet. They were kept so nobody rebuilds them from scratch.
 
-- `frontend/src/components/board/VisualRoadmap.tsx`
-- `frontend/src/components/canvas/` (`CollaborativeCanvas.tsx`, `CollaborativeCanvasView.tsx`, `NoteEditor.tsx`)
-- `frontend/src/components/channels/PollCard.tsx`
-- `frontend/src/components/layout/NotificationDrawer.tsx`
-- `frontend/src/components/ui/ImportModal.tsx`, `TypingIndicator.tsx`, `UserPresenceBadge.tsx`
-- `frontend/src/lib/permissions.ts`
-- `frontend/src/services/community.ts`, `googleDriveService.ts`
-- `frontend/src/store/presenceStore.ts`
-- Also removed: `frontend/mock/` (json-server mock), `backend/src/tests/` (manual storage scripts), `frontend/public/icons.svg`, two empty or unused storage `index.js` files.
+### Frontend ready, backend ready: only the UI wiring is missing
+
+| File | Backend that already exists | To do |
+| --- | --- | --- |
+| `components/channels/PollCard.tsx` | `POST /api/channels/messages/:id/poll/vote`, poll field on `Message` | Render in `ChannelChatFeed`, add a poll-create form, call the vote endpoint. |
+| `components/layout/NotificationDrawer.tsx` | `GET /api/notifications`, `PATCH /:id/read`, `PATCH /read-all` | Mount in `Layout` with a bell button, fetch and mark read. |
+| `components/ui/ImportModal.tsx` | `POST /api/importers/slack` and `/todoist` | Add an admin screen that opens it and posts the parsed file. |
+| `components/canvas/CollaborativeCanvas.tsx` | `canvas:draw` relay in `presenceService.js` (room `channel:<id>`) | Mount on a channel page. Strokes are relayed only, not saved. |
+
+### Frontend ready, backend NOT built: needs backend work first
+
+| File | Missing backend | To do |
+| --- | --- | --- |
+| `components/canvas/CollaborativeCanvasView.tsx` | Socket handlers `canvas:join`, `canvas:update`, `canvas:sync` and a canvas model to save elements | Build the handlers and model, then mount it. |
+| `components/canvas/NoteEditor.tsx` | A notes model and CRUD routes (it calls `onSave(title, html)`) | Build the notes API, then mount it. |
+| `components/board/VisualRoadmap.tsx` | A sprint and milestone model and routes (it takes `sprints` and `milestones` props) | Build the model and routes, then feed it. |
+| `services/googleDriveService.ts` | None needed: it runs in the browser with `gapi`. Needs a Google client ID in env. | Decide if Drive export is wanted, then add the client ID and a button. |
+
+### Frontend helpers, possibly redundant: review before using
+
+| File | Note |
+| --- | --- |
+| `components/ui/TypingIndicator.tsx` | A live `components/messaging/TypingIndicator.tsx` also exists. Keep one and delete the other. |
+| `components/ui/UserPresenceBadge.tsx`, `store/presenceStore.ts` | Presence events exist in `presenceService.js`. Wire the store to the socket events, or drop it. |
+| `lib/permissions.ts` | Overlaps with live `lib/permissionLevels.ts`. Merge or delete. |
+| `services/community.ts` | `/api/community/messages` exists. Check whether `CommunityPage` should use this wrapper. |
+
+### Removed and not restored
+
+Restore any of these with `git show 8b9b5a7:<path>`.
+
+- `frontend/mock/` (json-server mock): the real backend replaced it, and keeping it needed an extra dev dependency.
+- `backend/src/tests/` (5 manual storage scripts): replaced by the integration tests and the Garage S3 run.
+- `backend/src/services/storage/index.js` and `storage-provider/index.js`: 0 bytes, nothing to keep.
+
