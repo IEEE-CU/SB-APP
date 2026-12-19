@@ -1,14 +1,16 @@
-# IEEE Finance Pro - Backend API
+# SB-APP Backend API
 
-RESTful API backend for IEEE Finance Pro, built with Node.js, Express, and MongoDB.
+> Start from the [root README](../README.md): install once at the repo root and run `npm run dev`. Sections below predate the monorepo; where they disagree with the root README or the code, trust those.
+
+RESTful API backend for the IEEE Student Branch app, built with Node.js, Express, and MongoDB.
 
 ---
 
 ## 🚀 Quick Start
 
 ### Prerequisites
-- Node.js 18+
-- MongoDB 6+ (local or Atlas)
+- Node.js 24 (see `.nvmrc`)
+- MongoDB 6+ (optional; `npm run dev` from the root uses an in-memory one)
 
 ### Installation
 
@@ -449,4 +451,4 @@ npm run seed
 
 ---
 
-**Built for IEEE Finance Pro** | **API Version 1.0**
+**SB-APP** | **API Version 1.0**
