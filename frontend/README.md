@@ -52,8 +52,7 @@ SB-APP/
 │  │  ├─ mock-server.js           # json-server + custom routes + socket.io
 │  │  └─ db.json                  # mock data
 │  └─ public/
-│     └─ logos/                   # society logos used by dashboard marquee
-└─ logos/                         # repository-level static assets
+│     └─ logos/                   # society logos, named {slug}_logo.{ext}
 ```
 
 ## Architecture
