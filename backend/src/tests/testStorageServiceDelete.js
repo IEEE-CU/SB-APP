@@ -11,11 +11,11 @@ const StorageService = require("../services/storage/StorageService");
 async function main() {
   try {
     const storageService = new StorageService();
-    const blobName = process.argv[2] || "REPLACE_WITH_AZURE_BLOB_NAME";
+    const blobName = process.argv[2] || "REPLACE_WITH_BLOB_NAME";
 
-    if (blobName === "REPLACE_WITH_AZURE_BLOB_NAME") {
+    if (blobName === "REPLACE_WITH_BLOB_NAME") {
       console.error(
-        "Please replace REPLACE_WITH_AZURE_BLOB_NAME with an actual Azure blob name or pass it as the first argument.",
+        "Please replace REPLACE_WITH_BLOB_NAME with an actual blob name or pass it as the first argument.",
       );
       process.exit(1);
     }

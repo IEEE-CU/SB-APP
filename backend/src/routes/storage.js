@@ -10,7 +10,7 @@ const storageController = new StorageController();
  * Storage router for Team 4 external service uploads.
  *
  * This router only wires multipart upload parsing to the storage controller
- * and does not contain any business logic, Azure SDK calls, or persistence.
+ * and does not contain any business logic, storage SDK calls, or persistence.
  */
 
 /**

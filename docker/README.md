@@ -12,7 +12,7 @@ npm run dev                   # in-memory DB + frontend, no Docker needed at all
 Garage config is `docker/garage/garage.toml` (dev secrets only). Deleted objects free disk after ~10 min (lazy GC).
 
 ## Storage
-`STORAGE_PROVIDER=local|s3|azure` (see `backend/.env.example`). `s3` talks to Garage here; the same code works with AWS S3, R2, B2.
+`STORAGE_PROVIDER=local|s3` (see `backend/.env.example`). `s3` talks to Garage here; the same code works with AWS S3, R2, B2.
 Test against Garage: `S3_TEST_ENDPOINT=http://127.0.0.1:3900 S3_TEST_BUCKET=sb-app S3_TEST_ACCESS_KEY_ID=... S3_TEST_SECRET_ACCESS_KEY=... npm run test:unit -w backend`.
 
 ## Production (draft, `docker-compose.prod.yml`)
