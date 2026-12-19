@@ -19,14 +19,15 @@ class LocalDiskProvider {
     this.tmp = path.join(this.root, ".tmp");
   }
 
-  #file(blobName) {
+  #file(blobName, { forUpload = false } = {}) {
     assertBlobName(blobName);
     const full = path.join(this.root, blobName);
     if (path.dirname(full) !== this.root) throw new Error("Invalid blobName.");
     if (blobName.endsWith(".meta.json") || blobName.startsWith("."))
       throw new Error("Invalid blobName.");
-    // Leave room for the ".meta.json" sidecar within a 255-byte filename limit.
-    if (Buffer.byteLength(blobName) > 240)
+    // New uploads leave room for the ".meta.json" sidecar within a 255-byte filename limit.
+    // Existing longer names stay readable, listable and deletable.
+    if (forUpload && Buffer.byteLength(blobName) > 240)
       throw new Error(
         "Invalid blobName: too long for local storage (max 240 bytes).",
       );
@@ -34,26 +35,59 @@ class LocalDiskProvider {
   }
 
   async uploadBlob({ buffer, stream, blobName, contentType }) {
-    const target = this.#file(blobName);
+    const target = this.#file(blobName, { forUpload: true });
     const body = assertUploadBody({ buffer, stream });
     if (!contentType || typeof contentType !== "string") {
       throw new Error("Invalid contentType: a non-empty string is required.");
     }
-    await fsp.mkdir(this.tmp, { recursive: true });
-    const tmpFile = path.join(this.tmp, `${randomUUID()}.part`);
+    // A source stream can fail while the directory is being prepared; without a listener that
+    // would be an unhandled 'error' event. Keep the failure and reject before writing anything.
+    let sourceError = null;
+    const onSourceError = (error) => {
+      sourceError = error;
+    };
+    if (!Buffer.isBuffer(body)) body.on("error", onSourceError);
+
+    const id = randomUUID();
+    const tmpFile = path.join(this.tmp, `${id}.part`);
+    const tmpMeta = path.join(this.tmp, `${id}.meta.part`);
+    const metaTarget = `${target}.meta.json`;
     try {
+      await fsp.mkdir(this.tmp, { recursive: true });
+      if (sourceError) throw sourceError;
       await pipeline(
         Buffer.isBuffer(body) ? Readable.from([body]) : body,
         fs.createWriteStream(tmpFile, { flags: "wx" }),
       );
-      await fsp.rename(tmpFile, target);
+      // Stage the sidecar too, so nothing is published unless both pieces were written.
+      await fsp.writeFile(tmpMeta, JSON.stringify({ contentType }), {
+        flag: "wx",
+      });
+
+      let previousMeta = null;
+      try {
+        previousMeta = await fsp.readFile(metaTarget);
+      } catch {
+        /* no previous sidecar */
+      }
+      await fsp.rename(tmpMeta, metaTarget);
+      try {
+        await fsp.rename(tmpFile, target);
+      } catch (error) {
+        // The blob was not replaced, so put the previous metadata back.
+        if (previousMeta) await fsp.writeFile(metaTarget, previousMeta);
+        else await fsp.rm(metaTarget, { force: true });
+        throw error;
+      }
     } catch (error) {
       await fsp.rm(tmpFile, { force: true });
+      await fsp.rm(tmpMeta, { force: true });
       throw new Error(
         `LocalDiskProvider.uploadBlob failed for "${blobName}": ${error.message}`,
       );
+    } finally {
+      if (!Buffer.isBuffer(body)) body.off("error", onSourceError);
     }
-    await fsp.writeFile(`${target}.meta.json`, JSON.stringify({ contentType }));
     const st = await fsp.stat(target);
     return { blobName, contentType, size: st.size, lastModified: st.mtime };
   }
@@ -137,7 +171,12 @@ class LocalDiskProvider {
   async deleteBlob(blobName) {
     const target = this.#file(blobName);
     await fsp.rm(target, { force: true });
-    await fsp.rm(`${target}.meta.json`, { force: true });
+    try {
+      await fsp.rm(`${target}.meta.json`, { force: true });
+    } catch (error) {
+      // An existing name of 241-255 bytes has no sidecar, and its sidecar path is too long.
+      if (error.code !== "ENAMETOOLONG") throw error;
+    }
     return { blobName, deleted: true, deletedAt: new Date().toISOString() };
   }
 }

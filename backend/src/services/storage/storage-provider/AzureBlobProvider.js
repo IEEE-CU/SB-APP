@@ -19,8 +19,19 @@ class AzureBlobProvider {
    * @returns {Promise<Object>} Normalized upload result.
    */
   async uploadBlob({ buffer, stream, blobName, contentType }) {
+    let sourceError = null;
+    let sourceStream = null;
+    const onSourceError = (error) => {
+      sourceError = error;
+    };
     try {
       const body = assertUploadBody({ buffer, stream });
+      // A source stream can fail while the container is being prepared; without a listener that
+      // would be an unhandled 'error' event. Keep the failure and reject before the SDK handoff.
+      if (!Buffer.isBuffer(body)) {
+        sourceStream = body;
+        body.on("error", onSourceError);
+      }
 
       if (!blobName || typeof blobName !== "string") {
         throw new Error("Invalid blobName: a non-empty string is required.");
@@ -50,6 +61,7 @@ class AzureBlobProvider {
         blobServiceClient.getContainerClient(containerName);
 
       await containerClient.createIfNotExists();
+      if (sourceError) throw sourceError;
 
       const blockBlobClient = containerClient.getBlockBlobClient(blobName);
 
@@ -75,6 +87,8 @@ class AzureBlobProvider {
       throw new Error(
         `AzureBlobProvider.uploadBlob failed for "${blobName || "unknown"}": ${message}`,
       );
+    } finally {
+      if (sourceStream) sourceStream.off("error", onSourceError);
     }
   }
 

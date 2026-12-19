@@ -174,3 +174,127 @@ if (s3) {
     () => {},
   );
 }
+
+test("LocalDiskProvider: existing 241-245 byte names stay readable, listable and deletable; new uploads of them are refused", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sb-storage-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const p = new LocalDiskProvider({ root: dir });
+  const name = "x".repeat(243);
+  fs.writeFileSync(path.join(dir, name), "legacy"); // written by an earlier revision
+
+  assert.deepEqual(
+    (await p.listBlobs()).map((b) => b.blobName),
+    [name],
+  );
+  const got = await p.downloadBlob(name);
+  assert.equal((await collect(got.stream)).toString(), "legacy");
+  await p.deleteBlob(name);
+  assert.equal(fs.existsSync(path.join(dir, name)), false);
+  await assert.rejects(
+    p.uploadBlob({
+      buffer: Buffer.from("n"),
+      blobName: name,
+      contentType: "text/plain",
+    }),
+    /too long/,
+  );
+});
+
+test("LocalDiskProvider: a failed overwrite keeps the previous blob and its metadata", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sb-storage-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const p = new LocalDiskProvider({ root: dir });
+  await p.uploadBlob({
+    buffer: Buffer.from("old"),
+    blobName: "f.txt",
+    contentType: "text/plain",
+  });
+
+  await assert.rejects(
+    p.uploadBlob({
+      stream: new Readable({
+        read() {
+          this.destroy(new Error("disk full"));
+        },
+      }),
+      blobName: "f.txt",
+      contentType: "image/png",
+    }),
+  );
+
+  const got = await p.downloadBlob("f.txt");
+  assert.equal((await collect(got.stream)).toString(), "old");
+  assert.equal(got.contentType, "text/plain");
+  assert.deepEqual(fs.readdirSync(path.join(dir, ".tmp")), []);
+});
+
+test("LocalDiskProvider: a source stream that errors during preparation rejects without an unhandled error", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sb-storage-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const p = new LocalDiskProvider({ root: dir });
+  const source = new Readable({ read() {} });
+  let unhandled = null;
+  const onUnhandled = (e) => {
+    unhandled = e;
+  };
+  process.on("uncaughtException", onUnhandled);
+  t.after(() => process.off("uncaughtException", onUnhandled));
+
+  const upload = p.uploadBlob({
+    stream: source,
+    blobName: "s.txt",
+    contentType: "text/plain",
+  });
+  source.destroy(new Error("source failed")); // while mkdir is still pending
+  await assert.rejects(upload, /source failed/);
+  await new Promise((r) => setImmediate(r));
+
+  assert.equal(unhandled, null);
+  assert.equal(fs.existsSync(path.join(dir, "s.txt")), false);
+  assert.deepEqual(await p.listBlobs(), []);
+});
+
+test("AzureBlobProvider: a source stream that errors while the container is prepared rejects before the SDK upload", async (t) => {
+  const { BlobServiceClient } = require("@azure/storage-blob");
+  const AzureBlobProvider = require("../../src/services/storage/storage-provider/AzureBlobProvider");
+  const original = BlobServiceClient.fromConnectionString;
+  let uploaded = false;
+  const source = new Readable({ read() {} });
+  BlobServiceClient.fromConnectionString = () => ({
+    getContainerClient: () => ({
+      createIfNotExists: async () => {
+        source.destroy(new Error("source failed"));
+        await new Promise((r) => setImmediate(r));
+      },
+      getBlockBlobClient: () => ({
+        uploadStream: async () => {
+          uploaded = true;
+        },
+      }),
+    }),
+  });
+  t.after(() => {
+    BlobServiceClient.fromConnectionString = original;
+  });
+  let unhandled = null;
+  const onUnhandled = (e) => {
+    unhandled = e;
+  };
+  process.on("uncaughtException", onUnhandled);
+  t.after(() => process.off("uncaughtException", onUnhandled));
+
+  const p = new AzureBlobProvider({
+    connectionString: "UseDevelopmentStorage=true",
+    containerName: "c",
+  });
+  await assert.rejects(
+    p.uploadBlob({
+      stream: source,
+      blobName: "a.txt",
+      contentType: "text/plain",
+    }),
+    /source failed/,
+  );
+  assert.equal(uploaded, false);
+  assert.equal(unhandled, null);
+});
