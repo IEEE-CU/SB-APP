@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import DOMPurify from "dompurify";
 import { Building2, Calendar, FileText, Printer } from "lucide-react";
 import toast from "react-hot-toast";
 import { reportService } from "@/services/reports";
+import { useReportList, useReportDetail } from "@/queries/lists";
+import { detailView, resolveTargetId } from "@/queries/detailView";
+import { useWrite } from "@/queries/useWrite";
 import { Badge, Button, ConfirmModal } from "@/components/ui";
-import {
-  DetailPageLayout,
-  classifyLoadError,
-} from "@/components/layout/PageLayouts";
+import { DetailPageLayout } from "@/components/layout/PageLayouts";
 import PermissionGate from "@/components/PermissionGate";
 import { useBreadcrumbLabel } from "@/store/breadcrumbStore";
 import { slugify } from "@/utils/slug";
@@ -19,64 +19,42 @@ import {
   formatStatus,
   statusBadgeVariant,
 } from "@/lib/format";
-import type { PopulatedSocietyRef, Report } from "@/types/models";
+import type { PopulatedSocietyRef } from "@/types/models";
 
 export default function ReportDetailPage() {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
 
-  const [report, setReport] = useState<Report | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadStatus, setLoadStatus] = useState<
-    "ready" | "not-found" | "forbidden" | "error"
-  >("ready");
-  const [error, setError] = useState<string | null>(null);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
+  const list = useReportList(1, 100);
+  const detail = useReportDetail(
+    resolveTargetId(
+      slug,
+      list,
+      (r, s) => r.id === s || slugify(r.title) === s || r.slug === s,
+    ),
+  );
+  const {
+    item: report,
+    loading,
+    status: loadStatus,
+    error,
+    reload: loadReport,
+  } = detailView(slug, list, detail, "Failed to load report.");
   useBreadcrumbLabel(slug, report?.title, "Report");
-
-  const loadReport = useCallback(async () => {
-    if (!slug) {
-      setLoadStatus("not-found");
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    setLoadStatus("ready");
-    try {
-      const listRes = await reportService.getReports(1, 100);
-      const found = listRes.data.data.find(
-        (r) => r.id === slug || slugify(r.title) === slug || r.slug === slug,
-      );
-      const targetId = found ? found.id : slug;
-      const res = await reportService.getReport(targetId);
-      if (!res.data.data) {
-        setReport(null);
-        setLoadStatus("not-found");
-        return;
-      }
-      setReport(res.data.data);
-    } catch (err) {
-      const classified = classifyLoadError(err, "Failed to load report.");
-      setLoadStatus(classified.status);
-      setError(classified.message);
-      setReport(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [slug]);
-
-  useEffect(() => {
-    void loadReport();
-  }, [loadReport]);
+  const remove = useWrite(
+    "reports",
+    (id: string) => reportService.deleteReport(id),
+    { leavesPage: true },
+  );
 
   const handleDelete = async () => {
     if (!report) return;
     setDeleting(true);
     try {
-      await reportService.deleteReport(report.id);
+      await remove.mutateAsync(report.id);
       toast.success("Report deleted");
       setConfirmDeleteOpen(false);
       void navigate("/reports");

@@ -323,3 +323,24 @@ test("defaults: no refetch on focus, queries do not pause offline", () => {
   assert.equal(d.networkMode, "always");
   assert.equal(d.staleTime, STALE_TIME_MS);
 });
+
+test("refetchActive:false marks an observed read stale without refetching it; default refetches", async () => {
+  const client = fast();
+  let n = 0;
+  const observer = new QueryObserver(client, {
+    queryKey: queryKey("events", "s", "detail", "1"),
+    queryFn: async () => ++n,
+  });
+  const unsubscribe = observer.subscribe(() => {});
+  await observer.refetch();
+  assert.equal(n, 1);
+  await invalidateAfterWrite(client, "events", { refetchActive: false });
+  assert.equal(n, 1);
+  assert.equal(
+    client.getQueryState(queryKey("events", "s", "detail", "1")).isInvalidated,
+    true,
+  );
+  await invalidateAfterWrite(client, "events");
+  assert.equal(n, 2);
+  unsubscribe();
+});

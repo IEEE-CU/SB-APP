@@ -1,4 +1,4 @@
-import { useCallback, useState, useEffect } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   Calendar,
@@ -11,9 +11,15 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { societyService } from "@/services/societies";
-import { eventService } from "@/services/events";
-import { projectService } from "@/services/projects";
-import { reportService } from "@/services/reports";
+import {
+  useEventList,
+  useProjectList,
+  useReportList,
+  useSocietyDetail,
+  useSocietyList,
+} from "@/queries/lists";
+import { detailView, resolveTargetId } from "@/queries/detailView";
+import { useWrite } from "@/queries/useWrite";
 import {
   Badge,
   Button,
@@ -23,10 +29,7 @@ import {
   StatTile,
 } from "@/components/ui";
 import type { Column } from "@/components/ui/DataTable";
-import {
-  DetailPageLayout,
-  classifyLoadError,
-} from "@/components/layout/PageLayouts";
+import { DetailPageLayout } from "@/components/layout/PageLayouts";
 import PermissionGate from "@/components/PermissionGate";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useBreadcrumbLabel } from "@/store/breadcrumbStore";
@@ -69,102 +72,82 @@ export default function SocietyDetailPage() {
   const navigate = useNavigate();
   const { isSuperAdmin } = usePermissions();
 
-  const [society, setSociety] = useState<Society | null>(null);
-  const [events, setEvents] = useState<Event[]>([]);
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [reports, setReports] = useState<Report[]>([]);
   const [activeTab, setActiveTab] = useState<TabKey>("overview");
-  const [loading, setLoading] = useState(true);
-  const [loadStatus, setLoadStatus] = useState<
-    "ready" | "not-found" | "forbidden" | "error"
-  >("ready");
-  const [error, setError] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [togglingStatus, setTogglingStatus] = useState(false);
 
+  const list = useSocietyList(1, 100, isSuperAdmin);
+  const detail = useSocietyDetail(
+    resolveTargetId(
+      slug,
+      list,
+      (s, key) =>
+        s.id === key ||
+        slugify(s.shortName || s.name) === key ||
+        slugify(s.name) === key,
+    ),
+  );
+  const {
+    item: society,
+    loading,
+    status: loadStatus,
+    error,
+    reload: loadSociety,
+  } = detailView(slug, list, detail, "Failed to load society.");
   useBreadcrumbLabel(slug, society?.name, "Society");
 
-  const loadSociety = useCallback(async () => {
-    if (!slug) {
-      setLoadStatus("not-found");
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    setLoadStatus("ready");
-    try {
-      const listRes = await societyService.getSocieties(1, 100, isSuperAdmin);
-      const found = listRes.data.data.find(
-        (s) =>
-          s.id === slug ||
-          slugify(s.shortName || s.name) === slug ||
-          slugify(s.name) === slug,
-      );
-      const targetId = found ? found.id : slug;
-      const res = await societyService.getSociety(targetId);
-      const socData = res.data.data;
-      if (!socData) {
-        setSociety(null);
-        setLoadStatus("not-found");
-        return;
-      }
-      setSociety(socData);
-
-      const [evRes, prRes, rpRes] = await Promise.allSettled([
-        eventService.getEvents(1, 100),
-        projectService.getProjects(1, 100),
-        reportService.getReports(1, 100),
-      ]);
-
-      if (evRes.status === "fulfilled") {
-        setEvents(
-          (evRes.value.data.data || []).filter((e) =>
-            matchesSociety(e.societyId, e.societyName, socData),
-          ),
-        );
-      }
-      if (prRes.status === "fulfilled") {
-        setProjects(
-          (prRes.value.data.data || []).filter((p) =>
-            matchesSociety(p.societyId, p.societyName, socData),
-          ),
-        );
-      }
-      if (rpRes.status === "fulfilled") {
-        setReports(
-          (rpRes.value.data.data || []).filter((r) =>
+  // Related records are read from the shared list queries; a failed list just shows none.
+  const eventRows = useEventList(1, 100).data?.data;
+  const projectRows = useProjectList(1, 100).data?.data;
+  const reportRows = useReportList(1, 100).data?.data;
+  const events = useMemo(
+    () =>
+      society
+        ? (eventRows ?? []).filter((e) =>
+            matchesSociety(e.societyId, e.societyName, society),
+          )
+        : [],
+    [eventRows, society],
+  );
+  const projects = useMemo(
+    () =>
+      society
+        ? (projectRows ?? []).filter((p) =>
+            matchesSociety(p.societyId, p.societyName, society),
+          )
+        : [],
+    [projectRows, society],
+  );
+  const reports = useMemo(
+    () =>
+      society
+        ? (reportRows ?? []).filter((r) =>
             matchesSociety(
               r.societyId as PopulatedSocietyRef,
               r.societyName,
-              socData,
+              society,
             ),
-          ),
-        );
-      }
-    } catch (err) {
-      const classified = classifyLoadError(err, "Failed to load society.");
-      setLoadStatus(classified.status);
-      setError(classified.message);
-      setSociety(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [slug, isSuperAdmin]);
-
-  useEffect(() => {
-    void loadSociety();
-  }, [loadSociety]);
+          )
+        : [],
+    [reportRows, society],
+  );
+  const toggleStatus = useWrite(
+    "societies",
+    ({ id, retire }: { id: string; retire: boolean }) =>
+      retire
+        ? societyService.retireSociety(id)
+        : societyService.restoreSociety(id),
+  );
 
   const handleToggleStatus = async () => {
     if (!society) return;
     setTogglingStatus(true);
     try {
       const isCurrentlyActive = society.isActive !== false;
-      const res = isCurrentlyActive
-        ? await societyService.retireSociety(society.id)
-        : await societyService.restoreSociety(society.id);
-      setSociety(res.data.data);
+      await toggleStatus.mutateAsync({
+        id: society.id,
+        retire: isCurrentlyActive,
+      });
       window.dispatchEvent(new Event("societies-updated"));
       toast.success(
         isCurrentlyActive

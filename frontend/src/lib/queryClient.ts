@@ -96,20 +96,27 @@ export const queryKey = (
  * let them finish and keep their result, which the server may have produced before the write.
  * (Reads that already have data are cancelled and restarted by the invalidation itself.)
  * Read functions must pass the abort signal to the request for the cancel to take effect.
+ *
+ * `refetchActive: false` only marks reads stale. Use it when the page showing them is about to
+ * go away (a delete from a detail page): refetching the deleted record would flash a 404.
  */
 export async function invalidateAfterWrite(
   client: QueryClient,
   resource: string,
+  { refetchActive = true }: { refetchActive?: boolean } = {},
 ): Promise<void> {
+  const refetchType = refetchActive ? "active" : "none";
   const related = RELATED[resource];
   if (!related) {
     await client.cancelQueries();
-    await client.invalidateQueries();
+    await client.invalidateQueries({ refetchType });
     return;
   }
   const filters = [resource, ...related].map((r) => ({ queryKey: [r] }));
   await Promise.all(filters.map((f) => client.cancelQueries(f)));
-  await Promise.all(filters.map((f) => client.invalidateQueries(f)));
+  await Promise.all(
+    filters.map((f) => client.invalidateQueries({ ...f, refetchType })),
+  );
 }
 
 /** Forget everything: logout, login, society switch, and the 401/403 reset paths. */
