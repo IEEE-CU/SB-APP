@@ -175,7 +175,7 @@ module.exports = contractGuard;
 - **This collection is a shared file** — pulling latest before you add to it and resolving merge conflicts is part of "done," not optional.
 
 ### 5.3 RBAC compliance matrix test (owner: Team 5, run by everyone)
-A script that impersonates every role and asserts real behavior matches Section 4's matrix — this is the test most likely to catch a silent permission leak.
+A script that compares the seeded role grants against Section 4's matrix (`docs/rbac-matrix.json`) and fails on any drift. It checks stored grants only: it does not log in as a role or call an endpoint, so it does **not** prove runtime enforcement. Runtime enforcement of `requirePermission`/`attachScope` is verified through the PR checklist below and the integration tests.
 
 ```js
 // Illustrative sketch only. The real check is backend/scripts/verify-rbac-seed.js
