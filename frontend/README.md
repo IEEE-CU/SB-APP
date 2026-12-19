@@ -13,7 +13,6 @@ React 19 + TypeScript + Vite + Tailwind + Zustand. Part of the npm-workspaces mo
 | `npm run typecheck -w frontend` | `tsc --noEmit` |
 | `npm run test:unit -w frontend` | Node test runner over `tests/unit/*.node-test.mjs` (needs Node 24) |
 | `npm run build -w frontend` | typecheck + production build |
-| `npm run mock -w frontend` | optional json-server mock API (see below); not needed with the real backend |
 
 Config: `frontend/.env` with `VITE_API_BASE_URL=http://localhost:5000/api/v1` (see `.env.example`). `npm run dev` at the root works without it.
 
@@ -48,9 +47,6 @@ SB-APP/
 │  │  ├─ hooks/                   # pagination + permission helpers
 │  │  ├─ types/                   # API + model contracts
 │  │  └─ index.css                # global styles + animations + CSS vars
-│  ├─ mock/
-│  │  ├─ mock-server.js           # json-server + custom routes + socket.io
-│  │  └─ db.json                  # mock data
 │  └─ public/
 │     └─ logos/                   # society logos, named {slug}_logo.{ext}
 ```
@@ -195,28 +191,6 @@ When adding a new module (example: `budgets`), follow this existing pattern:
 
 8. **Realtime (optional)**
    - extend `lib/socket.ts` event handling if module needs live updates
-
----
-
-## Mock server (frontend-only work)
-
-`frontend/mock/mock-server.js` provides:
-- json-server data source (`db.json`)
-- auth mock endpoints
-- permission mock endpoint
-- pagination wrappers
-- REST CRUD mapping to collections
-- socket.io server
-- broadcast on community message creation
-
-Resource map implemented:
-- `/api/v1/users` -> `users`
-- `/api/v1/societies` -> `societies`
-- `/api/v1/events` -> `events`
-- `/api/v1/projects` -> `projects`
-- `/api/v1/reports` -> `reports`
-- `/api/v1/announcements` -> `announcements`
-- `/api/v1/community/messages` -> `communityMessages`
 
 ---
 
