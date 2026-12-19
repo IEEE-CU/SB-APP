@@ -113,8 +113,6 @@ Before launch you need: a bootstrap admin flow, `TRUST_PROXY`, `FRONTEND_URL`, a
 
 - `docs/api-contract-v1.md`: API contract. `docs/rbac-matrix.json`: access matrix.
 - `docs/roadmap.md`, `docs/tasks-spec.md`, `docs/ui-brief.md`: product plans.
-- `STORAGE_MODULE_DOCUMENTATION.md`, `STORAGE_REQUIREMENTS.md`: storage design (the Azure sections are historical).
-- `T2_Backend_Architecture.md`, `TEAM4_ARCHITECTURE_REPORT.md`, `orchestration/`: earlier team reports and plans.
 
 ## License
 
