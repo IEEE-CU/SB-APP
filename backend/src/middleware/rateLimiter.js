@@ -6,11 +6,15 @@ const { getRedis } = require("../config/redis");
 
 /**
  * With REDIS_URL set, counters live in Redis so every backend instance shares them; without
- * it each limiter keeps its own in-memory counters. If Redis is unreachable the request is let
- * through (passOnStoreError) instead of failing every API call; the per-instance IP limits on
- * login still apply nowhere in that window, which is the accepted trade for availability.
+ * it each limiter keeps its own in-memory counters.
+ *
+ * If Redis is unreachable: the general and AI limiters let requests through (failOpen), so a
+ * Redis outage does not take the whole API down. Login and registration fail closed: the
+ * request errors instead, because letting it through would remove the brute-force protection
+ * exactly when it can be attacked. Redis runs with maxmemory-policy noeviction so counters are
+ * never silently dropped under memory pressure.
  */
-function sharedStore(prefix) {
+function sharedStore(prefix, { failOpen }) {
   const redis = getRedis();
   if (!redis) return {};
   return {
@@ -18,7 +22,7 @@ function sharedStore(prefix) {
       prefix: `sb-app:rl:${prefix}:`,
       sendCommand: (...args) => redis.sendCommand(args),
     }),
-    passOnStoreError: true,
+    passOnStoreError: failOpen,
   };
 }
 
@@ -62,7 +66,7 @@ const generalLimiter = rateLimit({
     const account = accountOf(req);
     return account ? `user:${account}` : `ip:${ipKeyGenerator(req.ip)}`;
   },
-  ...sharedStore("general"),
+  ...sharedStore("general", { failOpen: true }),
   standardHeaders: true,
   legacyHeaders: false,
   message: {
@@ -81,7 +85,7 @@ const authLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skipSuccessfulRequests: true,
-  ...sharedStore("auth"),
+  ...sharedStore("auth", { failOpen: false }),
   message: {
     success: false,
     message: "Too many attempts. Please try again in 15 minutes.",
@@ -95,7 +99,7 @@ const authLimiter = rateLimit({
 const registrationLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 10,
-  ...sharedStore("registration"),
+  ...sharedStore("registration", { failOpen: false }),
   standardHeaders: true,
   legacyHeaders: false,
   message: {
@@ -114,7 +118,7 @@ const aiLimiter = rateLimit({
   max: 10,
   standardHeaders: true,
   legacyHeaders: false,
-  ...sharedStore("ai"),
+  ...sharedStore("ai", { failOpen: true }),
   keyGenerator: (req) => String(req.user && req.user._id),
   message: {
     success: false,
