@@ -70,7 +70,7 @@ jobs:
       # (the test server below does), otherwise each run downloads a binary from scratch.
       - name: Cache MongoDB test binary
         if: steps.filter.outputs.backend == 'true' && hashFiles('backend/package.json') != ''
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/mongodb-binaries
           key: mongodb-binary-7.0.24-${{ runner.os }}
@@ -163,7 +163,7 @@ jobs:
 
       - name: Cache MongoDB test binary
         if: steps.filter.outputs.changed == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/mongodb-binaries
           key: mongodb-binary-7.0.24-${{ runner.os }}
