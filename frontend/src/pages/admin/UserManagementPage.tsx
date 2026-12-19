@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { AlertCircle, Building2, Shield, UserPlus, Users } from "lucide-react";
+import { userService, type UserRoleEntry } from "@/services/users";
 import {
-  userService,
-  type RoleDefinition,
-  type UserRoleEntry,
-} from "@/services/users";
-import { societyService } from "@/services/societies";
+  useRoleDefinitions,
+  useSocietyList,
+  useUserRoles,
+} from "@/queries/lists";
+import { useWrite } from "@/queries/useWrite";
 import { useAuthStore } from "@/store/authStore";
 import {
   Badge,
@@ -24,7 +25,6 @@ import {
 } from "@/components/ui";
 import type { Column } from "@/components/ui/DataTable";
 import { extractServerError } from "@/lib/format";
-import type { Society } from "@/types/models";
 import toast from "react-hot-toast";
 
 interface RowDraft {
@@ -35,14 +35,9 @@ interface RowDraft {
 export default function UserManagementPage() {
   const currentUserId = useAuthStore((s) => s.user?.id);
 
-  const [users, setUsers] = useState<UserRoleEntry[]>([]);
-  const [filteredUsers, setFilteredUsers] = useState<UserRoleEntry[]>([]);
-  const [roles, setRoles] = useState<RoleDefinition[]>([]);
-  const [societies, setSocieties] = useState<Society[]>([]);
-  const [drafts, setDrafts] = useState<Record<string, RowDraft>>({});
+  // Edits the user has made to a row but not saved yet; everything else shows the server value.
+  const [draftEdits, setDraftEdits] = useState<Record<string, RowDraft>>({});
   const [savingUserId, setSavingUserId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
 
   // Invite modal state
@@ -55,71 +50,96 @@ export default function UserManagementPage() {
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [inviting, setInviting] = useState(false);
 
+  const userRolesQuery = useUserRoles();
+  const rolesQuery = useRoleDefinitions(100);
+  const societiesQuery = useSocietyList(1, 100);
+  const usersData = userRolesQuery.data?.data;
+  const rolesData = rolesQuery.data?.data;
+  const societiesData = societiesQuery.data?.data;
+  const users = useMemo<UserRoleEntry[]>(() => usersData ?? [], [usersData]);
+  const roles = useMemo(() => rolesData ?? [], [rolesData]);
+  const societies = useMemo(
+    () => (societiesData ?? []).filter((s) => s.isActive !== false),
+    [societiesData],
+  );
   const roleByName = useMemo(
     () => new Map(roles.map((r) => [r.name, r])),
     [roles],
   );
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const [userRolesRes, rolesRes, societiesRes] = await Promise.all([
-        userService.getUserRoles(),
-        userService.getRoles(100),
-        societyService.getSocieties(1, 100),
-      ]);
-      const userList = userRolesRes.data.data || [];
-      const roleList = rolesRes.data.data || [];
-      const societyList = (societiesRes.data.data || []).filter(
-        (s) => s.isActive !== false,
-      );
+  const queries = [userRolesQuery, rolesQuery, societiesQuery];
+  const loading = queries.some((q) => q.isLoading);
+  const failed = queries.find((q) => q.isError);
+  const loadError = failed
+    ? extractServerError(failed.error, "Failed to load users and roles")
+    : null;
+  const loadAll = () => {
+    for (const q of queries) void q.refetch();
+  };
 
-      setUsers(userList);
-      setRoles(roleList);
-      setSocieties(societyList);
-
-      const initialDrafts: Record<string, RowDraft> = {};
-      for (const u of userList) {
-        initialDrafts[u.id] = {
-          role: u.role || "",
-          societyId: u.societyId || "",
-        };
-      }
-      setDrafts(initialDrafts);
-    } catch (err) {
-      setLoadError(extractServerError(err, "Failed to load users and roles"));
-    } finally {
-      setLoading(false);
+  const drafts = useMemo(() => {
+    const out: Record<string, RowDraft> = {};
+    for (const u of users) {
+      out[u.id] = draftEdits[u.id] ?? {
+        role: u.role || "",
+        societyId: u.societyId || "",
+      };
     }
-  }, []);
+    return out;
+  }, [users, draftEdits]);
 
-  useEffect(() => {
-    void loadAll();
-  }, [loadAll]);
-
-  useEffect(() => {
+  const filteredUsers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) {
-      setFilteredUsers(users);
-      return;
-    }
-    setFilteredUsers(
-      users.filter(
-        (u) =>
-          u.name.toLowerCase().includes(q) ||
-          u.email.toLowerCase().includes(q) ||
-          (u.role && u.role.toLowerCase().includes(q)) ||
-          (u.roleKey && u.roleKey.toLowerCase().includes(q)),
-      ),
+    if (!q) return users;
+    return users.filter(
+      (u) =>
+        u.name.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        (u.role && u.role.toLowerCase().includes(q)) ||
+        (u.roleKey && u.roleKey.toLowerCase().includes(q)),
     );
   }, [users, searchQuery]);
 
+  const assignRole = useWrite(
+    "users",
+    ({
+      id,
+      role,
+      societyId,
+    }: {
+      id: string;
+      role: string;
+      societyId: string | null;
+    }) => userService.assignUserRole(id, { role, societyId }),
+  );
+  const inviteUser = useWrite(
+    "users",
+    async (v: {
+      name: string;
+      email: string;
+      password: string;
+      role: string;
+      societyId: string | null;
+    }) => {
+      const res = await userService.inviteUser({
+        name: v.name,
+        email: v.email,
+        password: v.password,
+      });
+      if (v.role) {
+        await userService.assignUserRole(res.data.data.user.id, {
+          role: v.role,
+          societyId: v.societyId,
+        });
+      }
+    },
+  );
+
   const updateDraft = (userId: string, patch: Partial<RowDraft>) => {
-    setDrafts((prev) => ({
+    setDraftEdits((prev) => ({
       ...prev,
       [userId]: {
-        ...(prev[userId] || { role: "", societyId: "" }),
+        ...(prev[userId] ?? drafts[userId] ?? { role: "", societyId: "" }),
         ...patch,
       },
     }));
@@ -139,12 +159,13 @@ export default function UserManagementPage() {
 
     setSavingUserId(user.id);
     try {
-      await userService.assignUserRole(user.id, {
+      await assignRole.mutateAsync({
+        id: user.id,
         role: draft.role,
         societyId: draft.societyId || null,
       });
       toast.success(`Updated role for ${user.name}`);
-      await loadAll();
+      setDraftEdits({});
     } catch (err) {
       toast.error(extractServerError(err, "Failed to update user role"));
     } finally {
@@ -181,24 +202,18 @@ export default function UserManagementPage() {
 
     setInviting(true);
     try {
-      const res = await userService.inviteUser({
+      await inviteUser.mutateAsync({
         name: inviteName.trim(),
         email: inviteEmail.trim(),
         password: invitePassword,
+        role: inviteRole,
+        societyId: inviteSocietyId || null,
       });
-      const createdUserId = res.data.data.user.id;
-
-      if (inviteRole) {
-        await userService.assignUserRole(createdUserId, {
-          role: inviteRole,
-          societyId: inviteSocietyId || null,
-        });
-      }
 
       toast.success(`Invited ${inviteName.trim()}`);
       resetInviteForm();
       setInviteOpen(false);
-      await loadAll();
+      setDraftEdits({});
     } catch (err) {
       setInviteError(extractServerError(err, "Failed to invite user"));
     } finally {
