@@ -65,7 +65,7 @@ export default function ChannelChatFeed({
     setThreadReplies({});
     setExpandedThreads({});
     setActiveThreadParent(null);
-    fetchMessages();
+    void fetchMessages();
 
     if (!token) return undefined;
     connectSocket();

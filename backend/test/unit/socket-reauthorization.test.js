@@ -249,13 +249,17 @@ test("reauthorizeAfterAccessChange re-checks the live sockets of the request's i
 test("reauthorizeAfterAccessChange never throws, with or without io", async () => {
   const { reauthorizeAfterAccessChange } = load();
 
-  await reauthorizeAfterAccessChange({ app: { get: () => null } });
-  await reauthorizeAfterAccessChange({});
-  await reauthorizeAfterAccessChange({
-    app: {
-      get: () => {
-        throw new Error("boom");
+  await assert.doesNotReject(
+    reauthorizeAfterAccessChange({ app: { get: () => null } }),
+  );
+  await assert.doesNotReject(reauthorizeAfterAccessChange({}));
+  await assert.doesNotReject(
+    reauthorizeAfterAccessChange({
+      app: {
+        get: () => {
+          throw new Error("boom");
+        },
       },
-    },
-  });
+    }),
+  );
 });

@@ -60,7 +60,7 @@ export default function AiAuditPage() {
   );
 
   useEffect(() => {
-    fetchAuditData(selectedSociety || undefined);
+    void fetchAuditData(selectedSociety || undefined);
   }, [fetchAuditData, selectedSociety]);
 
   const selectedLabel =

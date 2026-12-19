@@ -90,7 +90,7 @@ export function CreateLayout({
   const handleCancel = () => {
     if (onCancel) onCancel();
     else if (onBack) onBack();
-    else if (backTo) navigate(backTo);
+    else if (backTo) void navigate(backTo);
   };
 
   if (variant === "page" && (loading || forbidden || notFound || error)) {

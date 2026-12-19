@@ -76,7 +76,7 @@ export default function ProjectDetailPage() {
   }, [slug]);
 
   useEffect(() => {
-    loadProject();
+    void loadProject();
   }, [loadProject]);
 
   const handleDelete = async () => {
@@ -86,7 +86,7 @@ export default function ProjectDetailPage() {
       await projectService.deleteProject(project.id);
       toast.success("Project deleted");
       setConfirmDeleteOpen(false);
-      navigate("/projects");
+      void navigate("/projects");
     } catch (err) {
       toast.error(extractServerError(err, "Failed to delete project"));
     } finally {

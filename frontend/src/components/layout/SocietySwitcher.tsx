@@ -74,11 +74,11 @@ export default function SocietySwitcher({
   }, [isAuthenticated, setUnitsData, fetchPermissions]);
 
   useEffect(() => {
-    fetchUnits();
+    void fetchUnits();
     const onUpdated = () => fetchUnits();
     const onUnitReset = () => {
-      fetchPermissions();
-      fetchUnits();
+      void fetchPermissions();
+      void fetchUnits();
     };
     window.addEventListener("societies-updated", onUpdated);
     window.addEventListener("unit-reset", onUnitReset);

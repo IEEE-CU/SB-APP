@@ -69,7 +69,7 @@ export default function AnnouncementDetailPage() {
   }, [slug]);
 
   useEffect(() => {
-    loadAnnouncement();
+    void loadAnnouncement();
   }, [loadAnnouncement]);
 
   const handleDelete = async () => {
@@ -79,7 +79,7 @@ export default function AnnouncementDetailPage() {
       await announcementService.deleteAnnouncement(announcement.id);
       toast.success("Announcement deleted");
       setConfirmDeleteOpen(false);
-      navigate("/announcements");
+      void navigate("/announcements");
     } catch (err) {
       toast.error(extractServerError(err, "Failed to delete announcement"));
     } finally {

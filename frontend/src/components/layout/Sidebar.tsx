@@ -118,7 +118,7 @@ export default function Sidebar({
 
   const handleLogout = () => {
     logout();
-    navigate("/login");
+    void navigate("/login");
   };
 
   const linkClass = ({ isActive }: { isActive: boolean }) =>

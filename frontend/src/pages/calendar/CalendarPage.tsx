@@ -134,7 +134,7 @@ export default function CalendarPage() {
   }, [currentDate, activeSocietyId]);
 
   useEffect(() => {
-    fetchEvents();
+    void fetchEvents();
   }, [fetchEvents]);
 
   const year = currentDate.getFullYear();
@@ -650,7 +650,7 @@ export default function CalendarPage() {
                   onClick={() => {
                     const titleSlug = slugify(selectedEvent.title);
                     setSelectedEvent(null);
-                    navigate(`/events/${titleSlug}`);
+                    void navigate(`/events/${titleSlug}`);
                   }}
                 >
                   View event
@@ -661,7 +661,7 @@ export default function CalendarPage() {
                   size="sm"
                   onClick={() => {
                     setSelectedEvent(null);
-                    navigate("/tasks");
+                    void navigate("/tasks");
                   }}
                 >
                   Open tasks

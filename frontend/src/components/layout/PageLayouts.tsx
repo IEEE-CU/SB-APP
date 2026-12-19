@@ -345,7 +345,7 @@ export function FormPageLayout({
   const handleCancel = () => {
     if (onCancel) onCancel();
     else if (onBack) onBack();
-    else if (backTo) navigate(backTo);
+    else if (backTo) void navigate(backTo);
   };
 
   const resolvedActions = actions ?? (

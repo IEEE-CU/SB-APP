@@ -136,7 +136,7 @@ export default function ReportFormPage() {
   }, [targetIdentifier, canEdit, defaultSocietyId, reset]);
 
   useEffect(() => {
-    loadReport();
+    void loadReport();
   }, [loadReport]);
 
   const saveWithStatus = async (
@@ -172,7 +172,7 @@ export default function ReportFormPage() {
         }
         toast.success(isDraft ? "Draft saved" : "Report submitted");
       }
-      navigate("/reports");
+      void navigate("/reports");
     } catch (err) {
       const msg = extractServerError(err, "Failed to save report");
       setServerError(msg);

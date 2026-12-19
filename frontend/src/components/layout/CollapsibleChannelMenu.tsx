@@ -32,7 +32,7 @@ export default function CollapsibleChannelMenu() {
   }, [activeSocietyId]);
 
   useEffect(() => {
-    fetchChannels();
+    void fetchChannels();
     const onCreated = () => fetchChannels();
     window.addEventListener("channel-created", onCreated);
     return () => window.removeEventListener("channel-created", onCreated);

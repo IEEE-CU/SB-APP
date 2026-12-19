@@ -139,7 +139,7 @@ export default function OfficersPage() {
   }, [activeSocietyId, canView]);
 
   useEffect(() => {
-    fetchAppointments();
+    void fetchAppointments();
   }, [fetchAppointments]);
 
   const loadFormOptions = useCallback(async () => {
@@ -171,7 +171,7 @@ export default function OfficersPage() {
     setFieldErrors({});
     setFormError(null);
     setModalOpen(true);
-    loadFormOptions();
+    void loadFormOptions();
   };
 
   const targetSocietyId = activeSocietyId || selectedUnitId || null;
@@ -333,7 +333,7 @@ export default function OfficersPage() {
               loading={busyId === item.id}
               onClick={(e) => {
                 e.stopPropagation();
-                handleStatusChange(item.id, "approve");
+                void handleStatusChange(item.id, "approve");
               }}
             >
               <Check size={13} />

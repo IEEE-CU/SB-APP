@@ -93,7 +93,7 @@ export default function ProjectListPage() {
   }, [page, limit]);
 
   useEffect(() => {
-    loadProjects();
+    void loadProjects();
   }, [loadProjects]);
 
   useEffect(() => {

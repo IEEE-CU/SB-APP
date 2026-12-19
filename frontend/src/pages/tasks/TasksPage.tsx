@@ -84,7 +84,7 @@ export default function TasksPage() {
   }, [taskSocietyId, taskSocietyStatus]);
 
   useEffect(() => {
-    fetchTasks();
+    void fetchTasks();
   }, [fetchTasks]);
 
   const toggleTaskCompleted = async (task: TaskItem) => {

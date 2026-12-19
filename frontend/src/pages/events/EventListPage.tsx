@@ -96,7 +96,7 @@ export default function EventListPage() {
   }, [page, limit]);
 
   useEffect(() => {
-    loadEvents();
+    void loadEvents();
   }, [loadEvents]);
 
   useEffect(() => {

@@ -60,7 +60,7 @@ export default function ChannelDetailPage() {
   }, [slug, activeSocietyId]);
 
   useEffect(() => {
-    loadChannel();
+    void loadChannel();
   }, [loadChannel]);
 
   return (

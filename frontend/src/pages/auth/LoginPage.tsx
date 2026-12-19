@@ -35,7 +35,7 @@ export default function LoginPage() {
     try {
       await login(data.email, data.password);
       toast.success("Welcome back!");
-      navigate("/dashboard");
+      void navigate("/dashboard");
     } catch (err) {
       const message = extractServerError(err, "Login failed");
       setFormError(message);

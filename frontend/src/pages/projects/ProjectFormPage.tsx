@@ -202,7 +202,7 @@ export default function ProjectFormPage() {
   }, [targetIdentifier, canEdit, defaultSocietyId, reset]);
 
   useEffect(() => {
-    loadProject();
+    void loadProject();
   }, [loadProject]);
 
   const onSubmit = async (data: ProjectForm) => {
@@ -227,7 +227,7 @@ export default function ProjectFormPage() {
         await projectService.createProject(payload);
         toast.success("Project created");
       }
-      navigate("/projects");
+      void navigate("/projects");
     } catch (err) {
       const message = extractServerError(err, "Failed to save project");
       setServerError(message);

@@ -229,13 +229,13 @@ export default function DashboardPage() {
   }, [canReadReports]);
 
   useEffect(() => {
-    fetchTasks();
+    void fetchTasks();
   }, [fetchTasks]);
 
   useEffect(() => {
-    fetchEvents();
-    fetchProjects();
-    fetchReportCount();
+    void fetchEvents();
+    void fetchProjects();
+    void fetchReportCount();
   }, [fetchEvents, fetchProjects, fetchReportCount]);
 
   const projectColumns: Column[] = [

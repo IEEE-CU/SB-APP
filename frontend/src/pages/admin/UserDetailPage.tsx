@@ -56,7 +56,7 @@ export default function UserDetailPage() {
   }, [id]);
 
   useEffect(() => {
-    loadUser();
+    void loadUser();
   }, [loadUser]);
 
   const societyLabel = user

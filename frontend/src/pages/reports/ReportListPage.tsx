@@ -99,7 +99,7 @@ export default function ReportListPage() {
   }, [page, limit]);
 
   useEffect(() => {
-    loadReports();
+    void loadReports();
   }, [loadReports]);
 
   useEffect(() => {

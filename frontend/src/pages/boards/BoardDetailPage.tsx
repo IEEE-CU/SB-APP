@@ -55,7 +55,7 @@ export default function BoardDetailPage() {
   }, [slug, activeSocietyId]);
 
   useEffect(() => {
-    loadBoard();
+    void loadBoard();
   }, [loadBoard]);
 
   return (

@@ -95,7 +95,7 @@ export default function UserManagementPage() {
   }, []);
 
   useEffect(() => {
-    loadAll();
+    void loadAll();
   }, [loadAll]);
 
   useEffect(() => {
