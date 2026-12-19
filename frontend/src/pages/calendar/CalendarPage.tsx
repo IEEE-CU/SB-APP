@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   AlertCircle,
@@ -12,6 +12,8 @@ import {
   Plus,
 } from "lucide-react";
 import { calendarService } from "@/services/calendar";
+import { useCalendarEvents } from "@/queries/lists";
+import { useWrite } from "@/queries/useWrite";
 import { useSocietyStore } from "@/store/societyStore";
 import { useAuthStore } from "@/store/authStore";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -77,9 +79,6 @@ export default function CalendarPage() {
     (hasAccess("events", "create") || hasAccess("events", "write")) &&
     Boolean(targetSocietyId);
 
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [events, setEvents] = useState<UnifiedCalendarEvent[]>([]);
   const [currentDate, setCurrentDate] = useState<Date>(new Date());
   const [viewMode, setViewMode] = useState<"month" | "agenda">("month");
   const [searchQuery, setSearchQuery] = useState("");
@@ -101,41 +100,34 @@ export default function CalendarPage() {
   const [newVenue, setNewVenue] = useState("");
   const [newDescription, setNewDescription] = useState("");
 
-  const fetchEvents = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const startOfMonth = new Date(
-        currentDate.getFullYear(),
-        currentDate.getMonth(),
-        1,
-      ).toISOString();
-      const endOfMonth = new Date(
-        currentDate.getFullYear(),
-        currentDate.getMonth() + 1,
-        0,
-        23,
-        59,
-        59,
-      ).toISOString();
-
-      const res = await calendarService.getUnifiedEvents(
-        startOfMonth,
-        endOfMonth,
-        activeSocietyId || undefined,
-      );
-      setEvents(Array.isArray(res.data.data) ? res.data.data : []);
-    } catch (err) {
-      setEvents([]);
-      setError(extractServerError(err, "Failed to load calendar events."));
-    } finally {
-      setLoading(false);
-    }
-  }, [currentDate, activeSocietyId]);
-
-  useEffect(() => {
-    void fetchEvents();
-  }, [fetchEvents]);
+  const rangeYear = currentDate.getFullYear();
+  const rangeMonth = currentDate.getMonth();
+  const [rangeStart, rangeEnd] = useMemo(
+    () => [
+      new Date(rangeYear, rangeMonth, 1).toISOString(),
+      new Date(rangeYear, rangeMonth + 1, 0, 23, 59, 59).toISOString(),
+    ],
+    [rangeYear, rangeMonth],
+  );
+  const eventsQuery = useCalendarEvents(
+    rangeStart,
+    rangeEnd,
+    activeSocietyId || undefined,
+  );
+  const events = useMemo<UnifiedCalendarEvent[]>(
+    () => (Array.isArray(eventsQuery.data?.data) ? eventsQuery.data.data : []),
+    [eventsQuery.data],
+  );
+  const loading = eventsQuery.isLoading;
+  const error = eventsQuery.isError
+    ? extractServerError(eventsQuery.error, "Failed to load calendar events.")
+    : null;
+  const fetchEvents = () => void eventsQuery.refetch();
+  const createCalendarEvent = useWrite(
+    "calendar",
+    (data: Parameters<typeof calendarService.createEvent>[0]) =>
+      calendarService.createEvent(data),
+  );
 
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth();
@@ -164,7 +156,7 @@ export default function CalendarPage() {
     setCreating(true);
     try {
       const localDateTime = new Date(`${newDate}T${newTime || "00:00"}:00`);
-      await calendarService.createEvent({
+      await createCalendarEvent.mutateAsync({
         title: newTitle.trim(),
         description: newDescription.trim() || undefined,
         date: localDateTime.toISOString(),
@@ -177,7 +169,6 @@ export default function CalendarPage() {
       setNewTitle("");
       setNewVenue("");
       setNewDescription("");
-      await fetchEvents();
     } catch (err) {
       toast.error(extractServerError(err, "Failed to add calendar event"));
     } finally {
