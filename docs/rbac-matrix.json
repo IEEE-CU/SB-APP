@@ -23,6 +23,18 @@
     "settings": "limited_own_scope",
     "roles_access": "limited_own_scope"
   },
+  "local_advisory_committee": {
+    "finance": "full",
+    "events": "full",
+    "projects": "full",
+    "reports": "full",
+    "community_hub": "full",
+    "members": "full",
+    "announcements": "full",
+    "dashboard": "full",
+    "settings": "full",
+    "roles_access": "full"
+  },
   "society_chair": {
     "finance": "limited_own_scope",
     "events": "limited_own_scope",
@@ -35,7 +47,7 @@
     "settings": "limited_own_scope",
     "roles_access": "limited_own_scope"
   },
-  "society_vice_chair": {
+  "society_chair_elect": {
     "finance": "limited_own_scope",
     "events": "limited_own_scope",
     "projects": "limited_own_scope",
@@ -48,7 +60,19 @@
     "roles_access": "none"
   },
   "society_secretary": {
-    "finance": "limited_own_scope",
+    "finance": "none",
+    "events": "limited_own_scope",
+    "projects": "limited_own_scope",
+    "reports": "limited_own_scope",
+    "community_hub": "limited_own_scope",
+    "members": "limited_own_scope",
+    "announcements": "limited_own_scope",
+    "dashboard": "limited_own_scope",
+    "settings": "none",
+    "roles_access": "none"
+  },
+  "society_joint_secretary": {
+    "finance": "none",
     "events": "limited_own_scope",
     "projects": "limited_own_scope",
     "reports": "limited_own_scope",
@@ -65,14 +89,14 @@
     "projects": "limited_own_scope",
     "reports": "limited_own_scope",
     "community_hub": "limited_own_scope",
-    "members": "none",
+    "members": "limited_own_scope",
     "announcements": "limited_own_scope",
     "dashboard": "limited_own_scope",
     "settings": "none",
     "roles_access": "none"
   },
   "society_webmaster": {
-    "finance": "limited_own_scope",
+    "finance": "none",
     "events": "limited_own_scope",
     "projects": "limited_own_scope",
     "reports": "none",
@@ -83,13 +107,13 @@
     "settings": "none",
     "roles_access": "none"
   },
-  "society_member": {
+  "society_junior_webmaster": {
     "finance": "none",
     "events": "limited_own_scope",
     "projects": "limited_own_scope",
     "reports": "none",
     "community_hub": "limited_own_scope",
-    "members": "none",
+    "members": "limited_own_scope",
     "announcements": "limited_own_scope",
     "dashboard": "limited_own_scope",
     "settings": "none",
@@ -107,7 +131,7 @@
     "settings": "limited_own_scope",
     "roles_access": "limited_own_scope"
   },
-  "sb_vice_chair": {
+  "sb_chair_elect": {
     "finance": "limited_own_scope",
     "events": "limited_own_scope",
     "projects": "limited_own_scope",
@@ -120,7 +144,19 @@
     "roles_access": "none"
   },
   "sb_secretary": {
-    "finance": "limited_own_scope",
+    "finance": "none",
+    "events": "limited_own_scope",
+    "projects": "limited_own_scope",
+    "reports": "limited_own_scope",
+    "community_hub": "limited_own_scope",
+    "members": "limited_own_scope",
+    "announcements": "limited_own_scope",
+    "dashboard": "limited_own_scope",
+    "settings": "none",
+    "roles_access": "none"
+  },
+  "sb_joint_secretary": {
+    "finance": "none",
     "events": "limited_own_scope",
     "projects": "limited_own_scope",
     "reports": "limited_own_scope",
@@ -137,19 +173,43 @@
     "projects": "limited_own_scope",
     "reports": "limited_own_scope",
     "community_hub": "limited_own_scope",
-    "members": "none",
+    "members": "limited_own_scope",
     "announcements": "limited_own_scope",
     "dashboard": "limited_own_scope",
     "settings": "none",
     "roles_access": "none"
   },
   "sb_webmaster": {
-    "finance": "limited_own_scope",
+    "finance": "none",
     "events": "limited_own_scope",
     "projects": "limited_own_scope",
     "reports": "none",
     "community_hub": "limited_own_scope",
     "members": "limited_own_scope",
+    "announcements": "limited_own_scope",
+    "dashboard": "limited_own_scope",
+    "settings": "none",
+    "roles_access": "none"
+  },
+  "sb_junior_webmaster": {
+    "finance": "none",
+    "events": "limited_own_scope",
+    "projects": "limited_own_scope",
+    "reports": "none",
+    "community_hub": "limited_own_scope",
+    "members": "limited_own_scope",
+    "announcements": "limited_own_scope",
+    "dashboard": "limited_own_scope",
+    "settings": "none",
+    "roles_access": "none"
+  },
+  "society_member": {
+    "finance": "none",
+    "events": "limited_own_scope",
+    "projects": "limited_own_scope",
+    "reports": "none",
+    "community_hub": "limited_own_scope",
+    "members": "none",
     "announcements": "limited_own_scope",
     "dashboard": "limited_own_scope",
     "settings": "none",

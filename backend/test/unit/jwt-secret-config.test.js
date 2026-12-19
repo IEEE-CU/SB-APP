@@ -2,7 +2,7 @@
 //
 // Found before the fix: scripts/start-dev-server.js and scripts/start-test-server.js fell
 // back to the literals "your-secret-key-change-in-production" and
-// "test-jwt-secret-do-not-use-in-production", the root scripts/verify-rbac-matrix.js signed
+// "test-jwt-secret-do-not-use-in-production", the (since removed) root scripts/verify-rbac-matrix.js signed
 // tokens with the same guessable fallback, and src/server.js accepted ANY non-empty
 // JWT_SECRET, including the placeholder copied from .env.example.
 //
@@ -23,7 +23,11 @@ const path = require("node:path");
 const { spawn, spawnSync } = require("node:child_process");
 const jwt = require("jsonwebtoken");
 
-const { jwtSecretProblem, assertJwtSecret, secretForLocalRun } = require("../../src/utils/jwtSecret");
+const {
+  jwtSecretProblem,
+  assertJwtSecret,
+  secretForLocalRun,
+} = require("../../src/utils/jwtSecret");
 
 const BACKEND = path.join(__dirname, "../..");
 const REPO = path.join(BACKEND, "..");
@@ -39,9 +43,21 @@ const PLACEHOLDERS = [
 // ---- the rules ------------------------------------------------------------------------------
 
 test("a missing, non-string, blank or placeholder secret is unusable; a real one is usable", () => {
-  for (const bad of [undefined, null, 5, {}, "", "   ", "\t\n", ...PLACEHOLDERS]) {
+  for (const bad of [
+    undefined,
+    null,
+    5,
+    {},
+    "",
+    "   ",
+    "\t\n",
+    ...PLACEHOLDERS,
+  ]) {
     assert.notEqual(jwtSecretProblem(bad), null, String(bad));
-    assert.throws(() => assertJwtSecret({ JWT_SECRET: bad }), /^Error: JWT_SECRET /);
+    assert.throws(
+      () => assertJwtSecret({ JWT_SECRET: bad }),
+      /^Error: JWT_SECRET /,
+    );
   }
   assert.equal(jwtSecretProblem(GOOD_SECRET), null);
   assert.doesNotThrow(() => assertJwtSecret({ JWT_SECRET: GOOD_SECRET }));
@@ -51,16 +67,26 @@ test("error messages never contain the secret value", () => {
   for (const value of PLACEHOLDERS) {
     assert.throws(
       () => assertJwtSecret({ JWT_SECRET: value }),
-      (error) => !error.message.includes(value) && /published placeholder/.test(error.message),
+      (error) =>
+        !error.message.includes(value) &&
+        /published placeholder/.test(error.message),
     );
   }
 });
 
 test("local runs keep a valid configured secret and otherwise get a fresh random one, never a literal", () => {
-  assert.deepEqual(secretForLocalRun({ JWT_SECRET: GOOD_SECRET }), { secret: GOOD_SECRET, generated: false });
+  assert.deepEqual(secretForLocalRun({ JWT_SECRET: GOOD_SECRET }), {
+    secret: GOOD_SECRET,
+    generated: false,
+  });
 
   const seen = new Set();
-  const unusable = [{}, { JWT_SECRET: "" }, { JWT_SECRET: "  " }, ...PLACEHOLDERS.map((JWT_SECRET) => ({ JWT_SECRET }))];
+  const unusable = [
+    {},
+    { JWT_SECRET: "" },
+    { JWT_SECRET: "  " },
+    ...PLACEHOLDERS.map((JWT_SECRET) => ({ JWT_SECRET })),
+  ];
   for (const env of unusable) {
     const { secret, generated } = secretForLocalRun(env);
 
@@ -89,16 +115,19 @@ test("no active script or source file falls back to a literal secret or contains
   const files = [
     ...sourceFiles(path.join(BACKEND, "src")),
     ...sourceFiles(path.join(BACKEND, "scripts")),
-    ...sourceFiles(path.join(REPO, "scripts")),
     path.join(REPO, "start.js"),
   ];
   assert.ok(files.length > 20);
   const offenders = [];
   for (const file of files) {
     const text = fs.readFileSync(file, "utf8");
-    if (/JWT_SECRET\s*(\|\||\?\?)\s*['"`]/.test(text)) offenders.push(`${path.relative(REPO, file)}: literal fallback`);
+    if (/JWT_SECRET\s*(\|\||\?\?)\s*['"`]/.test(text))
+      offenders.push(`${path.relative(REPO, file)}: literal fallback`);
     for (const placeholder of PLACEHOLDERS.slice(0, 3)) {
-      if (file !== path.join(BACKEND, "src/utils/jwtSecret.js") && text.includes(placeholder)) {
+      if (
+        file !== path.join(BACKEND, "src/utils/jwtSecret.js") &&
+        text.includes(placeholder)
+      ) {
         offenders.push(`${path.relative(REPO, file)}: placeholder`);
       }
     }
@@ -116,36 +145,80 @@ test("the dev and test start-up scripts use the shared helper and refuse NODE_EN
 });
 
 test("the isolated integration harness supplies its own explicit test-only secret", () => {
-  const harness = fs.readFileSync(path.join(BACKEND, "scripts/start-integration-server.js"), "utf8");
+  const harness = fs.readFileSync(
+    path.join(BACKEND, "scripts/start-integration-server.js"),
+    "utf8",
+  );
   const { TEST_JWT_SECRET } = require("../integration/helpers/fixtures");
 
   assert.match(harness, /process\.env\.JWT_SECRET = TEST_JWT_SECRET/);
-  assert.equal(jwtSecretProblem(TEST_JWT_SECRET), null, "the harness secret must pass the same validation as production");
+  assert.equal(
+    jwtSecretProblem(TEST_JWT_SECRET),
+    null,
+    "the harness secret must pass the same validation as production",
+  );
 });
 
 // ---- real start-up, in child processes -----------------------------------------------------------
 
 function childEnv(extra) {
   const env = {};
-  for (const keep of ["PATH", "Path", "SystemRoot", "SYSTEMROOT", "TEMP", "TMP"]) {
+  for (const keep of [
+    "PATH",
+    "Path",
+    "SystemRoot",
+    "SYSTEMROOT",
+    "TEMP",
+    "TMP",
+  ]) {
     if (process.env[keep] !== undefined) env[keep] = process.env[keep];
   }
-  return { ...env, NODE_ENV: "production", MONGODB_URI: "mongodb://127.0.0.1:1/unused", PORT: "0", ...extra };
+  return {
+    ...env,
+    NODE_ENV: "production",
+    MONGODB_URI: "mongodb://127.0.0.1:1/unused",
+    PORT: "0",
+    ...extra,
+  };
 }
-const emptyDir = () => fs.mkdtempSync(path.join(os.tmpdir(), "sbapp-jwt-test-"));
+const emptyDir = () =>
+  fs.mkdtempSync(path.join(os.tmpdir(), "sbapp-jwt-test-"));
 
 test("production start-up fails before listening on a missing, empty, blank or placeholder secret", () => {
   const cwd = emptyDir();
-  const cases = [{}, { JWT_SECRET: "" }, { JWT_SECRET: "   " }, ...PLACEHOLDERS.map((JWT_SECRET) => ({ JWT_SECRET }))];
+  const cases = [
+    {},
+    { JWT_SECRET: "" },
+    { JWT_SECRET: "   " },
+    ...PLACEHOLDERS.map((JWT_SECRET) => ({ JWT_SECRET })),
+  ];
   try {
     for (const extra of cases) {
-      const run = spawnSync(process.execPath, [SERVER], { cwd, env: childEnv(extra), encoding: "utf8", timeout: 30000 });
+      const run = spawnSync(process.execPath, [SERVER], {
+        cwd,
+        env: childEnv(extra),
+        encoding: "utf8",
+        timeout: 30000,
+      });
       const output = `${run.stdout}${run.stderr}`;
 
-      assert.equal(run.status, 1, JSON.stringify(Object.keys(extra)) + " -> exit " + run.status);
+      assert.equal(
+        run.status,
+        1,
+        JSON.stringify(Object.keys(extra)) + " -> exit " + run.status,
+      );
       assert.match(output, /JWT_SECRET/);
-      assert.equal(output.includes("IEEE Campus Community Hub"), false, "the server started");
-      if (extra.JWT_SECRET && extra.JWT_SECRET.trim().length > 10) assert.equal(output.includes(extra.JWT_SECRET), false, "the secret value was printed");
+      assert.equal(
+        output.includes("IEEE Campus Community Hub"),
+        false,
+        "the server started",
+      );
+      if (extra.JWT_SECRET && extra.JWT_SECRET.trim().length > 10)
+        assert.equal(
+          output.includes(extra.JWT_SECRET),
+          false,
+          "the secret value was printed",
+        );
     }
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });
@@ -154,7 +227,11 @@ test("production start-up fails before listening on a missing, empty, blank or p
 
 test("production start-up with a valid secret listens, and never prints the secret", async () => {
   const cwd = emptyDir();
-  const child = spawn(process.execPath, [SERVER], { cwd, env: childEnv({ JWT_SECRET: GOOD_SECRET, TRUST_PROXY: "0" }), stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, [SERVER], {
+    cwd,
+    env: childEnv({ JWT_SECRET: GOOD_SECRET, TRUST_PROXY: "0" }),
+    stdio: ["ignore", "pipe", "pipe"],
+  });
   let output = "";
   child.stdout.on("data", (chunk) => (output += chunk));
   child.stderr.on("data", (chunk) => (output += chunk));
@@ -176,11 +253,21 @@ test("production start-up with a valid secret listens, and never prints the secr
       });
     });
 
-    assert.equal(listened, true, "the server did not start with a valid secret");
-    assert.equal(output.includes(GOOD_SECRET), false, "the secret value was printed");
+    assert.equal(
+      listened,
+      true,
+      "the server did not start with a valid secret",
+    );
+    assert.equal(
+      output.includes(GOOD_SECRET),
+      false,
+      "the secret value was printed",
+    );
   } finally {
     child.kill("SIGKILL");
-    await new Promise((resolve) => (child.exitCode !== null ? resolve() : child.on("exit", resolve)));
+    await new Promise((resolve) =>
+      child.exitCode !== null ? resolve() : child.on("exit", resolve),
+    );
     fs.rmSync(cwd, { recursive: true, force: true });
   }
 });
@@ -192,20 +279,39 @@ test("a token signed with one secret is rejected by an environment configured wi
   const realFindById = User.findById;
   const savedSecret = process.env.JWT_SECRET;
   const { authenticate } = require("../../src/middleware/auth");
-  User.findById = () => ({ populate: async () => ({ _id: "u1", role: "OFFICE_BEARER" }) });
+  User.findById = () => ({
+    populate: async () => ({ _id: "u1", role: "OFFICE_BEARER" }),
+  });
   const secretA = `${GOOD_SECRET}-A`;
   const secretB = `${GOOD_SECRET}-B`;
   const run = async (secret, token) => {
     process.env.JWT_SECRET = secret;
-    const res = { statusCode: 200, body: null, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
+    const res = {
+      statusCode: 200,
+      body: null,
+      status(code) {
+        this.statusCode = code;
+        return this;
+      },
+      json(body) {
+        this.body = body;
+        return this;
+      },
+    };
     let passed = false;
-    await authenticate({ headers: { authorization: `Bearer ${token}` } }, res, () => {
-      passed = true;
-    });
+    await authenticate(
+      { headers: { authorization: `Bearer ${token}` } },
+      res,
+      () => {
+        passed = true;
+      },
+    );
     return { passed, res };
   };
   try {
-    const token = jwt.sign({ id: "u1", role: "ADMIN" }, secretA, { expiresIn: "1h" });
+    const token = jwt.sign({ id: "u1", role: "ADMIN" }, secretA, {
+      expiresIn: "1h",
+    });
 
     const sameEnvironment = await run(secretA, token);
     const otherEnvironment = await run(secretB, token);

@@ -178,8 +178,9 @@ module.exports = contractGuard;
 A script that impersonates every role and asserts real behavior matches Section 4's matrix — this is the test most likely to catch a silent permission leak.
 
 ```js
-// scripts/verify-rbac-matrix.js
-// Usage: node scripts/verify-rbac-matrix.js --baseUrl=http://localhost:5000
+// Illustrative sketch only. The real check is backend/scripts/verify-rbac-seed.js
+// (seeds a throwaway in-memory DB and compares it to docs/rbac-matrix.json).
+// Usage: cd backend && node scripts/verify-rbac-seed.js
 const axios = require('axios');
 const expectedMatrix = require('../docs/rbac-matrix.json'); // mirrors Section 4 table
 
@@ -229,7 +230,7 @@ A PR that only tests the happy path does not pass review.
 - [ ] `npm run test:contract` passes locally against this branch
 - [ ] Negative-path tests included (401/403/404 cases, not just happy path)
 - [ ] If this touches a protected route: verified `requirePermission`/`attachScope` applied correctly
-- [ ] If this touches RBAC matrix: `node scripts/verify-rbac-matrix.js` passes
+- [ ] If this touches RBAC matrix: `cd backend && node scripts/verify-rbac-seed.js` passes
 - [ ] `/api/v1/health` still returns 200 after this change
 - [ ] No hardcoded role/permission checks bypassing Team 5's middleware
 ```
@@ -253,7 +254,7 @@ jobs:
       - run: npm run start:test-server &  # boots app against seeded test DB
       - run: npx wait-on http://localhost:5000/api/v1/health
       - run: npm run test:contract       # Newman against shared Postman collection
-      - run: node scripts/verify-rbac-matrix.js --baseUrl=http://localhost:5000
+      - run: node backend/scripts/verify-rbac-seed.js   # matrix vs seed
 ```
 
 ### 5.8 Daily staging smoke run

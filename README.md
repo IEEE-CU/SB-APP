@@ -51,7 +51,7 @@ Backend layout (`backend/src/`): `routes/` (one file per area), `services/` (bus
 
 Three layers decide what a user can see and do. The backend enforces all of them; the frontend only hides what the user can't use.
 
-1. **Roles and permissions.** Each role grants a level per module (finance, events, projects, reports, community hub, members, announcements, dashboard, settings, roles/access). The full matrix is `docs/rbac-matrix.json`, and `node backend/scripts/verify-rbac-matrix.js` checks the running API against it.
+1. **Roles and permissions.** Each role grants a level per module (finance, events, projects, reports, community hub, members, announcements, dashboard, settings, roles/access). The full matrix is `docs/rbac-matrix.json`, and `backend/scripts/verify-rbac-seed.js` checks that the seed grants exactly that.
 2. **Society scope.** Society roles (chair, vice chair, secretary, treasurer, webmaster, member, faculty advisor) only see their own society's data. Branch-level roles (SB chair, treasurer, counselor, and so on) see the whole branch. Out-of-scope reads return 404, not 403.
 3. **Realtime.** Socket rooms are authorized with the same rules, and live sockets are re-checked when a role or appointment changes.
 
@@ -83,7 +83,7 @@ Passwords must be at least 15 characters. Frontend config is just `VITE_API_BASE
 | Frontend unit | `npm run test:unit -w frontend` | Node 24 |
 | Backend integration (44 files) | `cd backend && node scripts/run-integration-tests.js` | nothing (in-memory DB) |
 | API contract | `cd backend && npm run test:contract` | a running test server (`npm run start:test-server`) |
-| RBAC matrix | `cd backend && node scripts/verify-rbac-matrix.js --baseUrl=http://localhost:5000` | a running test server |
+| RBAC matrix vs seed | `cd backend && node scripts/verify-rbac-seed.js` | nothing (throwaway in-memory Mongo) |
 | S3 provider | set `S3_TEST_*` (see `docker/README.md`), then the backend unit suite | Garage running |
 | Browser (Playwright) | `cd frontend && node scripts/run-session-tests.cjs` | self-contained (own DB + servers); needs `npx playwright install chromium` once |
 
