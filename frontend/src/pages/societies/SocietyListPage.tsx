@@ -1,4 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState, useEffect, useMemo } from "react";
+import { useSocietyList } from "@/queries/lists";
+import { useWrite } from "@/queries/useWrite";
+import { societyService } from "@/services/societies";
+import { listView } from "@/queries/listView";
 import { useNavigate } from "react-router-dom";
 import {
   AlertCircle,
@@ -9,7 +13,6 @@ import {
   RotateCcw,
 } from "lucide-react";
 import toast from "react-hot-toast";
-import { societyService } from "@/services/societies";
 import {
   Badge,
   Button,
@@ -27,7 +30,6 @@ import { usePagination } from "@/hooks/usePagination";
 import { slugify } from "@/utils/slug";
 import { extractServerError, formatDate, formatStatus } from "@/lib/format";
 import type { Society } from "@/types/models";
-import type { PaginationMeta } from "@/types/api";
 
 function getMemberCount(s: Society): number {
   const withMembers = s as Society & { members?: unknown[] };
@@ -54,16 +56,6 @@ function getShortName(name: string): string {
 }
 
 export default function SocietyListPage() {
-  const [data, setData] = useState<Society[]>([]);
-  const [allData, setAllData] = useState<Society[]>([]);
-  const [meta, setMeta] = useState<PaginationMeta>({
-    page: 1,
-    limit: 20,
-    totalItems: 0,
-    totalPages: 1,
-  });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [sortKey, setSortKey] = useState<string>("name");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
@@ -128,33 +120,16 @@ export default function SocietyListPage() {
     [],
   );
 
-  const loadSocieties = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await societyService.getSocieties(page, limit, isSuperAdmin);
-      const list = res.data.data || [];
-      setAllData(list);
-      setMeta(
-        res.data.meta ?? {
-          page,
-          limit,
-          totalItems: list.length,
-          totalPages: 1,
-        },
-      );
-    } catch (err) {
-      setError(extractServerError(err, "Failed to load societies."));
-    } finally {
-      setLoading(false);
-    }
-  }, [page, limit, isSuperAdmin]);
+  const listQuery = useSocietyList(page, limit, isSuperAdmin);
+  const {
+    rows: allData,
+    meta,
+    loading,
+    error,
+    reload,
+  } = listView(listQuery, page, limit, "Failed to load societies.");
 
-  useEffect(() => {
-    void loadSocieties();
-  }, [loadSocieties]);
-
-  useEffect(() => {
+  const data = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const filtered = q
       ? allData.filter(
@@ -164,7 +139,7 @@ export default function SocietyListPage() {
             (s.description || "").toLowerCase().includes(q),
         )
       : allData;
-    setData(sortData(filtered, sortKey, sortDirection));
+    return sortData(filtered, sortKey, sortDirection);
   }, [allData, searchQuery, sortKey, sortDirection, sortData]);
 
   const handleSort = (key: string) => {
@@ -176,20 +151,27 @@ export default function SocietyListPage() {
     }
   };
 
+  const toggleActive = useWrite(
+    "societies",
+    ({ id, retire }: { id: string; retire: boolean }) =>
+      retire
+        ? societyService.retireSociety(id)
+        : societyService.restoreSociety(id),
+  );
+
   const handleToggleActive = async (e: React.MouseEvent, item: Society) => {
     e.stopPropagation();
     const isCurrentlyActive = item.isActive !== false;
     setBusyId(item.id);
     try {
       if (isCurrentlyActive) {
-        await societyService.retireSociety(item.id);
+        await toggleActive.mutateAsync({ id: item.id, retire: true });
         toast.success(`${item.name} retired`);
       } else {
-        await societyService.restoreSociety(item.id);
+        await toggleActive.mutateAsync({ id: item.id, retire: false });
         toast.success(`${item.name} restored`);
       }
       window.dispatchEvent(new Event("societies-updated"));
-      void loadSocieties();
     } catch (err) {
       toast.error(extractServerError(err, "Failed to update society status"));
     } finally {
@@ -341,7 +323,7 @@ export default function SocietyListPage() {
             <AlertCircle size={15} />
             <span>{error}</span>
           </div>
-          <Button variant="secondary" size="sm" onClick={loadSocieties}>
+          <Button variant="secondary" size="sm" onClick={reload}>
             Retry
           </Button>
         </div>

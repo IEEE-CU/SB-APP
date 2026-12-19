@@ -1,4 +1,3 @@
-import { useEffect, useState, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   CheckSquare,
@@ -22,11 +21,9 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { useSocietyStore } from "@/store/societyStore";
 import { useAuthStore } from "@/store/authStore";
 import { resolveTaskSociety } from "@/lib/taskSociety";
-import api from "@/lib/api";
-import { eventService } from "@/services/events";
-import { projectService } from "@/services/projects";
-import { reportService } from "@/services/reports";
-import type { Event, Project } from "@/types/models";
+import { useEventList, useProjectList, useReportList } from "@/queries/lists";
+import { useTasks } from "@/queries/work";
+import type { Project } from "@/types/models";
 
 interface TaskRow {
   id: string;
@@ -42,6 +39,26 @@ interface SectionState<T> {
   total: number;
   loading: boolean;
   error: string | null;
+}
+
+/** A list query shaped like the section the dashboard renders. */
+function sectionFrom<T>(
+  query: {
+    data?: { data?: T[]; meta?: { totalItems?: number } };
+    isLoading: boolean;
+    isError: boolean;
+  },
+  allowed: boolean,
+  errorMessage: string,
+): SectionState<T> {
+  if (!allowed) return { items: [], total: 0, loading: false, error: null };
+  const list = query.data?.data ?? [];
+  return {
+    items: list,
+    total: query.data?.meta?.totalItems ?? list.length,
+    loading: query.isLoading,
+    error: query.isError ? errorMessage : null,
+  };
 }
 
 function statusBadgeVariant(status: string): BadgeVariant {
@@ -107,136 +124,41 @@ export default function DashboardPage() {
   const taskSocietyId =
     taskSociety.status === "ready" ? taskSociety.societyId : null;
 
-  const [tasksState, setTasksState] = useState<SectionState<TaskRow>>({
-    items: [],
-    total: 0,
-    loading: true,
-    error: null,
-  });
+  const tasksQuery = useTasks<TaskRow>(taskSocietyId);
+  const eventsQuery = useEventList(1, 6, { enabled: canReadEvents });
+  const projectsQuery = useProjectList(1, 5, { enabled: canReadProjects });
+  const reportsQuery = useReportList(1, 1, { enabled: canReadReports });
 
-  const [eventsState, setEventsState] = useState<SectionState<Event>>({
-    items: [],
-    total: 0,
-    loading: canReadEvents,
-    error: null,
-  });
+  const openTasks = (tasksQuery.data ?? []).filter(
+    (t) => !t.completed && t.status !== "COMPLETED",
+  );
+  const tasksState: SectionState<TaskRow> = {
+    items: taskSocietyId ? openTasks.slice(0, 6) : [],
+    total: taskSocietyId ? openTasks.length : 0,
+    loading: taskSocietyId
+      ? tasksQuery.isLoading
+      : taskSociety.status === "loading",
+    error: taskSocietyId && tasksQuery.isError ? "Failed to load tasks." : null,
+  };
+  const eventsState = sectionFrom(
+    eventsQuery,
+    canReadEvents,
+    "Failed to load events.",
+  );
+  const projectsState = sectionFrom(
+    projectsQuery,
+    canReadProjects,
+    "Failed to load projects.",
+  );
+  const reportCount = canReadReports
+    ? (reportsQuery.data?.meta?.totalItems ??
+      reportsQuery.data?.data?.length ??
+      0)
+    : 0;
 
-  const [projectsState, setProjectsState] = useState<SectionState<Project>>({
-    items: [],
-    total: 0,
-    loading: canReadProjects,
-    error: null,
-  });
-
-  const [reportCount, setReportCount] = useState<number>(0);
-
-  const fetchTasks = useCallback(async () => {
-    if (!taskSocietyId) {
-      setTasksState({
-        items: [],
-        total: 0,
-        loading: taskSociety.status === "loading",
-        error: null,
-      });
-      return;
-    }
-    setTasksState((prev) => ({ ...prev, loading: true, error: null }));
-    try {
-      const res = await api.get("/tasks", {
-        params: { societyId: taskSocietyId },
-      });
-      const list: TaskRow[] = res.data?.data || [];
-      const openTasks = list.filter(
-        (t) => !t.completed && t.status !== "COMPLETED",
-      );
-      setTasksState({
-        items: openTasks.slice(0, 6),
-        total: openTasks.length,
-        loading: false,
-        error: null,
-      });
-    } catch {
-      setTasksState({
-        items: [],
-        total: 0,
-        loading: false,
-        error: "Failed to load tasks.",
-      });
-    }
-  }, [taskSocietyId, taskSociety.status]);
-
-  const fetchEvents = useCallback(async () => {
-    if (!canReadEvents) {
-      setEventsState({ items: [], total: 0, loading: false, error: null });
-      return;
-    }
-    setEventsState((prev) => ({ ...prev, loading: true, error: null }));
-    try {
-      const res = await eventService.getEvents(1, 6);
-      const list = res.data?.data || [];
-      const total = res.data?.meta?.totalItems ?? list.length;
-      setEventsState({
-        items: list,
-        total,
-        loading: false,
-        error: null,
-      });
-    } catch {
-      setEventsState({
-        items: [],
-        total: 0,
-        loading: false,
-        error: "Failed to load events.",
-      });
-    }
-  }, [canReadEvents]);
-
-  const fetchProjects = useCallback(async () => {
-    if (!canReadProjects) {
-      setProjectsState({ items: [], total: 0, loading: false, error: null });
-      return;
-    }
-    setProjectsState((prev) => ({ ...prev, loading: true, error: null }));
-    try {
-      const res = await projectService.getProjects(1, 5);
-      const list = res.data?.data || [];
-      const total = res.data?.meta?.totalItems ?? list.length;
-      setProjectsState({
-        items: list,
-        total,
-        loading: false,
-        error: null,
-      });
-    } catch {
-      setProjectsState({
-        items: [],
-        total: 0,
-        loading: false,
-        error: "Failed to load projects.",
-      });
-    }
-  }, [canReadProjects]);
-
-  const fetchReportCount = useCallback(async () => {
-    if (!canReadReports) return;
-    try {
-      const res = await reportService.getReports(1, 1);
-      const total = res.data?.meta?.totalItems ?? res.data?.data?.length ?? 0;
-      setReportCount(total);
-    } catch {
-      setReportCount(0);
-    }
-  }, [canReadReports]);
-
-  useEffect(() => {
-    void fetchTasks();
-  }, [fetchTasks]);
-
-  useEffect(() => {
-    void fetchEvents();
-    void fetchProjects();
-    void fetchReportCount();
-  }, [fetchEvents, fetchProjects, fetchReportCount]);
+  const fetchTasks = () => void tasksQuery.refetch();
+  const fetchEvents = () => void eventsQuery.refetch();
+  const fetchProjects = () => void projectsQuery.refetch();
 
   const projectColumns: Column[] = [
     {

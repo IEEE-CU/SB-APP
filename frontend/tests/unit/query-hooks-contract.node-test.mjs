@@ -43,7 +43,8 @@ test("every query hook is scoped, gated on login and uses a signal", () => {
     if (
       !file.endsWith(".ts") ||
       file === "useScope.ts" ||
-      file === "useWrite.ts"
+      file === "useWrite.ts" ||
+      file === "listView.ts"
     )
       continue;
     const src = read(`../../src/queries/${file}`);

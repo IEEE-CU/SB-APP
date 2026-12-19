@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState, useMemo } from "react";
+import { useEventList } from "@/queries/lists";
+import { listView } from "@/queries/listView";
 import { useNavigate } from "react-router-dom";
 import { AlertCircle, Calendar, Plus } from "lucide-react";
-import { eventService } from "@/services/events";
 import {
   Badge,
   Button,
@@ -15,26 +16,10 @@ import type { Column } from "@/components/ui/DataTable";
 import PermissionGate from "@/components/PermissionGate";
 import { usePagination } from "@/hooks/usePagination";
 import { slugify } from "@/utils/slug";
-import {
-  extractServerError,
-  formatDate,
-  formatStatus,
-  statusBadgeVariant,
-} from "@/lib/format";
+import { formatDate, formatStatus, statusBadgeVariant } from "@/lib/format";
 import type { Event } from "@/types/models";
-import type { PaginationMeta } from "@/types/api";
 
 export default function EventListPage() {
-  const [data, setData] = useState<Event[]>([]);
-  const [allData, setAllData] = useState<Event[]>([]);
-  const [meta, setMeta] = useState<PaginationMeta>({
-    page: 1,
-    limit: 20,
-    totalItems: 0,
-    totalPages: 1,
-  });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [sortKey, setSortKey] = useState<string>("date");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
@@ -73,33 +58,16 @@ export default function EventListPage() {
     [],
   );
 
-  const loadEvents = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await eventService.getEvents(page, limit);
-      const list = res.data.data || [];
-      setAllData(list);
-      setMeta(
-        res.data.meta ?? {
-          page,
-          limit,
-          totalItems: list.length,
-          totalPages: 1,
-        },
-      );
-    } catch (err) {
-      setError(extractServerError(err, "Failed to load events."));
-    } finally {
-      setLoading(false);
-    }
-  }, [page, limit]);
+  const listQuery = useEventList(page, limit);
+  const {
+    rows: allData,
+    meta,
+    loading,
+    error,
+    reload,
+  } = listView(listQuery, page, limit, "Failed to load events.");
 
-  useEffect(() => {
-    void loadEvents();
-  }, [loadEvents]);
-
-  useEffect(() => {
+  const data = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const filtered = q
       ? allData.filter(
@@ -109,7 +77,7 @@ export default function EventListPage() {
             (e.eventType || e.type || "").toLowerCase().includes(q),
         )
       : allData;
-    setData(sortData(filtered, sortKey, sortDirection));
+    return sortData(filtered, sortKey, sortDirection);
   }, [allData, searchQuery, sortKey, sortDirection, sortData]);
 
   const handleSort = (key: string) => {
@@ -203,7 +171,7 @@ export default function EventListPage() {
             <AlertCircle size={15} />
             <span>{error}</span>
           </div>
-          <Button variant="secondary" size="sm" onClick={loadEvents}>
+          <Button variant="secondary" size="sm" onClick={reload}>
             Retry
           </Button>
         </div>
