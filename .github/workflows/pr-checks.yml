@@ -24,7 +24,7 @@ jobs:
       # library prefers over ~/.cache/mongodb-binaries (defeating the cache + seed steps below).
       MONGOMS_DISABLE_POSTINSTALL: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       
@@ -125,7 +125,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -194,7 +194,7 @@ jobs:
     timeout-minutes: 15
     steps:
       # Full history: the secrets scan diffs base..head and needs more than the tip commit.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           fetch-depth: 0
