@@ -31,7 +31,8 @@ const validBlockedBy = async (req, value) => {
   )
     return false;
   if (value.length === 0) return true;
-  const unique = [...new Set(value)];
+  // ObjectId strings are case-insensitive: "ABC..." and "abc..." are one id.
+  const unique = [...new Set(value.map((id) => id.toLowerCase()))];
   const count = await Task.countDocuments({
     _id: { $in: unique },
     userId: req.user._id,

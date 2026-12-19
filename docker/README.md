@@ -1,7 +1,7 @@
 # Docker
 
 ## Dev (infra only; apps run on the host)
-**One-time, if you ran the pre-rename stack (project `sb-app`):** stop its Mongo first, or the new one fails with `DBPathInUse` because both mount the same volume (`sb-app_mongo-data`, kept on purpose so your data survives). Find it with `docker ps --filter name=mongo`, then `docker stop <container>`. Never use `docker compose down -v` or `docker volume rm` here.
+**One-time, if you ran the pre-rename stack (project `sb-app`):** stop its Mongo first, or the new one fails with `DBPathInUse` because both mount the same volume (`sb-app_mongo-data`, kept on purpose so your data survives). Find it with `docker ps --filter name=mongo`, then `docker stop <container>`. Never use `docker compose down -v` or `docker volume rm` here. If the old stack used a non-default `DB_NAME`, put that same name in `MONGODB_URI` (below, instead of `ieee_finance`), or the backend opens a different, empty database.
 
 ```
 docker compose up -d          # mongo :27017 (MONGO_PORT=27018 if taken), garage S3 :3900

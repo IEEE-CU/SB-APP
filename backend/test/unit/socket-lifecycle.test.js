@@ -133,7 +133,8 @@ beforeEach(() => {
   realChannel = Channel.findById;
   realConversation = Conversation.findById;
   realUser = User.findById;
-  Channel.findById = async (id) => (id === CH ? { _id: CH, societyId: SOC } : null);
+  Channel.findById = async (id) =>
+    id === CH ? { _id: CH, societyId: SOC } : null;
   Conversation.findById = async (id) =>
     id === CONV ? { _id: CONV, userOneId: USER, userTwoId: PEER } : null;
   User.findById = () => {
@@ -211,7 +212,11 @@ test("AUD-024: the socket is disconnected when its token expires, releasing room
     h.deliveredTo(peer, "typing:update").at(-1).payload.activeTypingUsers,
     [],
   );
-  assert.equal(peer.disconnected, false, "an unrelated socket was disconnected");
+  assert.equal(
+    peer.disconnected,
+    false,
+    "an unrelated socket was disconnected",
+  );
 });
 
 test("an acknowledgement callback is told when a join is refused after the token expires", async () => {
@@ -268,4 +273,28 @@ test("a normal disconnect still cleans up and does not leave a pending expiry ti
 
   // Ticking past the old expiry must not throw or act on the closed socket.
   assert.doesNotThrow(() => mock.timers.tick(120_000));
+});
+
+// ---- access revoked while a join is pending ---------------------------------------------
+
+test("a join whose access is revoked while it is pending leaves no room behind", async () => {
+  const h = harness();
+  const socket = h.connect(USER, { exp: nowSeconds() + 3600 });
+  await flush();
+
+  // First check passes; by the time the post-join check runs, access is gone.
+  let calls = 0;
+  Channel.findById = async (id) => {
+    calls += 1;
+    return id === CH && calls === 1 ? { _id: CH, societyId: SOC } : null;
+  };
+  const acks = [];
+  await h.fire(socket, "channel:join", { channelId: CH }, (r) => acks.push(r));
+  assert.deepEqual(acks, [{ success: false }]);
+  assert.equal(socket.rooms.has(`channel_${CH}`), false);
+
+  calls = 0;
+  await h.fire(socket, "room:join", { channelId: CH }, (r) => acks.push(r));
+  assert.equal(acks[1].success, false);
+  assert.equal(socket.rooms.has(`channel:${CH}`), false);
 });

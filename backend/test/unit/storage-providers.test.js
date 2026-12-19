@@ -253,3 +253,35 @@ test("LocalDiskProvider: a source stream that errors during preparation rejects 
   assert.equal(fs.existsSync(path.join(dir, "s.txt")), false);
   assert.deepEqual(await p.listBlobs(), []);
 });
+
+test("LocalDiskProvider: a download keeps one file version even if the name is overwritten meanwhile", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sb-storage-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const p = new LocalDiskProvider({ root: dir });
+  await p.uploadBlob({
+    buffer: Buffer.from("old-version-bytes"),
+    blobName: "f.txt",
+    contentType: "text/plain",
+  });
+
+  const got = await p.downloadBlob("f.txt");
+  const overwrite = p.uploadBlob({
+    buffer: Buffer.from("new"),
+    blobName: "f.txt",
+    contentType: "text/plain",
+  });
+  // Windows refuses to replace a file that is held open; the upload then fails
+  // and the old blob stays whole. Elsewhere the reader keeps its own version.
+  const replaced = process.platform !== "win32";
+  if (replaced) await overwrite;
+  else await assert.rejects(overwrite);
+
+  assert.equal(got.contentLength, 17);
+  assert.equal((await collect(got.stream)).toString(), "old-version-bytes");
+  assert.equal(
+    (await collect((await p.downloadBlob("f.txt")).stream)).toString(),
+    replaced ? "new" : "old-version-bytes",
+  );
+  await assert.rejects(p.downloadBlob("f.txt", { range: "bytes=50-60" }));
+  await assert.rejects(p.downloadBlob("missing.txt"), /does not exist/i);
+});

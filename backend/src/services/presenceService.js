@@ -282,6 +282,12 @@ function setupPresenceHandlers(io) {
           return safeAck(ack, { success: false });
         }
         socket.join(`channel:${channelId}`);
+        // Access may have been revoked while the join was pending (the sweep
+        // only sees rooms already joined), so check again once joined.
+        if (!(await canAccessChannel(userId, channelId))) {
+          socket.leave(`channel:${channelId}`);
+          return safeAck(ack, { success: false });
+        }
         const info = socketUserMap.get(socket.id);
         if (info) info.activeChannel = channelId;
         safeAck(ack, { success: true });
@@ -308,6 +314,10 @@ function setupPresenceHandlers(io) {
           return safeAck(ack, { success: false });
         }
         socket.join(`channel_${channelId}`);
+        if (!(await canAccessChannel(userId, channelId))) {
+          socket.leave(`channel_${channelId}`);
+          return safeAck(ack, { success: false });
+        }
         safeAck(ack, { success: true });
       } catch {
         safeAck(ack, { success: false });
@@ -335,6 +345,10 @@ function setupPresenceHandlers(io) {
           return safeAck(ack, { success: false });
         }
         socket.join(`conversation_${conversationId}`);
+        if (!(await isConversationParticipant(userId, conversationId))) {
+          socket.leave(`conversation_${conversationId}`);
+          return safeAck(ack, { success: false });
+        }
         safeAck(ack, { success: true });
       } catch {
         safeAck(ack, { success: false });

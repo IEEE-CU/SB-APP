@@ -94,47 +94,55 @@ class LocalDiskProvider {
 
   async downloadBlob(blobName, { range } = {}) {
     const target = this.#file(blobName);
+    // Open once and take both the size and the bytes from that handle, so an
+    // overwrite that publishes a new file mid-download cannot mix versions.
+    let fh;
     let st;
     try {
-      st = await fsp.stat(target);
+      fh = await fsp.open(target, "r");
+      st = await fh.stat();
     } catch {
+      await fh?.close().catch(() => {});
       throw notFound(blobName);
     }
-    let contentType = "application/octet-stream";
     try {
-      contentType =
-        JSON.parse(await fsp.readFile(`${target}.meta.json`, "utf8"))
-          .contentType || contentType;
-    } catch {
-      /* no sidecar */
-    }
-    let start = 0;
-    let end = st.size - 1;
-    let contentRange;
-    if (range) {
-      const m = /^bytes=(\d*)-(\d*)$/.exec(range);
-      if (!m || (m[1] === "" && m[2] === "")) throw new Error("Invalid range.");
-      if (m[1] === "") {
-        start = Math.max(0, st.size - Number(m[2]));
-      } else {
-        start = Number(m[1]);
-        if (m[2] !== "") end = Math.min(end, Number(m[2]));
+      let contentType = "application/octet-stream";
+      try {
+        contentType =
+          JSON.parse(await fsp.readFile(`${target}.meta.json`, "utf8"))
+            .contentType || contentType;
+      } catch {
+        /* no sidecar */
       }
-      if (start > end || start >= st.size)
-        throw new Error("Range not satisfiable.");
-      contentRange = `bytes ${start}-${end}/${st.size}`;
+      let start = 0;
+      let end = st.size - 1;
+      let contentRange;
+      if (range) {
+        const m = /^bytes=(\d*)-(\d*)$/.exec(range);
+        if (!m || (m[1] === "" && m[2] === ""))
+          throw new Error("Invalid range.");
+        if (m[1] === "") {
+          start = Math.max(0, st.size - Number(m[2]));
+        } else {
+          start = Number(m[1]);
+          if (m[2] !== "") end = Math.min(end, Number(m[2]));
+        }
+        if (start > end || start >= st.size)
+          throw new Error("Range not satisfiable.");
+        contentRange = `bytes ${start}-${end}/${st.size}`;
+      }
+      return {
+        blobName,
+        stream: fh.createReadStream(st.size === 0 ? undefined : { start, end }),
+        contentType,
+        contentLength: st.size === 0 ? 0 : end - start + 1,
+        contentRange,
+        lastModified: st.mtime,
+      };
+    } catch (error) {
+      await fh.close().catch(() => {}); // the stream was never created
+      throw error;
     }
-    return {
-      blobName,
-      stream: fs.createReadStream(
-        target,
-        st.size === 0 ? undefined : { start, end },
-      ),
-      contentType,
-      contentLength: st.size === 0 ? 0 : end - start + 1,
-      contentRange,
-      lastModified: st.mtime,
-    };
   }
 
   async listBlobs() {

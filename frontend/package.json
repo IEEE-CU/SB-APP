@@ -2,7 +2,7 @@
   "name": "ieee-campus-community-hub",
   "private": true,
   "engines": {
-    "node": ">=22.18.0"
+    "node": "^22.18.0 || >=23.6.0"
   },
   "version": "0.0.0",
   "type": "module",

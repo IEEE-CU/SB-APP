@@ -188,6 +188,15 @@ test("blockedBy listing another user's task or a malformed id is 400 and nothing
   assert.equal(saved, 0);
 });
 
+test("an owned id and its uppercase spelling count as one task, not a 400", async () => {
+  const blocker = new mongoose.Types.ObjectId().toString();
+  ownedTaskIds = [blocker];
+
+  const { res } = await put({ blockedBy: [blocker, blocker.toUpperCase()] });
+
+  assert.equal(res.statusCode, 200);
+});
+
 test("the only thing the frontend sends, a status change, works and COMPLETED marks it completed", async () => {
   const { res } = await put({ status: "COMPLETED" });
 
