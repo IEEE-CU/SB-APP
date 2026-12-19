@@ -28,6 +28,7 @@ function assertUploadBody({ buffer, stream }) {
 function notFound(blobName) {
   const err = new Error(`Blob "${blobName}" does not exist.`);
   err.code = "BLOB_NOT_FOUND";
+  err.statusCode = 404;
   return err;
 }
 
