@@ -285,3 +285,33 @@ test("LocalDiskProvider: a download keeps one file version even if the name is o
   await assert.rejects(p.downloadBlob("f.txt", { range: "bytes=50-60" }));
   await assert.rejects(p.downloadBlob("missing.txt"), /does not exist/i);
 });
+
+test("LocalDiskProvider: a sidecar from another version is never paired with the opened bytes", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sb-storage-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const p = new LocalDiskProvider({ root: dir });
+  await p.uploadBlob({
+    buffer: Buffer.from("old-version-bytes"),
+    blobName: "f.txt",
+    contentType: "text/plain",
+  });
+  const ok = await p.downloadBlob("f.txt");
+  assert.equal(ok.contentType, "text/plain");
+  ok.stream.destroy();
+
+  // Simulate a replacement's sidecar landing while the old bytes are still in place.
+  const metaPath = path.join(dir, "f.txt.meta.json");
+  const meta = JSON.parse(fs.readFileSync(metaPath, "utf8"));
+  assert.equal(typeof meta.mtimeMs, "number");
+  fs.writeFileSync(
+    metaPath,
+    JSON.stringify({
+      ...meta,
+      contentType: "image/png",
+      mtimeMs: meta.mtimeMs + 5000,
+    }),
+  );
+  const got = await p.downloadBlob("f.txt");
+  assert.equal(got.contentType, "application/octet-stream");
+  assert.equal((await collect(got.stream)).toString(), "old-version-bytes");
+});

@@ -8,7 +8,7 @@ docker compose up -d          # mongo :27017 (MONGO_PORT=27018 if taken), garage
 npm run storage:init          # one time, idempotent: garage layout + bucket + dev key
 npm run dev                   # in-memory DB + frontend, no Docker needed at all
 ```
-`npm run dev -w backend` (nodemon, uses `backend/.env`) against the compose Mongo: set `MONGODB_URI=mongodb://127.0.0.1:27017/ieee_finance` and `JWT_SECRET` in `backend/.env`.
+`npm run dev -w backend` (nodemon, uses `backend/.env`) against the compose Mongo: set `MONGODB_URI=mongodb://127.0.0.1:27017/ieee_finance` (use the port you set in `MONGO_PORT`, e.g. `27018`, if 27017 was taken) and `JWT_SECRET` in `backend/.env`.
 Garage config is `docker/garage/garage.toml` (dev secrets only). Deleted objects free disk after ~10 min (lazy GC).
 
 ## Storage

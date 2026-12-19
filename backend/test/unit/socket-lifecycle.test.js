@@ -298,3 +298,25 @@ test("a join whose access is revoked while it is pending leaves no room behind",
   assert.equal(acks[1].success, false);
   assert.equal(socket.rooms.has(`channel:${CH}`), false);
 });
+
+test("a post-join access check that throws also leaves no room behind", async () => {
+  const h = harness();
+  const socket = h.connect(USER, { exp: nowSeconds() + 3600 });
+  await flush();
+
+  let calls = 0;
+  Channel.findById = async (id) => {
+    calls += 1;
+    if (calls > 1) throw new Error("db down");
+    return id === CH ? { _id: CH, societyId: SOC } : null;
+  };
+  const acks = [];
+  await h.fire(socket, "channel:join", { channelId: CH }, (r) => acks.push(r));
+  assert.deepEqual(acks, [{ success: false }]);
+  assert.equal(socket.rooms.has(`channel_${CH}`), false);
+
+  calls = 0;
+  await h.fire(socket, "room:join", { channelId: CH }, (r) => acks.push(r));
+  assert.equal(acks[1].success, false);
+  assert.equal(socket.rooms.has(`channel:${CH}`), false);
+});

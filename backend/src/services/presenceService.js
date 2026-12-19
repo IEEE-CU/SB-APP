@@ -83,6 +83,16 @@ const safeAck = (ack, result) => {
   }
 };
 
+// Re-check after joining: a check that throws counts as "no longer allowed",
+// so the caller removes the socket from the room instead of leaving it joined.
+const stillAllowed = async (check) => {
+  try {
+    return Boolean(await check());
+  } catch {
+    return false;
+  }
+};
+
 /**
  * Same rule the REST channel routes apply: the caller needs the community hub
  * view permission and the channel's society must be within their scope.
@@ -283,8 +293,9 @@ function setupPresenceHandlers(io) {
         }
         socket.join(`channel:${channelId}`);
         // Access may have been revoked while the join was pending (the sweep
-        // only sees rooms already joined), so check again once joined.
-        if (!(await canAccessChannel(userId, channelId))) {
+        // only sees rooms already joined), so check again once joined. A check
+        // that errors counts as denied.
+        if (!(await stillAllowed(() => canAccessChannel(userId, channelId)))) {
           socket.leave(`channel:${channelId}`);
           return safeAck(ack, { success: false });
         }
@@ -314,7 +325,7 @@ function setupPresenceHandlers(io) {
           return safeAck(ack, { success: false });
         }
         socket.join(`channel_${channelId}`);
-        if (!(await canAccessChannel(userId, channelId))) {
+        if (!(await stillAllowed(() => canAccessChannel(userId, channelId)))) {
           socket.leave(`channel_${channelId}`);
           return safeAck(ack, { success: false });
         }
@@ -345,7 +356,11 @@ function setupPresenceHandlers(io) {
           return safeAck(ack, { success: false });
         }
         socket.join(`conversation_${conversationId}`);
-        if (!(await isConversationParticipant(userId, conversationId))) {
+        if (
+          !(await stillAllowed(() =>
+            isConversationParticipant(userId, conversationId),
+          ))
+        ) {
           socket.leave(`conversation_${conversationId}`);
           return safeAck(ack, { success: false });
         }

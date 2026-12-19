@@ -16,10 +16,12 @@ jobs:
             frontend:
               - 'frontend/**'
               - 'package.json'
+              - '.nvmrc'
               - 'package-lock.json'
             backend:
               - 'backend/**'
               - 'package.json'
+              - '.nvmrc'
               - 'package-lock.json'
 
       - uses: actions/setup-node@v4
@@ -101,6 +103,7 @@ jobs:
               - 'frontend/**'
               - 'backend/**'
               - 'package.json'
+              - '.nvmrc'
               - 'package-lock.json'
 
       - uses: actions/setup-node@v4
@@ -165,10 +168,12 @@ jobs:
             frontend:
               - 'frontend/**'
               - 'package.json'
+              - '.nvmrc'
               - 'package-lock.json'
             backend:
               - 'backend/**'
               - 'package.json'
+              - '.nvmrc'
               - 'package-lock.json'
 
       - uses: actions/setup-node@v4

@@ -59,10 +59,22 @@ class LocalDiskProvider {
         Buffer.isBuffer(body) ? Readable.from([body]) : body,
         fs.createWriteStream(tmpFile, { flags: "wx" }),
       );
+      // Give this version a unique mtime and record it (with the size) in the sidecar.
+      // rename() keeps the mtime, so a reader can tell whether the bytes it opened and
+      // the sidecar it read describe the same version.
+      const stamp = new Date();
+      await fsp.utimes(tmpFile, stamp, stamp);
+      const staged = await fsp.stat(tmpFile);
       // Stage the sidecar too, so nothing is published unless both pieces were written.
-      await fsp.writeFile(tmpMeta, JSON.stringify({ contentType }), {
-        flag: "wx",
-      });
+      await fsp.writeFile(
+        tmpMeta,
+        JSON.stringify({
+          contentType,
+          size: staged.size,
+          mtimeMs: staged.mtimeMs,
+        }),
+        { flag: "wx" },
+      );
 
       let previousMeta = null;
       try {
@@ -98,22 +110,43 @@ class LocalDiskProvider {
     // overwrite that publishes a new file mid-download cannot mix versions.
     let fh;
     let st;
-    try {
-      fh = await fsp.open(target, "r");
-      st = await fh.stat();
-    } catch {
-      await fh?.close().catch(() => {});
-      throw notFound(blobName);
-    }
-    try {
-      let contentType = "application/octet-stream";
+    let contentType = "application/octet-stream";
+    // The sidecar is a separate file, so check it describes the version we opened
+    // (size + mtime recorded at upload); if an overwrite is mid-publish, reopen.
+    for (let attempt = 0; attempt < 5; attempt++) {
       try {
-        contentType =
-          JSON.parse(await fsp.readFile(`${target}.meta.json`, "utf8"))
-            .contentType || contentType;
+        fh = await fsp.open(target, "r");
+        st = await fh.stat();
+      } catch {
+        await fh?.close().catch(() => {});
+        throw notFound(blobName);
+      }
+      let meta = null;
+      try {
+        meta = JSON.parse(await fsp.readFile(`${target}.meta.json`, "utf8"));
       } catch {
         /* no sidecar */
       }
+      const legacy = !meta || meta.mtimeMs === undefined;
+      if (legacy || (meta.mtimeMs === st.mtimeMs && meta.size === st.size)) {
+        if (meta?.contentType) contentType = meta.contentType;
+        break;
+      }
+      await fh.close().catch(() => {});
+      fh = undefined;
+      await new Promise((resolve) => setTimeout(resolve, 10 * (attempt + 1)));
+    }
+    if (!fh) {
+      // Still racing after the retries: serve one consistent version, untyped.
+      try {
+        fh = await fsp.open(target, "r");
+        st = await fh.stat();
+      } catch {
+        await fh?.close().catch(() => {});
+        throw notFound(blobName);
+      }
+    }
+    try {
       let start = 0;
       let end = st.size - 1;
       let contentRange;
