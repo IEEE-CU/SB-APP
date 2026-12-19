@@ -1594,3 +1594,38 @@ describe("regression: the existing response contracts", () => {
     assert.equal(res.status, 200);
   });
 });
+
+describe("F3: creation audit and empty description", () => {
+  test("creating a transaction writes a finance_transaction_created audit entry", async () => {
+    const id = await createPending("treasurerA");
+
+    const entries = await withDatabase(target, (db) =>
+      db
+        .collection("auditlogs")
+        .find({ action: "finance_transaction_created" })
+        .toArray(),
+    );
+
+    assert.ok(
+      entries.some((e) => JSON.stringify(e).includes(id)),
+      "no audit entry for the new transaction",
+    );
+  });
+
+  test("an empty description is rejected (400), not silently ignored, and the stored one is kept", async () => {
+    const id = await createPending("treasurerA");
+    const before = await withDatabase(target, (db, ObjectId) =>
+      db.collection("transactions").findOne({ _id: new ObjectId(id) }),
+    );
+
+    const res = await call("treasurerA", "PUT", `/transactions/${id}`, {
+      description: "",
+    });
+
+    assert.equal(res.status, 400, res.text.slice(0, 200));
+    const after = await withDatabase(target, (db, ObjectId) =>
+      db.collection("transactions").findOne({ _id: new ObjectId(id) }),
+    );
+    assert.equal(after.description, before.description);
+  });
+});

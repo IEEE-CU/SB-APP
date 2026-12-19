@@ -571,6 +571,27 @@ async function reauthorizeLiveSockets(io) {
 }
 
 /**
+ * Re-checks live sockets after a role or appointment change, so a user who lost access (a
+ * position ended, a role reassigned) stops receiving channel messages at once instead of at
+ * their next reconnect. Never throws: the change itself has already been saved, so a failure
+ * here is only logged.
+ */
+async function reauthorizeAfterAccessChange(req) {
+  try {
+    const io =
+      req && req.app && typeof req.app.get === "function"
+        ? req.app.get("io")
+        : null;
+    if (io) await reauthorizeLiveSockets(io);
+  } catch (error) {
+    console.error(
+      "Could not re-check live sockets after an access change:",
+      error.message,
+    );
+  }
+}
+
+/**
  * Disconnects every live socket that belongs to `userId` (all devices), after the account's
  * password changed (AUD-007B). Ownership comes from the authenticated socket's own identity,
  * never from anything a client sent. The socket's normal `disconnect` handler then releases its
@@ -626,6 +647,7 @@ function sendNotificationToUser(io, userId, notification) {
 module.exports = {
   setupPresenceHandlers,
   reauthorizeLiveSockets,
+  reauthorizeAfterAccessChange,
   disconnectUserSockets,
   getOnlineUsers,
   sendNotificationToUser,

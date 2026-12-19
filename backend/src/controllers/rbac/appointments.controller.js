@@ -16,6 +16,9 @@ const {
   unitOf,
 } = require("../../services/appointments");
 const { logAudit } = require("../../services/auditLogger");
+const {
+  reauthorizeAfterAccessChange,
+} = require("../../services/presenceService");
 const { roleKey } = require("../../utils/roleKey");
 
 const fail = (res, status, code, message) =>
@@ -250,6 +253,7 @@ const change = (status) => async (req, res, next) => {
     if (status === "ended") appointment.termEnd = new Date();
     await appointment.save();
     invalidateCache(String(appointment.user));
+    await reauthorizeAfterAccessChange(req);
     await audit(req, `Appointment ${req.params.id} ${status}`);
     res.json({ success: true, data: { id: req.params.id, status } });
   } catch (error) {
