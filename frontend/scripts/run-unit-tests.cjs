@@ -4,7 +4,7 @@
 // Runs tests/unit/*.node-test.mjs with explicit filenames, so it does not depend on shell
 // wildcard expansion (cmd/PowerShell/sh differ) or on `node --test` glob support (Node 21+).
 // The tests import .ts modules directly, which needs Node's built-in type stripping
-// (on by default since Node 22.18 and 23.6); older Node fails with ERR_UNKNOWN_FILE_EXTENSION.
+// (on by default since Node 22.18; the repo pins Node 24); older Node fails with ERR_UNKNOWN_FILE_EXTENSION.
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
@@ -14,7 +14,7 @@ const supported =
   (major === 22 && minor >= 18) || (major === 23 && minor >= 6) || major >= 24;
 if (!supported) {
   console.error(
-    `Frontend unit tests need Node ^22.18 or >=23.6 (built-in TypeScript type stripping); this is ${process.versions.node}.`,
+    `Frontend unit tests need Node 24 (see .nvmrc; built-in TypeScript type stripping); this is ${process.versions.node}.`,
   );
   process.exit(1);
 }

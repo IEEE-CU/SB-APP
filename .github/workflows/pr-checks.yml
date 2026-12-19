@@ -24,7 +24,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: 'npm'
 
       # --- Frontend Checks ---
@@ -106,7 +106,7 @@ jobs:
       - uses: actions/setup-node@v4
         if: steps.filter.outputs.changed == 'true'
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: 'npm'
 
       - name: Install backend and frontend dependencies
@@ -173,7 +173,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: 'npm'
 
       - name: Check for committed secrets (Repo-wide)

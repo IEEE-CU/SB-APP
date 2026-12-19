@@ -1,6 +1,6 @@
 # IEEE SB APP
 
-IEEE Student Branch management app. npm-workspaces monorepo: `backend/` (Express + MongoDB + Socket.IO) and `frontend/` (React + TypeScript + Vite). Node >= 20.19.0 for the backend, >= 22.18 (22.x) or >= 23.6 for the frontend (its unit tests load `.ts` files through Node's built-in type stripping); CI uses 24.
+IEEE Student Branch management app. npm-workspaces monorepo: `backend/` (Express + MongoDB + Socket.IO) and `frontend/` (React + TypeScript + Vite). Node 24 (LTS) for everything: `.nvmrc` and every `engines` field pin it, and CI uses it too. Run `nvm use` (or `fnm use`) in the repo root. The frontend unit tests load `.ts` files through Node's built-in type stripping.
 
 ## Quick start
 ```
