@@ -39,8 +39,15 @@ function attach(redis, label) {
 /** The shared command client, or null when Redis is not configured. */
 function getRedis() {
   if (!redisEnabled()) return null;
+  // While Redis is unreachable, commands must fail at once (disableOfflineQueue) instead of
+  // queueing, and a command that never gets a reply must give up (socketTimeout). Otherwise
+  // requests would hang rather than follow the limiters' fail-open / fail-closed choice.
   client ??= attach(
-    createClient({ url: process.env.REDIS_URL.trim() }),
+    createClient({
+      url: process.env.REDIS_URL.trim(),
+      disableOfflineQueue: true,
+      socket: { socketTimeout: 5000 },
+    }),
     "commands",
   );
   return client;

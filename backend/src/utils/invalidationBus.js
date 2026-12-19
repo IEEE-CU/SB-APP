@@ -9,11 +9,14 @@ const { duplicateRedis, getRedis } = require("../config/redis");
 const CHANNEL = "sb-app:cache-invalidate";
 const instanceId = crypto.randomUUID();
 const handlers = new Map(); // namespace -> (message) => void
+const RETRY_MS = 2000;
 let subscribed = false;
+let subscriber = null;
 
 function ensureSubscribed() {
   if (subscribed) return;
-  const sub = duplicateRedis("subscriber");
+  subscriber ??= duplicateRedis("subscriber");
+  const sub = subscriber;
   if (!sub) return;
   subscribed = true;
   sub
@@ -27,7 +30,10 @@ function ensureSubscribed() {
       }
     })
     .catch(() => {
+      // Not connected yet, or Redis was unreachable: try again shortly. Once subscribed, the
+      // client re-subscribes on its own after a reconnect.
       subscribed = false;
+      setTimeout(ensureSubscribed, RETRY_MS).unref();
     });
 }
 

@@ -32,7 +32,7 @@ const RELATED: Record<string, string[]> = {
   tasks: ["calendar", "boards"],
   announcements: ["calendar"],
   reports: [],
-  boards: [],
+  boards: ["calendar"],
   calendar: [],
 };
 

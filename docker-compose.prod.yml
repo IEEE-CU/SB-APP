@@ -50,6 +50,8 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       TRUST_PROXY: 1
       REDIS_URL: redis://redis:6379
+      RATE_LIMIT_ACCOUNT_MAX: ${RATE_LIMIT_ACCOUNT_MAX:-600}
+      RATE_LIMIT_ANON_MAX: ${RATE_LIMIT_ANON_MAX:-300}
       ENABLE_CLUSTER: "false"
     volumes:
       - ./backups:/app/backups

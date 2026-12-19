@@ -33,9 +33,10 @@ const safeParseJSON = <T>(key: string, fallback: T): T => {
   }
 };
 
-// Keyed by the active society: switching society must not reuse a request made for the old one.
+// Keyed by session token and active society: neither a society switch nor a different login
+// may reuse a request made for the old one.
 let permissionsInFlight: {
-  unit: string | null;
+  key: string;
   promise: Promise<void>;
 } | null = null;
 
@@ -102,21 +103,24 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   // The route guard, society switcher and StrictMode can all ask at once; share one request.
   fetchPermissions: () => {
-    const unit = useSocietyStore.getState().activeSocietyId;
-    if (permissionsInFlight?.unit === unit) return permissionsInFlight.promise;
+    const key = `${get().token ?? ""}|${useSocietyStore.getState().activeSocietyId ?? ""}`;
+    if (permissionsInFlight?.key === key) return permissionsInFlight.promise;
     const promise = get()
       ._loadPermissions()
       .finally(() => {
         if (permissionsInFlight?.promise === promise)
           permissionsInFlight = null;
       });
-    permissionsInFlight = { unit, promise };
+    permissionsInFlight = { key, promise };
     return promise;
   },
 
   _loadPermissions: async () => {
+    const startedWith = get().token;
     try {
       const res = await api.get("/user/permissions");
+      // A different user logged in (or the user logged out) while this was pending: drop it.
+      if (get().token !== startedWith) return;
       const {
         permissions: perms = [],
         role = "",

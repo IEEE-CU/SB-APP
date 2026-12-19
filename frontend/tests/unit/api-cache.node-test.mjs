@@ -52,3 +52,12 @@ test("live data is never cached", async () => {
   await get("/channels");
   assert.equal(calls.length, 2);
 });
+
+test("a board write also drops cached calendar reads", async () => {
+  const { calls, get, write } = setup();
+  await get("/calendar/unified");
+  await write("/boards/1/cards");
+  const before = calls.length;
+  await get("/calendar/unified");
+  assert.equal(calls.length, before + 1);
+});
