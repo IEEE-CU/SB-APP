@@ -315,3 +315,29 @@ test("LocalDiskProvider: a sidecar from another version is never paired with the
   assert.equal(got.contentType, "application/octet-stream");
   assert.equal((await collect(got.stream)).toString(), "old-version-bytes");
 });
+
+test("LocalDiskProvider: only ENOENT is a missing blob; other open errors propagate", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sb-storage-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const p = new LocalDiskProvider({ root: dir });
+  const fsp = require("fs/promises");
+  const realOpen = fsp.open;
+  t.after(() => {
+    fsp.open = realOpen;
+  });
+
+  // A genuinely absent file is still BLOB_NOT_FOUND (404).
+  await assert.rejects(
+    p.downloadBlob("absent.bin"),
+    (e) => e.code === "BLOB_NOT_FOUND" && e.statusCode === 404,
+  );
+
+  // A permission error on an existing blob must not be reported as missing.
+  fsp.open = async () => {
+    throw Object.assign(new Error("permission denied"), { code: "EACCES" });
+  };
+  await assert.rejects(
+    p.downloadBlob("present.bin"),
+    (e) => e.code === "EACCES" && e.statusCode === undefined,
+  );
+});

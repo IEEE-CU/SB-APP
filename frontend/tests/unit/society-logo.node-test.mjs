@@ -18,6 +18,12 @@ test("unknown or non-string values give null", () => {
   assert.equal(societyLogoSrc(42), null);
 });
 
+test("names that collide with Object.prototype members give null", () => {
+  for (const name of ["constructor", "CONSTRUCTOR", "__proto__", "toString", "hasOwnProperty"]) {
+    assert.equal(societyLogoSrc(name), null, name);
+  }
+});
+
 test("every mapped logo file exists in public/logos", () => {
   for (const name of [
     "AESS",

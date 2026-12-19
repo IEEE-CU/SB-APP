@@ -117,9 +117,10 @@ class LocalDiskProvider {
       try {
         fh = await fsp.open(target, "r");
         st = await fh.stat();
-      } catch {
+      } catch (error) {
         await fh?.close().catch(() => {});
-        throw notFound(blobName);
+        // Only a genuinely absent file is a 404; EACCES, EMFILE, EIO, ... stay server errors.
+        throw error?.code === "ENOENT" ? notFound(blobName) : error;
       }
       let meta = null;
       try {
@@ -141,9 +142,10 @@ class LocalDiskProvider {
       try {
         fh = await fsp.open(target, "r");
         st = await fh.stat();
-      } catch {
+      } catch (error) {
         await fh?.close().catch(() => {});
-        throw notFound(blobName);
+        // Only a genuinely absent file is a 404; EACCES, EMFILE, EIO, ... stay server errors.
+        throw error?.code === "ENOENT" ? notFound(blobName) : error;
       }
     }
     try {

@@ -19,6 +19,8 @@ const LOGO_FILES: Record<string, string> = {
 
 export function societyLogoSrc(shortName: unknown): string | null {
   if (typeof shortName !== "string") return null;
-  const file = LOGO_FILES[shortName.trim().toLowerCase()];
-  return file ? `/logos/${file}` : null;
+  const key = shortName.trim().toLowerCase();
+  // Own keys only: "constructor", "__proto__", "toString" must not resolve to inherited members.
+  if (!Object.prototype.hasOwnProperty.call(LOGO_FILES, key)) return null;
+  return `/logos/${LOGO_FILES[key]}`;
 }

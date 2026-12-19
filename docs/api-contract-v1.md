@@ -254,7 +254,7 @@ jobs:
       - run: npm run start:test-server &  # boots app against seeded test DB
       - run: npx wait-on http://localhost:5000/api/v1/health
       - run: npm run test:contract       # Newman against shared Postman collection
-      - run: node scripts/verify-rbac-seed.js   # matrix vs seed (in backend/)
+      - run: node backend/scripts/verify-rbac-seed.js   # matrix vs seed
 ```
 
 ### 5.8 Daily staging smoke run

@@ -14,9 +14,10 @@ export default function SocietyLogo({
   size = 16,
   className = "",
 }: SocietyLogoProps) {
-  const [failed, setFailed] = useState(false);
+  // Remember WHICH source failed, so switching to another society retries instead of staying on the fallback.
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const src = societyLogoSrc(shortName);
-  if (!src || failed) {
+  if (!src || failedSrc === src) {
     return (
       <Building2
         size={size}
@@ -31,7 +32,7 @@ export default function SocietyLogo({
       width={size}
       height={size}
       loading="lazy"
-      onError={() => setFailed(true)}
+      onError={() => setFailedSrc(src)}
       className={`object-contain flex-shrink-0 ${className}`}
       style={{ width: size, height: size }}
     />
