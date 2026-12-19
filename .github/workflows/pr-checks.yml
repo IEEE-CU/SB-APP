@@ -182,7 +182,7 @@ jobs:
 
       - name: Keep Playwright traces of failures
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-session-traces
           path: frontend/test-results/session
