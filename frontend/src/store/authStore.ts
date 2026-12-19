@@ -2,7 +2,6 @@ import { create } from "zustand";
 import type { User, Permission, AccessLevel } from "@/types/models";
 import { authService } from "@/services/auth";
 import api from "@/lib/api";
-import { clearApiCache } from "@/lib/apiCache";
 import { clearQueryCache } from "@/lib/queryClient";
 import { disconnectSocket, reconnectSocket } from "@/lib/socket";
 import { useSocietyStore } from "@/store/societyStore";
@@ -54,7 +53,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   login: async (email, password) => {
     useSocietyStore.getState().reset();
-    clearApiCache();
     clearQueryCache();
     const res = await authService.login(email, password);
     const { token, user } = res.data.data;
@@ -66,7 +64,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   register: async (name, email, password) => {
     useSocietyStore.getState().reset();
-    clearApiCache();
     clearQueryCache();
     const res = await authService.register(name, email, password);
     const { token, user } = res.data.data;
@@ -81,7 +78,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // user's rooms and let it reconnect on its own.
     disconnectSocket();
     useSocietyStore.getState().reset();
-    clearApiCache();
     clearQueryCache();
     localStorage.removeItem("token");
     localStorage.removeItem("user");

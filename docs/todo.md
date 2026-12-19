@@ -26,10 +26,11 @@ Placeholders that exist in the code on purpose, plus follow-ups from the audits.
 
 Done: with `REDIS_URL` set, rate-limit counters, the Socket.IO adapter, permission-cache invalidation and the nightly scrape lock are shared between instances. Without it the app runs as before on one process.
 
+Done: the frontend reads through TanStack Query (`frontend/src/queries`, `lib/queryClient.ts`). Cache keys include the login token and society, writes go through `useWrite` and invalidate related reads, and `lib/apiCache.ts` is gone. Channels, messages, notifications, presence and community stay on sockets/REST with no query caching. Edit-form prefill reads, the society switcher and the permissions fetch stay plain requests on purpose.
+
 | Item | Notes |
 | --- | --- |
 | Presence, typing and notification delivery | `services/presenceService.js` keeps `userSockets` and `socketUserMap` in process memory and scans local rooms. Until this moves to Redis or adapter-aware calls (`fetchSockets`, rooms per user), `ENABLE_CLUSTER` and running more than one backend instance stay unsupported. |
-| TanStack Query migration (frontend) | Separate, planned piece of work, not started. Replaces the hand-written `lib/apiCache.ts`: per-query stale time, request dedupe, key-based invalidation after writes, retries. Touches every page that fetches data, so migrate one page at a time, starting with the dashboard and lists, then delete `apiCache.ts`. Estimate 2 to 3 days. |
 | Redis failure behaviour | The Redis client rejects commands at once when disconnected and gives up on a silent command after 5 s. With Redis down, the general rate limit lets requests through; login, registration and AI requests return an error (fail closed). Confirm that is the wanted trade-off, and test it against a stopped Redis before relying on it. |
 
 ## Built but not wired in (kept on purpose)

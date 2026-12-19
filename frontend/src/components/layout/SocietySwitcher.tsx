@@ -7,7 +7,6 @@ import {
   type UnitEntry,
 } from "@/store/societyStore";
 import { useAuthStore } from "@/store/authStore";
-import { clearApiCache } from "@/lib/apiCache";
 import api from "@/lib/api";
 
 interface SocietySwitcherProps {
@@ -62,7 +61,6 @@ export default function SocietySwitcher({
       });
       const nextId = useSocietyStore.getState().activeSocietyId;
       if (prevId !== nextId) {
-        clearApiCache();
         await fetchPermissions();
       }
     } catch {
@@ -107,7 +105,6 @@ export default function SocietySwitcher({
     const nextId = society?.id || null;
     if (nextId === activeSocietyId) return;
     setActiveSociety(society);
-    clearApiCache();
     await fetchPermissions();
   };
 
