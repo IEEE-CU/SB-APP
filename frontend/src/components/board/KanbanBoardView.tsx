@@ -1,7 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useParams } from "react-router-dom";
 import { AlertCircle, LayoutGrid, Plus } from "lucide-react";
-import api from "@/lib/api";
+import { boardService } from "@/services/tasks";
+import { useBoardCards } from "@/queries/work";
+import { useScope } from "@/queries/useScope";
+import { useWrite } from "@/queries/useWrite";
+import { patchById, patchRows } from "@/queries/optimistic";
+import { queryKey } from "@/lib/queryClient";
 import {
   Badge,
   Button,
@@ -46,9 +52,6 @@ export default function KanbanBoardView({
 }: KanbanBoardViewProps = {}) {
   const { channelId: channelIdParam } = useParams<{ channelId?: string }>();
   const channelId = channelIdProp ?? channelIdParam;
-  const [cards, setCards] = useState<BoardCardItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [selectedColumn, setSelectedColumn] =
     useState<BoardCardItem["status"]>("TODO");
@@ -57,37 +60,47 @@ export default function KanbanBoardView({
   const [newPriority, setNewPriority] =
     useState<BoardCardItem["priority"]>("MEDIUM");
 
-  const fetchCards = useCallback(async () => {
-    if (!channelId) return;
-    try {
-      setLoading(true);
-      setError(null);
-      const res = await api.get(`/boards/${channelId}/cards`);
-      setCards(res.data?.data || []);
-    } catch (err) {
-      setCards([]);
-      setError(extractServerError(err, "Failed to load board cards."));
-    } finally {
-      setLoading(false);
-    }
-  }, [channelId]);
-
-  useEffect(() => {
-    void fetchCards();
-  }, [fetchCards]);
+  const client = useQueryClient();
+  const { scope } = useScope();
+  const cardsKey = queryKey("boards", scope, "cards", channelId);
+  const cardsQuery = useBoardCards<BoardCardItem>(channelId);
+  const cards = cardsQuery.data ?? [];
+  const loading = cardsQuery.isLoading;
+  const error = cardsQuery.isError
+    ? extractServerError(cardsQuery.error, "Failed to load board cards.")
+    : null;
+  const fetchCards = () => void cardsQuery.refetch();
+  const moveCard = useWrite(
+    "boards",
+    ({ id, status }: { id: string; status: BoardCardItem["status"] }) =>
+      boardService.updateCard(id, { status }),
+  );
+  const addCard = useWrite(
+    "boards",
+    ({ id, data }: { id: string; data: Record<string, unknown> }) =>
+      boardService.createCard<BoardCardItem>(id, data),
+  );
 
   const handleStatusChange = async (
     cardId: string,
     newStatus: BoardCardItem["status"],
   ) => {
-    const previous = cards;
-    setCards((prev) =>
-      prev.map((c) => (c.id === cardId ? { ...c, status: newStatus } : c)),
+    const previous = cards.find((c) => c.id === cardId)?.status;
+    await patchRows<BoardCardItem>(
+      client,
+      cardsKey,
+      patchById<BoardCardItem>(cardId, { status: newStatus }),
     );
     try {
-      await api.put(`/boards/cards/${cardId}`, { status: newStatus });
+      await moveCard.mutateAsync({ id: cardId, status: newStatus });
     } catch (err) {
-      setCards(previous);
+      if (previous) {
+        await patchRows<BoardCardItem>(
+          client,
+          cardsKey,
+          patchById<BoardCardItem>(cardId, { status: previous }),
+        );
+      }
       toast.error(extractServerError(err, "Failed to move card"));
     }
   };
@@ -98,14 +111,14 @@ export default function KanbanBoardView({
 
     setCreating(true);
     try {
-      const res = await api.post(`/boards/${channelId}/cards`, {
-        title: newTitle.trim(),
-        status: selectedColumn,
-        priority: newPriority,
+      await addCard.mutateAsync({
+        id: channelId,
+        data: {
+          title: newTitle.trim(),
+          status: selectedColumn,
+          priority: newPriority,
+        },
       });
-      if (res.data?.data) {
-        setCards((prev) => [...prev, res.data.data]);
-      }
       setNewTitle("");
       setIsAddModalOpen(false);
       toast.success("Card created");
