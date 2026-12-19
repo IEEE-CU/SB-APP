@@ -1,0 +1,119 @@
+import { QueryClient } from "@tanstack/react-query";
+
+// Server-state cache for REST reads (TanStack Query). Live data (chat messages, presence,
+// notifications) stays on sockets and is not cached here.
+//
+// Rules this module enforces:
+// - Every query key is [resource, scope, ...rest]. The scope is the signed-in token plus the
+//   active society, so another login or a society switch can never read the previous
+//   account's cached data (it is a different key, and logout also empties the cache).
+// - A write invalidates its own resource and the resources listed in RELATED. A write to a
+//   resource that is not listed invalidates everything (the safe default, same as before).
+// - Failed reads retry only when a retry can help (no response, or a 5xx). 4xx, including
+//   401, 403, 404 and 429, never retry: retrying a 429 would spend more of the rate limit.
+
+export const STALE_TIME_MS = 30_000;
+export const LONG_STALE_TIME_MS = 5 * 60_000;
+export const GC_TIME_MS = 5 * 60_000;
+export const MAX_RETRIES = 2;
+
+/** Resources whose data changes rarely get the longer stale time. */
+export const LONG_STALE_RESOURCES = new Set([
+  "me",
+  "societies",
+  "roles",
+  "opportunities",
+]);
+
+export const staleTimeFor = (resource: string) =>
+  LONG_STALE_RESOURCES.has(resource) ? LONG_STALE_TIME_MS : STALE_TIME_MS;
+
+/** Resource written -> other resources whose cached reads that write can change. */
+export const RELATED: Record<string, string[]> = {
+  events: ["calendar"],
+  projects: ["calendar", "reports"],
+  tasks: ["calendar", "boards"],
+  announcements: ["calendar"],
+  reports: [],
+  boards: ["calendar"],
+  calendar: [],
+};
+
+interface ErrorLike {
+  response?: { status?: number };
+}
+
+/** Retry only when there was no response (network) or the server failed (5xx). */
+export function shouldRetry(failureCount: number, error: unknown): boolean {
+  if (failureCount >= MAX_RETRIES) return false;
+  const status = (error as ErrorLike | null)?.response?.status;
+  if (status === undefined) return true;
+  return status >= 500;
+}
+
+export const retryDelay = (attempt: number) =>
+  Math.min(1000 * 2 ** attempt, 4000);
+
+export function createQueryClient(
+  overrides: { retryDelay?: (attempt: number) => number } = {},
+) {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        staleTime: STALE_TIME_MS,
+        gcTime: GC_TIME_MS,
+        retry: shouldRetry,
+        retryDelay: overrides.retryDelay ?? retryDelay,
+        // The old cache never refetched on focus; refetching would also spend rate limit.
+        refetchOnWindowFocus: false,
+        // Without this a query pauses forever while navigator.onLine is false, showing a
+        // spinner instead of an error.
+        networkMode: "always",
+      },
+      mutations: { networkMode: "always", retry: false },
+    },
+  });
+}
+
+export const queryClient = createQueryClient();
+
+/** Identifies who is asking and for which society. Part of every query key. */
+export const scopeOf = (
+  token: string | null | undefined,
+  societyId: string | null | undefined,
+) => `${token ?? ""}|${societyId ?? ""}`;
+
+export const queryKey = (
+  resource: string,
+  scope: string,
+  ...rest: unknown[]
+): unknown[] => [resource, scope, ...rest];
+
+/**
+ * Mark cached reads affected by a write to `resource` as stale and refetch the ones in use.
+ *
+ * Reads still loading for the first time are cancelled first: TanStack Query would otherwise
+ * let them finish and keep their result, which the server may have produced before the write.
+ * (Reads that already have data are cancelled and restarted by the invalidation itself.)
+ * Read functions must pass the abort signal to the request for the cancel to take effect.
+ */
+export async function invalidateAfterWrite(
+  client: QueryClient,
+  resource: string,
+): Promise<void> {
+  const related = RELATED[resource];
+  if (!related) {
+    await client.cancelQueries();
+    await client.invalidateQueries();
+    return;
+  }
+  const filters = [resource, ...related].map((r) => ({ queryKey: [r] }));
+  await Promise.all(filters.map((f) => client.cancelQueries(f)));
+  await Promise.all(filters.map((f) => client.invalidateQueries(f)));
+}
+
+/** Forget everything: logout, login, society switch, and the 401/403 reset paths. */
+export function clearQueryCache(client: QueryClient = queryClient) {
+  void client.cancelQueries();
+  client.clear();
+}

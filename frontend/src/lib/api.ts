@@ -2,6 +2,7 @@ import axios from "axios";
 import { applyRateLimitMessage } from "./rateLimit";
 import { withCache, defaultAdapter, clearApiCache } from "./apiCache";
 import { useSocietyStore } from "@/store/societyStore";
+import { clearQueryCache } from "./queryClient";
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || "/api/v1",
@@ -26,6 +27,7 @@ api.interceptors.response.use(
       localStorage.removeItem("token");
       useSocietyStore.getState().reset();
       clearApiCache();
+      clearQueryCache();
       window.location.href = "/login";
     } else if (
       err.response?.status === 403 &&
@@ -34,6 +36,7 @@ api.interceptors.response.use(
     ) {
       useSocietyStore.getState().clearActiveSociety();
       clearApiCache();
+      // No query cache clear: keys include the society, so the reset society reads fresh keys.
       window.dispatchEvent(new Event("unit-reset"));
     }
     // 429: readable message only, no automatic retry.
