@@ -19,7 +19,17 @@ const REPO = path.join(BACKEND, "..");
 
 function walk(dir, found = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (["node_modules", ".git", "dist", "coverage", "test-results", ".vite"].includes(entry.name)) continue;
+    if (
+      [
+        "node_modules",
+        ".git",
+        "dist",
+        "coverage",
+        "test-results",
+        ".vite",
+      ].includes(entry.name)
+    )
+      continue;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) walk(full, found);
     else found.push(full);
@@ -32,31 +42,52 @@ test("the legacy top-level server/ directory no longer exists", () => {
 });
 
 test("the root package.json main and every root script target resolve to existing files", () => {
-  const manifest = JSON.parse(fs.readFileSync(path.join(REPO, "package.json"), "utf8"));
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(REPO, "package.json"), "utf8"),
+  );
 
-  assert.ok(fs.existsSync(path.join(REPO, manifest.main)), `main -> ${manifest.main}`);
+  assert.ok(
+    fs.existsSync(path.join(REPO, manifest.main)),
+    `main -> ${manifest.main}`,
+  );
   assert.equal(manifest.main, "backend/src/server.js");
   for (const [name, command] of Object.entries(manifest.scripts)) {
-    for (const target of command.match(/(?:backend|frontend|scripts)\/[\w./-]+\.js|\bstart\.js/g) || []) {
-      assert.ok(fs.existsSync(path.join(REPO, target)), `script "${name}" -> ${target}`);
+    for (const target of command.match(
+      /(?:backend|frontend|scripts)\/[\w./-]+\.js|\bstart\.js/g,
+    ) || []) {
+      assert.ok(
+        fs.existsSync(path.join(REPO, target)),
+        `script "${name}" -> ${target}`,
+      );
     }
   }
 });
 
 test("every backend package script target resolves to an existing file", () => {
-  const manifest = JSON.parse(fs.readFileSync(path.join(BACKEND, "package.json"), "utf8"));
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(BACKEND, "package.json"), "utf8"),
+  );
 
   for (const [name, command] of Object.entries(manifest.scripts)) {
-    for (const target of command.match(/(?:src|scripts)\/[\w./-]+\.js/g) || []) {
-      assert.ok(fs.existsSync(path.join(BACKEND, target)), `script "${name}" -> ${target}`);
+    for (const target of command.match(/(?:src|scripts)\/[\w./-]+\.js/g) ||
+      []) {
+      assert.ok(
+        fs.existsSync(path.join(BACKEND, target)),
+        `script "${name}" -> ${target}`,
+      );
     }
   }
 });
 
 test("no source file, workflow or hook refers to a path inside a top-level server/ directory", () => {
   const files = [
-    ...walk(BACKEND).filter((file) => /\.(js|cjs|mjs|json|ya?ml)$/.test(file) && !file.endsWith(path.join("test", "unit", "legacy-server-retired.test.js"))),
-    ...walk(path.join(REPO, "scripts")),
+    ...walk(BACKEND).filter(
+      (file) =>
+        /\.(js|cjs|mjs|json|ya?ml)$/.test(file) &&
+        !file.endsWith(
+          path.join("test", "unit", "legacy-server-retired.test.js"),
+        ),
+    ),
     ...walk(path.join(REPO, ".github")),
     ...walk(path.join(REPO, ".husky")),
     path.join(REPO, "package.json"),
@@ -65,7 +96,8 @@ test("no source file, workflow or hook refers to a path inside a top-level serve
   assert.ok(files.length > 100);
 
   const offenders = [];
-  const pattern = /(?:['"`]|\.\.?\/)(?:\.\.\/)*server\/(?:app|config|models|modules|scripts)\b/;
+  const pattern =
+    /(?:['"`]|\.\.?\/)(?:\.\.\/)*server\/(?:app|config|models|modules|scripts)\b/;
   for (const file of files) {
     const text = fs.readFileSync(file, "utf8");
     if (pattern.test(text)) offenders.push(path.relative(REPO, file));

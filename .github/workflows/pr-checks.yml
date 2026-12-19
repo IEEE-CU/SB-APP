@@ -82,6 +82,7 @@ jobs:
         run: |
           cd backend
           node scripts/run-integration-tests.js
+          node scripts/verify-rbac-seed.js
 
   # Browser (Playwright) session specs, one spec per fresh isolated harness. Separate job so the
   # browser download and the long run do not delay the fast checks above.

@@ -7,7 +7,7 @@
 //   - src/scripts/scrapeOpportunities.js: connected, scraped and wrote/removed listings;
 //   - src/scripts/testConnection.js, src/scripts/runWithMemoryDb.js, scripts/start-dev-server.js,
 //     scripts/start-test-server.js, backend/scripts/verify-rbac-matrix.js: ran on import;
-//   - scripts/verify-rbac-matrix.js (root): ran on import and, with --baseUrl, connected to
+//   - scripts/verify-rbac-matrix.js (root, since removed): ran on import and, with --baseUrl, connected to
 //     MONGODB_URI or a DEFAULT local database (mongodb://127.0.0.1:27017/ieee_finance_pro) and
 //     created test users with a known password and role assignments there.
 //
@@ -37,7 +37,6 @@ const SCRIPTS = {
   startDevServer: path.join(BACKEND, "scripts/start-dev-server.js"),
   startTestServer: path.join(BACKEND, "scripts/start-test-server.js"),
   backendVerifyRbac: path.join(BACKEND, "scripts/verify-rbac-matrix.js"),
-  rootVerifyRbac: path.join(REPO, "scripts/verify-rbac-matrix.js"),
 };
 
 const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "sbapp-script-safety-"));
@@ -251,45 +250,6 @@ test("scrapeOpportunities, run directly, needs an explicit parseable database ta
     true,
     "an explicit target did not reach the connection step",
   );
-});
-
-test("the root RBAC script, run with --baseUrl, refuses a missing, unauthorized or default database before connecting", () => {
-  const cases = [
-    { env: {}, message: /explicit|configured|MONGODB_URI/i },
-    {
-      env: { MONGODB_URI: "mongodb://127.0.0.1:27017/ieee_finance_pro" },
-      message: /authorization required/i,
-    },
-    {
-      env: {
-        MONGODB_URI: "mongodb://127.0.0.1:27017/ieee_finance_pro",
-        ALLOW_DESTRUCTIVE_DB_OPS: "other",
-      },
-      message: /does not match/i,
-    },
-  ];
-  for (const { env, message } of cases) {
-    const result = runScript(
-      SCRIPTS.rootVerifyRbac,
-      { ...env, JWT_SECRET: "import-safety-test-only-secret-0123456789abcdef" },
-      ["--baseUrl=http://127.0.0.1:1"],
-    );
-
-    assert.notEqual(result.status, 0, result.output.slice(0, 300));
-    assert.match(result.output, message);
-    assert.deepEqual(
-      result.calls,
-      { connect: 0, memoryServer: 0, writes: 0, listen: 0 },
-      "it connected or wrote before refusing",
-    );
-  }
-});
-
-test("the root RBAC script no longer contains a default database URI", () => {
-  const text = fs.readFileSync(SCRIPTS.rootVerifyRbac, "utf8");
-
-  assert.equal(/MONGODB_URI\s*\|\|/.test(text), false);
-  assert.equal(text.includes("27017/ieee_finance_pro"), false);
 });
 
 // ---- the existing destructive scripts keep their entry-point and guard structure -----------------------
