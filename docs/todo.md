@@ -30,7 +30,7 @@ Done: with `REDIS_URL` set, rate-limit counters, the Socket.IO adapter, permissi
 | --- | --- |
 | Presence, typing and notification delivery | `services/presenceService.js` keeps `userSockets` and `socketUserMap` in process memory and scans local rooms. Until this moves to Redis or adapter-aware calls (`fetchSockets`, rooms per user), `ENABLE_CLUSTER` and running more than one backend instance stay unsupported. |
 | TanStack Query migration (frontend) | Separate, planned piece of work, not started. Replaces the hand-written `lib/apiCache.ts`: per-query stale time, request dedupe, key-based invalidation after writes, retries. Touches every page that fetches data, so migrate one page at a time, starting with the dashboard and lists, then delete `apiCache.ts`. Estimate 2 to 3 days. |
-| Redis failure behaviour | With Redis down, general and AI rate limits let requests through; login and registration return an error (fail closed). Confirm that is the wanted trade-off. |
+| Redis failure behaviour | With Redis down, the general rate limit lets requests through; login, registration and AI requests return an error (fail closed). Confirm that is the wanted trade-off. |
 
 ## Built but not wired in (kept on purpose)
 

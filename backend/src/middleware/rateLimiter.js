@@ -8,10 +8,10 @@ const { getRedis } = require("../config/redis");
  * With REDIS_URL set, counters live in Redis so every backend instance shares them; without
  * it each limiter keeps its own in-memory counters.
  *
- * If Redis is unreachable: the general and AI limiters let requests through (failOpen), so a
- * Redis outage does not take the whole API down. Login and registration fail closed: the
- * request errors instead, because letting it through would remove the brute-force protection
- * exactly when it can be attacked. Redis runs with maxmemory-policy noeviction so counters are
+ * If Redis is unreachable: the general limiter lets requests through (failOpen), so a Redis
+ * outage does not take the whole API down. Login, registration and AI fail closed: the request
+ * errors instead, because letting it through would remove brute-force protection, or open paid
+ * AI calls to unlimited use, exactly when the limiter can be attacked. Redis runs with maxmemory-policy noeviction so counters are
  * never silently dropped under memory pressure.
  */
 function sharedStore(prefix, { failOpen }) {
@@ -118,7 +118,7 @@ const aiLimiter = rateLimit({
   max: 10,
   standardHeaders: true,
   legacyHeaders: false,
-  ...sharedStore("ai", { failOpen: true }),
+  ...sharedStore("ai", { failOpen: false }),
   keyGenerator: (req) => String(req.user && req.user._id),
   message: {
     success: false,
