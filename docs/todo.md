@@ -44,14 +44,11 @@ These components exist in `frontend/src/` but no route or component imports them
 | `components/board/VisualRoadmap.tsx` | A sprint and milestone model and routes (it takes `sprints` and `milestones` props) | Build the model and routes, then feed it. |
 | `services/googleDriveService.ts` | None needed: it runs in the browser with `gapi`. Needs a Google client ID in env. | Decide if Drive export is wanted, then add the client ID and a button. |
 
-### Frontend helpers, possibly redundant: review before using
+### Presence UI (kept)
 
 | File | Note |
 | --- | --- |
-| `components/ui/TypingIndicator.tsx` | A live `components/messaging/TypingIndicator.tsx` also exists. Keep one and delete the other. |
-| `components/ui/UserPresenceBadge.tsx`, `store/presenceStore.ts` | Presence events exist in `presenceService.js`. Wire the store to the socket events, or drop it. |
-| `lib/permissions.ts` | Overlaps with live `lib/permissionLevels.ts`. Merge or delete. |
-| `services/community.ts` | `/api/community/messages` exists. Check whether `CommunityPage` should use this wrapper. |
+| `components/ui/UserPresenceBadge.tsx`, `store/presenceStore.ts` | The backend already emits `presence:update` (`presenceService.js`), but no frontend code listens. To do: subscribe the store to that event and show the badge next to user names. |
 
 ### Removed and not restored
 
@@ -59,5 +56,8 @@ Restore any of these with `git show 8b9b5a7:<path>`.
 
 - `frontend/mock/` (json-server mock): the real backend replaced it, and keeping it needed an extra dev dependency.
 - `backend/src/tests/` (5 manual storage scripts): replaced by the integration tests and the Garage S3 run.
+- `components/ui/TypingIndicator.tsx`: duplicate of the live `components/messaging/TypingIndicator.tsx`, which is wired to `typing:update`.
+- `lib/permissions.ts`: duplicate of the live `lib/permissionLevels.ts` and `usePermissions`.
+- `services/community.ts`: `CommunityPage` uses `channelsService`. The `/api/community/messages` backend route is still there.
 - `backend/src/services/storage/index.js` and `storage-provider/index.js`: 0 bytes, nothing to keep.
 
