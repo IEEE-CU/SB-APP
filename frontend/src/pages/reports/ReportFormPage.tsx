@@ -5,7 +5,8 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import toast from "react-hot-toast";
-import { reportService } from "@/services/reports";
+import { reportService, type SaveReportPayload } from "@/services/reports";
+import { useWrite } from "@/queries/useWrite";
 import { CreateLayout, RichTextEditor, SelectChip } from "@/components/ui";
 import { Property, PropertyList, Section } from "@/components/ui";
 import { classifyLoadError } from "@/components/layout/PageLayouts";
@@ -39,6 +40,23 @@ export default function ReportFormPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
+  // One write for the whole save, so cached reports refresh once, after the final request.
+  const saveReport = useWrite(
+    "reports",
+    async (v: { id?: string; data: SaveReportPayload; draft: boolean }) => {
+      if (v.id) return reportService.updateReport(v.id, v.data);
+      const res = await reportService.createReport(v.data);
+      const created = res.data?.data;
+      if (
+        v.draft &&
+        created?.id &&
+        String(created.status || "").toUpperCase() !== "DRAFT"
+      ) {
+        await reportService.updateReport(created.id, { status: "DRAFT" });
+      }
+      return res;
+    },
+  );
   const [serverError, setServerError] = useState<string | null>(null);
   const [reportId, setReportId] = useState<string | null>(null);
   const [reportTitle, setReportTitle] = useState<string | null>(null);
@@ -158,18 +176,14 @@ export default function ReportFormPage() {
 
     try {
       if (isEdit && reportId) {
-        await reportService.updateReport(reportId, formattedData);
+        await saveReport.mutateAsync({
+          id: reportId,
+          data: formattedData,
+          draft: isDraft,
+        });
         toast.success(isDraft ? "Draft saved" : "Report updated");
       } else {
-        const res = await reportService.createReport(formattedData);
-        const created = res.data?.data;
-        if (
-          isDraft &&
-          created?.id &&
-          String(created.status || "").toUpperCase() !== "DRAFT"
-        ) {
-          await reportService.updateReport(created.id, { status: "DRAFT" });
-        }
+        await saveReport.mutateAsync({ data: formattedData, draft: isDraft });
         toast.success(isDraft ? "Draft saved" : "Report submitted");
       }
       void navigate("/reports");

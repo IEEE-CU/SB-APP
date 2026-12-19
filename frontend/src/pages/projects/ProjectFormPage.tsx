@@ -13,6 +13,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import toast from "react-hot-toast";
 import { projectService } from "@/services/projects";
+import { useWrite } from "@/queries/useWrite";
 import {
   CreateLayout,
   DatePicker,
@@ -94,6 +95,14 @@ export default function ProjectFormPage() {
   >("ready");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const createProject = useWrite("projects", (p: CreateProjectPayload) =>
+    projectService.createProject(p),
+  );
+  const updateProject = useWrite(
+    "projects",
+    ({ id, payload }: { id: string; payload: CreateProjectPayload }) =>
+      projectService.updateProject(id, payload),
+  );
   const [serverError, setServerError] = useState<string | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [projectTitle, setProjectTitle] = useState<string | null>(null);
@@ -221,10 +230,10 @@ export default function ProjectFormPage() {
 
     try {
       if (isEdit && projectId) {
-        await projectService.updateProject(projectId, payload);
+        await updateProject.mutateAsync({ id: projectId, payload });
         toast.success("Project updated");
       } else {
-        await projectService.createProject(payload);
+        await createProject.mutateAsync(payload);
         toast.success("Project created");
       }
       void navigate("/projects");

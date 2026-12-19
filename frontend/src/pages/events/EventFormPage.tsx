@@ -15,6 +15,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import toast from "react-hot-toast";
 import { eventService } from "@/services/events";
+import { useWrite } from "@/queries/useWrite";
 import {
   Button,
   CreateLayout,
@@ -91,6 +92,14 @@ export default function EventFormPage() {
   >("ready");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const createEvent = useWrite("events", (p: CreateEventPayload) =>
+    eventService.createEvent(p),
+  );
+  const updateEvent = useWrite(
+    "events",
+    ({ id, payload }: { id: string; payload: CreateEventPayload }) =>
+      eventService.updateEvent(id, payload),
+  );
   const [serverError, setServerError] = useState<string | null>(null);
   const [speakerError, setSpeakerError] = useState<string | null>(null);
   const [eventId, setEventId] = useState<string | null>(null);
@@ -287,10 +296,10 @@ export default function EventFormPage() {
         if (!eventId) {
           throw new Error("Cannot update event: Event ID is missing");
         }
-        await eventService.updateEvent(eventId, payload);
+        await updateEvent.mutateAsync({ id: eventId, payload });
         toast.success("Event updated");
       } else {
-        await eventService.createEvent(payload);
+        await createEvent.mutateAsync(payload);
         toast.success("Event created");
       }
       void navigate(`/events/${generatedSlug}`);

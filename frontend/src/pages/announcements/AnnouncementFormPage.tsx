@@ -5,7 +5,11 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import toast from "react-hot-toast";
-import { announcementService } from "@/services/announcements";
+import {
+  announcementService,
+  type AnnouncementPayload,
+} from "@/services/announcements";
+import { useWrite } from "@/queries/useWrite";
 import { CreateLayout, RichTextEditor, SelectChip } from "@/components/ui";
 import { classifyLoadError } from "@/components/layout/PageLayouts";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -40,6 +44,15 @@ export default function AnnouncementFormPage() {
   >("ready");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const createAnnouncement = useWrite(
+    "announcements",
+    (p: AnnouncementPayload) => announcementService.createAnnouncement(p),
+  );
+  const updateAnnouncement = useWrite(
+    "announcements",
+    ({ id, payload }: { id: string; payload: AnnouncementPayload }) =>
+      announcementService.updateAnnouncement(id, payload),
+  );
   const [serverError, setServerError] = useState<string | null>(null);
   const [announcementId, setAnnouncementId] = useState<string | null>(null);
   const [announcementTitle, setAnnouncementTitle] = useState<string | null>(
@@ -150,10 +163,10 @@ export default function AnnouncementFormPage() {
           : {}),
       };
       if (isEdit && announcementId) {
-        await announcementService.updateAnnouncement(announcementId, payload);
+        await updateAnnouncement.mutateAsync({ id: announcementId, payload });
         toast.success("Announcement updated");
       } else {
-        await announcementService.createAnnouncement(payload);
+        await createAnnouncement.mutateAsync(payload);
         toast.success("Announcement published");
       }
       void navigate("/announcements");
