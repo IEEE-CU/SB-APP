@@ -24,7 +24,19 @@ const matrix = require(path.join(BACKEND, "..", "docs", "rbac-matrix.json"));
 
 async function main() {
   const { MongoMemoryServer } = require("mongodb-memory-server");
-  const mongoServer = await MongoMemoryServer.create();
+  // Same pinned version and cache dir as the integration harness and CI's cache step, so this
+  // never triggers a fresh mongod download when the cached binary is present.
+  const { MONGOD_VERSION } = require(
+    path.join(BACKEND, "test", "integration", "helpers", "fixtures"),
+  );
+  const downloadDir = path.join(
+    require("os").homedir(),
+    ".cache",
+    "mongodb-binaries",
+  );
+  const mongoServer = await MongoMemoryServer.create({
+    binary: { version: MONGOD_VERSION, downloadDir },
+  });
   const uri = mongoServer.getUri();
   process.env.MONGODB_URI = uri;
   require(
