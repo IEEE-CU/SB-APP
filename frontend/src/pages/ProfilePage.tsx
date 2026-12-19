@@ -4,6 +4,7 @@ import toast from "react-hot-toast";
 import { useAuthStore } from "@/store/authStore";
 import { useSocietyStore } from "@/store/societyStore";
 import { userService } from "@/services/users";
+import { useWrite } from "@/queries/useWrite";
 import { Badge, Button, Input } from "@/components/ui";
 import { DetailPageLayout } from "@/components/layout/PageLayouts";
 import { extractServerError, formatRoleKey } from "@/lib/format";
@@ -16,6 +17,9 @@ export default function ProfilePage() {
   const [name, setName] = useState(user?.name || "");
   const [nameError, setNameError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const saveProfile = useWrite("users", (v: { id: string; name: string }) =>
+    userService.updateUser(v.id, { name: v.name }),
+  );
 
   const userSociety =
     societies.find((s) => s.id === userScope?.societyId) || activeSociety;
@@ -32,7 +36,10 @@ export default function ProfilePage() {
     setNameError(null);
     setSaving(true);
     try {
-      const res = await userService.updateUser(user.id, { name: trimmed });
+      const res = await saveProfile.mutateAsync({
+        id: user.id,
+        name: trimmed,
+      });
       updateUserProfile(res.data.data);
       toast.success("Profile updated");
       setEditing(false);

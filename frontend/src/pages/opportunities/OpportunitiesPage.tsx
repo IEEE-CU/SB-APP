@@ -8,11 +8,8 @@ import {
   Sparkles,
 } from "lucide-react";
 import { AnimatePresence, motion } from "@/lib/motion";
-import {
-  opportunityService,
-  type Opportunity,
-  type OpportunitySociety,
-} from "@/services/opportunities";
+import type { Opportunity, OpportunitySociety } from "@/services/opportunities";
+import { useOpportunities, useOpportunitySocieties } from "@/queries/lists";
 import { LoadingSpinner, PageHeader, SearchInput } from "@/components/ui";
 import { safeExternalUrl } from "@/lib/safeUrl";
 import {
@@ -30,16 +27,7 @@ function hostnameOf(url: string) {
 }
 
 export default function OpportunitiesPage() {
-  const [societies, setSocieties] = useState<OpportunitySociety[]>([]);
-  const [societiesError, setSocietiesError] = useState(false);
-  const [societiesLoading, setSocietiesLoading] = useState(true);
   const [selected, setSelected] = useState<string>("GENERAL");
-  const [items, setItems] = useState<Opportunity[]>([]);
-  const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [oppError, setOppError] = useState(false);
-  const [oppRetry, setOppRetry] = useState(0);
-  const [retryCount, setRetryCount] = useState(0);
   const [query, setQuery] = useState("");
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -57,42 +45,25 @@ export default function OpportunitiesPage() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  useEffect(() => {
-    setSocietiesLoading(true);
-    setSocietiesError(false);
-    opportunityService
-      .getSocieties()
-      .then((res) => setSocieties(res.data.data))
-      .catch(() => setSocietiesError(true))
-      .finally(() => setSocietiesLoading(false));
-  }, [retryCount]);
-
-  useEffect(() => {
-    // Ignore responses from requests superseded by a newer selection/retry.
-    let stale = false;
-    setLoading(true);
-    setOppError(false);
-    setQuery("");
-    opportunityService
-      .getOpportunities(selected)
-      .then((res) => {
-        if (stale) return;
-        setItems(res.data.data);
-        setFallbackUrl(res.data.fallbackUrl);
-      })
-      .catch(() => {
-        if (stale) return;
-        setItems([]);
-        setFallbackUrl(null);
-        setOppError(true);
-      })
-      .finally(() => {
-        if (!stale) setLoading(false);
-      });
-    return () => {
-      stale = true;
-    };
-  }, [selected, oppRetry]);
+  const societiesQuery = useOpportunitySocieties();
+  const oppQuery = useOpportunities(selected);
+  const societiesData = societiesQuery.data?.data;
+  const societies = useMemo<OpportunitySociety[]>(
+    () => societiesData ?? [],
+    [societiesData],
+  );
+  const societiesError = societiesQuery.isError;
+  const societiesLoading = societiesQuery.isLoading;
+  const oppData = oppQuery.data?.data;
+  const items = useMemo<Opportunity[]>(
+    () => (oppQuery.isError ? [] : (oppData ?? [])),
+    [oppData, oppQuery.isError],
+  );
+  const fallbackUrl = oppQuery.isError
+    ? null
+    : (oppQuery.data?.fallbackUrl ?? null);
+  const loading = oppQuery.isLoading;
+  const oppError = oppQuery.isError;
 
   const current = societies.find((s) => s.society === selected);
 
@@ -132,7 +103,7 @@ export default function OpportunitiesPage() {
             </p>
             <button
               type="button"
-              onClick={() => setRetryCount((n) => n + 1)}
+              onClick={() => void societiesQuery.refetch()}
               className="text-body-sm text-primary font-medium hover:underline"
             >
               Retry
@@ -172,6 +143,7 @@ export default function OpportunitiesPage() {
                       type="button"
                       onClick={() => {
                         setSelected(s.society);
+                        setQuery("");
                         setIsOpen(false);
                       }}
                       className={`w-full flex items-center justify-between gap-2 px-4 py-2.5 text-body-sm text-left transition-colors ${
@@ -215,7 +187,7 @@ export default function OpportunitiesPage() {
           <div className="flex items-center justify-center gap-4">
             <button
               type="button"
-              onClick={() => setOppRetry((n) => n + 1)}
+              onClick={() => void oppQuery.refetch()}
               className="inline-flex items-center gap-1.5 text-primary font-medium hover:underline"
             >
               <RefreshCw size={14} /> Retry

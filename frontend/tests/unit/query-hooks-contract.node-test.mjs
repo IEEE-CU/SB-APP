@@ -75,3 +75,44 @@ test("writes go through useWrite so cached reads are refreshed even on failure",
   assert.match(src, /onSettled/);
   assert.match(src, /invalidateAfterWrite/);
 });
+
+// Pages that write to cached resources must do it inside useWrite, otherwise cached reads go stale.
+// Allowed outside it: auth, channels, conversations/messages (live data, never cached by queries).
+const WRITE_CALL =
+  /(api\.(post|put|patch|delete)|\b(?:event|project|report|announcement|society|user|appointment|calendar|opportunity|task|board)Service\.(create|update|delete|remove|register|retire|restore|propose|approve|end|assign|invite)\w*)\(/;
+const NOT_CACHED = new Set([
+  "pages/auth/ChangePasswordPage.tsx",
+  "pages/community/CommunityPage.tsx",
+  "pages/channels/ChannelDetailPage.tsx",
+]);
+
+function walk(dir, base = dir) {
+  const out = [];
+  const root = fileURLToPath(new URL(dir, import.meta.url));
+  for (const e of readdirSync(root, { withFileTypes: true })) {
+    const rel = `${dir}${e.name}`;
+    if (e.isDirectory()) out.push(...walk(`${rel}/`, base));
+    else if (/\.tsx$/.test(e.name)) out.push(rel);
+  }
+  return out;
+}
+
+test("no page or component writes to a cached resource outside useWrite", () => {
+  const files = [...walk("../../src/pages/"), ...walk("../../src/components/")];
+  assert.ok(files.length > 20, "found the page files");
+  for (const file of files) {
+    const key = file.replace("../../src/", "");
+    if (NOT_CACHED.has(key)) continue;
+    const lines = read(file).split("\n");
+    lines.forEach((line, i) => {
+      if (!WRITE_CALL.test(line)) return;
+      // the call must sit inside a useWrite(...) opened within the previous 25 lines
+      const near = lines.slice(Math.max(0, i - 25), i + 1).join("\n");
+      assert.match(
+        near,
+        /useWrite\(/,
+        `${key}:${i + 1} writes outside useWrite: ${line.trim()}`,
+      );
+    });
+  }
+});
