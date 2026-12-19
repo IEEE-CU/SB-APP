@@ -23,6 +23,7 @@ export default function Layout() {
       {/* Mobile drawer backdrop */}
       {sidebarOpen && (
         <div
+          role="presentation"
           className="fixed inset-0 bg-black/40 z-40 lg:hidden"
           onClick={() => setSidebarOpen(false)}
         />

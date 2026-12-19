@@ -381,6 +381,16 @@ export default function CalendarPage() {
                   <div
                     key={idx}
                     onClick={() => setSelectedDayKey(cellDateKey)}
+                    onKeyDown={(e) => {
+                      if (
+                        e.target === e.currentTarget &&
+                        (e.key === "Enter" || e.key === " ")
+                      ) {
+                        e.preventDefault();
+                        setSelectedDayKey(cellDateKey);
+                      }
+                    }}
+                    tabIndex={0}
                     className={`min-h-[52px] sm:min-h-[96px] p-1 sm:p-1.5 flex flex-col group min-w-0 cursor-pointer sm:cursor-default ${
                       cell.isCurrentMonth ? "bg-surface" : "bg-canvas-soft/60"
                     } ${

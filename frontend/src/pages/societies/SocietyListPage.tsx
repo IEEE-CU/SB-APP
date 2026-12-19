@@ -252,6 +252,7 @@ export default function SocietyListPage() {
             header: "Actions",
             render: (item: Society) => (
               <div
+                role="presentation"
                 className="flex items-center gap-1.5"
                 onClick={(e) => e.stopPropagation()}
               >
