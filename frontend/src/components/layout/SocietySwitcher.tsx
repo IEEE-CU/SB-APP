@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { ChevronDown, Building2, Check, AlertCircle } from "lucide-react";
+import { ChevronDown, Check, AlertCircle } from "lucide-react";
+import SocietyLogo from "@/components/ui/SocietyLogo";
 import {
   useSocietyStore,
   type Society,
@@ -122,7 +123,10 @@ export default function SocietySwitcher({
           compact ? "justify-center h-8 px-1.5" : "h-8 px-2.5"
         }`}
       >
-        <Building2 size={15} className="text-primary flex-shrink-0" />
+        <SocietyLogo
+          shortName={units[0]?.shortName || activeSociety?.shortName}
+          size={18}
+        />
         {!compact && (
           <span className="text-body-sm font-medium truncate">
             {singleUnitName}
@@ -160,7 +164,7 @@ export default function SocietySwitcher({
           {error ? (
             <AlertCircle size={15} className="text-red-500 flex-shrink-0" />
           ) : (
-            <Building2 size={15} className="text-primary flex-shrink-0" />
+            <SocietyLogo shortName={activeSociety?.shortName} size={18} />
           )}
           {!compact && (
             <span className="text-body-sm font-medium truncate">
@@ -221,7 +225,12 @@ export default function SocietySwitcher({
                         : "text-ink-secondary"
                     }`}
                   >
-                    <div className="flex flex-col min-w-0">
+                    <SocietyLogo
+                      shortName={society.shortName}
+                      size={18}
+                      className="mr-2"
+                    />
+                    <div className="flex flex-col min-w-0 flex-1">
                       <span className="truncate">{society.name}</span>
                       {society.shortName && (
                         <span className="text-caption text-ink-muted truncate">
