@@ -27,7 +27,7 @@ export const PollCard: React.FC<PollCardProps> = ({
 
   const totalVotes = poll.options.reduce(
     (acc, opt) => acc + (opt.votes ? opt.votes.length : 0),
-    0
+    0,
   );
 
   return (
@@ -44,7 +44,7 @@ export const PollCard: React.FC<PollCardProps> = ({
             currentUserId &&
             option.votes &&
             option.votes.some(
-              (v: any) => (v.id || v._id || v).toString() === currentUserId
+              (v: any) => (v.id || v._id || v).toString() === currentUserId,
             );
 
           return (

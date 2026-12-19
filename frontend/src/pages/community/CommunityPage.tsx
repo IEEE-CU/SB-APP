@@ -172,7 +172,7 @@ export default function CommunityPage() {
   }, [activeSocietyId, isSuperAdmin]);
 
   useEffect(() => {
-    initData();
+    void initData();
   }, [initData]);
 
   // Socket setup
@@ -344,7 +344,7 @@ export default function CommunityPage() {
         }
       }
     };
-    loadMessages();
+    void loadMessages();
   }, [selectedChannel, selectedConversation]);
 
   useEffect(() => {

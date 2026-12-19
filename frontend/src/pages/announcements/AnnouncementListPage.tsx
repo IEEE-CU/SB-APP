@@ -71,7 +71,7 @@ export default function AnnouncementListPage() {
   }, [page, limit]);
 
   useEffect(() => {
-    loadAnnouncements();
+    void loadAnnouncements();
   }, [loadAnnouncements]);
 
   useEffect(() => {

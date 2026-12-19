@@ -21,7 +21,7 @@ export default function ProtectedRoute({
   useEffect(() => {
     let mounted = true;
     if (isAuthenticated) {
-      fetchPermissions().finally(() => {
+      void fetchPermissions().finally(() => {
         if (mounted) setIsVerifying(false);
       });
     } else {

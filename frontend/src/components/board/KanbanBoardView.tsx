@@ -73,7 +73,7 @@ export default function KanbanBoardView({
   }, [channelId]);
 
   useEffect(() => {
-    fetchCards();
+    void fetchCards();
   }, [fetchCards]);
 
   const handleStatusChange = async (

@@ -2,12 +2,14 @@ import { useState, useEffect, useCallback } from "react";
 import { NavLink } from "react-router-dom";
 import { ChevronDown, LayoutGrid, MessageSquare, Plus } from "lucide-react";
 import { useSocietyStore } from "@/store/societyStore";
+import { useAuthStore } from "@/store/authStore";
 import { channelsService } from "@/services/channels";
 import type { Channel } from "@/types/models";
 import CreateChannelModal from "@/components/channels/CreateChannelModal";
 
 export default function CollapsibleChannelMenu() {
   const { activeSocietyId } = useSocietyStore();
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const [channels, setChannels] = useState<Channel[]>([]);
   const [isChatOpen, setIsChatOpen] = useState(true);
   const [isBoardOpen, setIsBoardOpen] = useState(true);
@@ -18,6 +20,11 @@ export default function CollapsibleChannelMenu() {
   );
 
   const fetchChannels = useCallback(async () => {
+    // The layout renders above the login gate; do not call the API while logged out.
+    if (!isAuthenticated) {
+      setChannels([]);
+      return;
+    }
     try {
       setLoading(true);
       const res = await channelsService.getChannels(
@@ -29,10 +36,10 @@ export default function CollapsibleChannelMenu() {
     } finally {
       setLoading(false);
     }
-  }, [activeSocietyId]);
+  }, [activeSocietyId, isAuthenticated]);
 
   useEffect(() => {
-    fetchChannels();
+    void fetchChannels();
     const onCreated = () => fetchChannels();
     window.addEventListener("channel-created", onCreated);
     return () => window.removeEventListener("channel-created", onCreated);

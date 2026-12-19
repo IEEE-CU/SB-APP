@@ -53,7 +53,7 @@ export default function ChangePasswordPage() {
       const replacement = acceptReplacementToken(res.data?.data);
       if (replacement) replaceToken(replacement);
       toast.success("Password changed successfully");
-      navigate("/profile");
+      void navigate("/profile");
     } catch (err) {
       const msg = extractServerError(err, "Failed to change password");
       setFormError(msg);

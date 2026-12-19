@@ -7,7 +7,9 @@ async function main() {
   const uri = mongoServer.getUri();
 
   console.log(`📡 In-Memory MongoDB running at: ${uri}`);
-  require("dotenv").config({ path: require("path").join(__dirname, "../../.env") });
+  require("dotenv").config({
+    path: require("path").join(__dirname, "../../.env"),
+  });
   process.env.MONGODB_URI = uri;
   // This process created and owns the disposable in-memory database, so it is
   // the only target the destructive scripts may modify without an explicit
@@ -80,5 +82,5 @@ async function verifyBackupRestore(mongoServer) {
 module.exports = { main };
 
 if (require.main === module) {
-  main();
+  void main();
 }

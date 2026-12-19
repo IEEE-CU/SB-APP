@@ -151,7 +151,7 @@ export default function SocietyListPage() {
   }, [page, limit, isSuperAdmin]);
 
   useEffect(() => {
-    loadSocieties();
+    void loadSocieties();
   }, [loadSocieties]);
 
   useEffect(() => {
@@ -189,7 +189,7 @@ export default function SocietyListPage() {
         toast.success(`${item.name} restored`);
       }
       window.dispatchEvent(new Event("societies-updated"));
-      loadSocieties();
+      void loadSocieties();
     } catch (err) {
       toast.error(extractServerError(err, "Failed to update society status"));
     } finally {
@@ -252,6 +252,7 @@ export default function SocietyListPage() {
             header: "Actions",
             render: (item: Society) => (
               <div
+                role="presentation"
                 className="flex items-center gap-1.5"
                 onClick={(e) => e.stopPropagation()}
               >
@@ -395,7 +396,7 @@ export default function SocietyListPage() {
                   disabled={busyId === target.id}
                   onClick={(e) => {
                     setOpenMenu(null);
-                    handleToggleActive(e, target);
+                    void handleToggleActive(e, target);
                   }}
                   className="flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-body-sm text-ink hover:bg-surface-hover disabled:opacity-50"
                 >

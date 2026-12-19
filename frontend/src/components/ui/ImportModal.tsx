@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState } from "react";
 
 interface ImportModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onImport: (type: 'slack' | 'todoist', data: any) => Promise<void>;
+  onImport: (type: "slack" | "todoist", data: any) => Promise<void>;
 }
 
 export const ImportModal: React.FC<ImportModalProps> = ({
@@ -11,8 +11,8 @@ export const ImportModal: React.FC<ImportModalProps> = ({
   onClose,
   onImport,
 }) => {
-  const [importType, setImportType] = useState<'slack' | 'todoist'>('slack');
-  const [jsonInput, setJsonInput] = useState('');
+  const [importType, setImportType] = useState<"slack" | "todoist">("slack");
+  const [jsonInput, setJsonInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -29,7 +29,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
       setLoading(false);
       onClose();
     } catch (err: any) {
-      setError(err.message || 'Invalid JSON input payload');
+      setError(err.message || "Invalid JSON input payload");
       setLoading(false);
     }
   };
@@ -69,9 +69,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
             />
           </div>
 
-          {error && (
-            <p className="text-xs text-red-500 font-medium">{error}</p>
-          )}
+          {error && <p className="text-xs text-red-500 font-medium">{error}</p>}
 
           <div className="flex justify-end space-x-3 pt-2">
             <button
@@ -86,7 +84,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
               disabled={loading || !jsonInput.trim()}
               className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-medium text-xs rounded-md transition flex items-center space-x-1"
             >
-              {loading ? 'Processing...' : 'Run Import'}
+              {loading ? "Processing..." : "Run Import"}
             </button>
           </div>
         </form>

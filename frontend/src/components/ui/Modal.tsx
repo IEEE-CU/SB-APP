@@ -35,6 +35,7 @@ export default function Modal({
     <Portal>
       <div
         ref={overlayRef}
+        role="presentation"
         className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4"
         onClick={(e: React.MouseEvent) => {
           if (e.target === overlayRef.current) onClose();

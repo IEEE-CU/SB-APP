@@ -121,7 +121,7 @@ export default function SocietyFormPage() {
   }, [targetIdentifier, isSuperAdmin, reset]);
 
   useEffect(() => {
-    loadSociety();
+    void loadSociety();
   }, [loadSociety]);
 
   const onSubmit = async (data: Form) => {
@@ -147,7 +147,7 @@ export default function SocietyFormPage() {
         toast.success("Society created");
       }
       window.dispatchEvent(new Event("societies-updated"));
-      navigate("/societies");
+      void navigate("/societies");
     } catch (err) {
       const msg = extractServerError(err, "Failed to save society");
       setServerError(msg);

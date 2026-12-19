@@ -2,7 +2,7 @@
  * Service to handle Google Drive API interactions for SB-APP.
  */
 
-const SCOPES = 'https://www.googleapis.com/auth/drive.file';
+const SCOPES = "https://www.googleapis.com/auth/drive.file";
 
 let tokenClient: any;
 let gapiInited = false;
@@ -14,9 +14,11 @@ export const initGoogleCloud = (clientId: string, onReady: () => void) => {
 
   if (!gapi || !google || !clientId) return;
 
-  gapi.load('client', async () => {
+  gapi.load("client", async () => {
     await gapi.client.init({
-      discoveryDocs: ['https://www.googleapis.com/discovery/v1/apis/drive/v3/rest'],
+      discoveryDocs: [
+        "https://www.googleapis.com/discovery/v1/apis/drive/v3/rest",
+      ],
     });
     gapiInited = true;
     checkReady();
@@ -25,7 +27,7 @@ export const initGoogleCloud = (clientId: string, onReady: () => void) => {
   tokenClient = google.accounts.oauth2.initTokenClient({
     client_id: clientId,
     scope: SCOPES,
-    callback: '',
+    callback: "",
   });
   gisInited = true;
   checkReady();
@@ -43,7 +45,7 @@ export const connectCloudAccount = (clientId: string): Promise<any> => {
         tokenClient = google.accounts.oauth2.initTokenClient({
           client_id: clientId,
           scope: SCOPES,
-          callback: '',
+          callback: "",
         });
       } else {
         reject("Google Identity Services not loaded");
@@ -59,9 +61,9 @@ export const connectCloudAccount = (clientId: string): Promise<any> => {
     };
 
     if ((window as any).gapi?.client?.getToken() === null) {
-      tokenClient.requestAccessToken({ prompt: 'consent' });
+      tokenClient.requestAccessToken({ prompt: "consent" });
     } else {
-      tokenClient.requestAccessToken({ prompt: '' });
+      tokenClient.requestAccessToken({ prompt: "" });
     }
   });
 };
@@ -70,34 +72,37 @@ export const syncLedgerToCloud = async (stateData: any): Promise<string> => {
   const gapi = (window as any).gapi;
   if (!gapi?.client?.drive) throw new Error("GAPI not initialized");
 
-  const fileName = 'ieee_sb_app_ledger.json';
+  const fileName = "ieee_sb_app_ledger.json";
   const fileContent = JSON.stringify(stateData);
-  const fileBoundary = 'foo_bar_baz';
+  const fileBoundary = "foo_bar_baz";
 
   const response = await gapi.client.drive.files.list({
     q: `name = '${fileName}' and trashed = false`,
-    fields: 'files(id, name)',
+    fields: "files(id, name)",
   });
 
   const existingFile = response.result.files[0];
 
   const metadata = {
     name: fileName,
-    mimeType: 'application/json',
+    mimeType: "application/json",
   };
 
   if (existingFile) {
-    await fetch(`https://www.googleapis.com/upload/drive/v3/files/${existingFile.id}?uploadType=media`, {
-      method: 'PATCH',
-      headers: {
-        Authorization: `Bearer ${gapi.client.getToken().access_token}`,
-        'Content-Type': 'application/json',
+    await fetch(
+      `https://www.googleapis.com/upload/drive/v3/files/${existingFile.id}?uploadType=media`,
+      {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${gapi.client.getToken().access_token}`,
+          "Content-Type": "application/json",
+        },
+        body: fileContent,
       },
-      body: fileContent,
-    });
+    );
     return new Date().toISOString();
   } else {
-    const body = 
+    const body =
       `--${fileBoundary}\r\n` +
       `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
       `${JSON.stringify(metadata)}\r\n` +
@@ -106,14 +111,17 @@ export const syncLedgerToCloud = async (stateData: any): Promise<string> => {
       `${fileContent}\r\n` +
       `--${fileBoundary}--`;
 
-    await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${gapi.client.getToken().access_token}`,
-        'Content-Type': `multipart/related; boundary=${fileBoundary}`,
+    await fetch(
+      "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${gapi.client.getToken().access_token}`,
+          "Content-Type": `multipart/related; boundary=${fileBoundary}`,
+        },
+        body: body,
       },
-      body: body,
-    });
+    );
     return new Date().toISOString();
   }
 };

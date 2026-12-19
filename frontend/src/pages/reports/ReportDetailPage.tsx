@@ -69,7 +69,7 @@ export default function ReportDetailPage() {
   }, [slug]);
 
   useEffect(() => {
-    loadReport();
+    void loadReport();
   }, [loadReport]);
 
   const handleDelete = async () => {
@@ -79,7 +79,7 @@ export default function ReportDetailPage() {
       await reportService.deleteReport(report.id);
       toast.success("Report deleted");
       setConfirmDeleteOpen(false);
-      navigate("/reports");
+      void navigate("/reports");
     } catch (err) {
       toast.error(extractServerError(err, "Failed to delete report"));
     } finally {

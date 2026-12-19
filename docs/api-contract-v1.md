@@ -175,11 +175,12 @@ module.exports = contractGuard;
 - **This collection is a shared file** — pulling latest before you add to it and resolving merge conflicts is part of "done," not optional.
 
 ### 5.3 RBAC compliance matrix test (owner: Team 5, run by everyone)
-A script that impersonates every role and asserts real behavior matches Section 4's matrix — this is the test most likely to catch a silent permission leak.
+A script that compares the seeded role grants against Section 4's matrix (`docs/rbac-matrix.json`) and fails on drift in roles and in the modules listed in the matrix. A module that is seeded but missing from the matrix is not reported. It checks stored grants only: it does not log in as a role or call an endpoint, so it does **not** prove runtime enforcement. Runtime enforcement of `requirePermission`/`attachScope` is verified through the PR checklist below and the integration tests.
 
 ```js
-// scripts/verify-rbac-matrix.js
-// Usage: node scripts/verify-rbac-matrix.js --baseUrl=http://localhost:5000
+// Illustrative sketch only. The real check is backend/scripts/verify-rbac-seed.js
+// (seeds a throwaway in-memory DB and compares it to docs/rbac-matrix.json).
+// Usage: cd backend && node scripts/verify-rbac-seed.js
 const axios = require('axios');
 const expectedMatrix = require('../docs/rbac-matrix.json'); // mirrors Section 4 table
 
@@ -229,7 +230,7 @@ A PR that only tests the happy path does not pass review.
 - [ ] `npm run test:contract` passes locally against this branch
 - [ ] Negative-path tests included (401/403/404 cases, not just happy path)
 - [ ] If this touches a protected route: verified `requirePermission`/`attachScope` applied correctly
-- [ ] If this touches RBAC matrix: `node scripts/verify-rbac-matrix.js` passes
+- [ ] If this touches RBAC matrix: `cd backend && node scripts/verify-rbac-seed.js` passes
 - [ ] `/api/v1/health` still returns 200 after this change
 - [ ] No hardcoded role/permission checks bypassing Team 5's middleware
 ```
@@ -253,7 +254,7 @@ jobs:
       - run: npm run start:test-server &  # boots app against seeded test DB
       - run: npx wait-on http://localhost:5000/api/v1/health
       - run: npm run test:contract       # Newman against shared Postman collection
-      - run: node scripts/verify-rbac-matrix.js --baseUrl=http://localhost:5000
+      - run: node backend/scripts/verify-rbac-seed.js   # matrix vs seed
 ```
 
 ### 5.8 Daily staging smoke run

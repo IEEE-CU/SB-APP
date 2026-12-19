@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState } from "react";
 
 export interface NotificationItem {
   id: string;
@@ -47,7 +47,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
         </svg>
         {unreadCount > 0 && (
           <span className="absolute top-1 right-1 flex h-4 w-4 items-center justify-center rounded-full bg-red-500 text-[10px] font-bold text-white">
-            {unreadCount > 9 ? '9+' : unreadCount}
+            {unreadCount > 9 ? "9+" : unreadCount}
           </span>
         )}
       </button>
@@ -80,7 +80,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                   key={n.id}
                   onClick={() => !n.isRead && onMarkAsRead(n.id)}
                   className={`p-3 text-xs transition cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700/50 ${
-                    !n.isRead ? 'bg-blue-50/50 dark:bg-blue-900/10' : ''
+                    !n.isRead ? "bg-blue-50/50 dark:bg-blue-900/10" : ""
                   }`}
                 >
                   <div className="flex justify-between items-start mb-1">
@@ -89,8 +89,8 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                     </span>
                     <span className="text-[10px] text-gray-400">
                       {new Date(n.createdAt).toLocaleTimeString([], {
-                        hour: '2-digit',
-                        minute: '2-digit',
+                        hour: "2-digit",
+                        minute: "2-digit",
                       })}
                     </span>
                   </div>

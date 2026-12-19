@@ -153,7 +153,7 @@ export default function SocietyDetailPage() {
   }, [slug, isSuperAdmin]);
 
   useEffect(() => {
-    loadSociety();
+    void loadSociety();
   }, [loadSociety]);
 
   const handleToggleStatus = async () => {

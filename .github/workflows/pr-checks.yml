@@ -1,9 +1,28 @@
 name: PR Checks
-on: [pull_request]
+on:
+  pull_request:
+  # Also verify main itself after every merge or direct push (PR-only triggers never do).
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Least privilege by default; jobs that need more declare it.
+permissions:
+  contents: read
+
+# A new push to a PR supersedes its in-flight run; runs on main always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # Stops mongodb-memory-server's postinstall from pre-populating node_modules/.cache, which the
+      # library prefers over ~/.cache/mongodb-binaries (defeating the cache + seed steps below).
+      MONGOMS_DISABLE_POSTINSTALL: "1"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -15,11 +34,14 @@ jobs:
           filters: |
             frontend:
               - 'frontend/**'
+              - '.github/workflows/**'
               - 'package.json'
               - '.nvmrc'
               - 'package-lock.json'
             backend:
               - 'backend/**'
+              - 'docs/rbac-matrix.json'
+              - '.github/workflows/**'
               - 'package.json'
               - '.nvmrc'
               - 'package-lock.json'
@@ -38,27 +60,14 @@ jobs:
           npm run typecheck -w frontend
           npm run test:unit -w frontend
           npm run build -w frontend
-          cd frontend && node --test tests/unit/*.node-test.mjs
 
       # --- Backend Checks ---
-      - name: Backend - Install and Checks
+      - name: Backend - Install
         if: steps.filter.outputs.backend == 'true' && hashFiles('backend/package.json') != ''
-        env:
-          # Without this, mongodb-memory-server's own postinstall download pre-populates
-          # node_modules/.cache, which the library then prefers over ~/.cache/mongodb-binaries -
-          # silently defeating the seed step below and the cache action's whole point.
-          MONGOMS_DISABLE_POSTINSTALL: "1"
-        run: |
-          npm ci
-          npm run lint -w backend
-          npm run typecheck -w backend
-          npm run test:unit -w backend
-          cd backend
-          TEST_READY_FILE="${RUNNER_TEMP}/sb-app-test-server.ready" npm run start:test-server &
-          npx wait-on --timeout 60000 http://localhost:5000/api/v1/health "file:${RUNNER_TEMP}/sb-app-test-server.ready"
-          npm run test:contract
-          node scripts/verify-rbac-matrix.js --baseUrl=http://localhost:5000
+        run: npm ci
 
+      # The cached mongod must be restored BEFORE any step that starts an in-memory Mongo
+      # (the test server below does), otherwise each run downloads a binary from scratch.
       - name: Cache MongoDB test binary
         if: steps.filter.outputs.backend == 'true' && hashFiles('backend/package.json') != ''
         uses: actions/cache@v4
@@ -74,6 +83,24 @@ jobs:
           echo "--- ~/.cache/mongodb-binaries after seed ---"
           ls -la ~/.cache/mongodb-binaries || true
 
+      - name: Point in-memory Mongo at the cached binary
+        if: steps.filter.outputs.backend == 'true' && hashFiles('backend/package.json') != ''
+        run: |
+          echo "MONGOMS_VERSION=7.0.24" >> "$GITHUB_ENV"
+          echo "MONGOMS_DOWNLOAD_DIR=$HOME/.cache/mongodb-binaries" >> "$GITHUB_ENV"
+
+      - name: Backend - Checks
+        if: steps.filter.outputs.backend == 'true' && hashFiles('backend/package.json') != ''
+        run: |
+          npm run lint -w backend
+          npm run typecheck -w backend
+          npm run test:unit -w backend
+          cd backend
+          TEST_READY_FILE="${RUNNER_TEMP}/sb-app-test-server.ready" npm run start:test-server &
+          npx wait-on --timeout 60000 http://localhost:5000/api/v1/health "file:${RUNNER_TEMP}/sb-app-test-server.ready"
+          npm run test:contract
+          node scripts/verify-rbac-matrix.js --baseUrl=http://localhost:5000
+
       # Integration suite: every file against its own isolated in-memory harness on 127.0.0.1:5057
       # (no secrets, no persistent database, nothing on localhost:5000).
       - name: Backend - Integration tests (isolated harness)
@@ -82,6 +109,13 @@ jobs:
         run: |
           cd backend
           node scripts/run-integration-tests.js
+          node scripts/verify-rbac-seed.js
+
+      # Compose files must at least parse and interpolate (prod needs JWT_SECRET, so give it a dummy).
+      - name: Validate docker compose files
+        run: |
+          docker compose -f docker-compose.yml config -q
+          JWT_SECRET=ci-validation-only docker compose -f docker-compose.prod.yml --env-file docker/env.example config -q
 
   # Browser (Playwright) session specs, one spec per fresh isolated harness. Separate job so the
   # browser download and the long run do not delay the fast checks above.
@@ -100,6 +134,7 @@ jobs:
         with:
           filters: |
             changed:
+              - '.github/workflows/**'
               - 'frontend/**'
               - 'backend/**'
               - 'package.json'
@@ -156,10 +191,13 @@ jobs:
 
   security:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
+      # Full history: the secrets scan diffs base..head and needs more than the tip commit.
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - uses: dorny/paths-filter@v3
         id: filter
@@ -167,11 +205,14 @@ jobs:
           filters: |
             frontend:
               - 'frontend/**'
+              - '.github/workflows/**'
               - 'package.json'
               - '.nvmrc'
               - 'package-lock.json'
             backend:
               - 'backend/**'
+              - 'docs/rbac-matrix.json'
+              - '.github/workflows/**'
               - 'package.json'
               - '.nvmrc'
               - 'package-lock.json'

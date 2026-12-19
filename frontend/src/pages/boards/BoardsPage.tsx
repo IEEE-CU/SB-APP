@@ -41,7 +41,7 @@ export default function BoardsPage() {
   }, [activeSocietyId]);
 
   useEffect(() => {
-    fetchBoards();
+    void fetchBoards();
     const onCreated = () => fetchBoards();
     window.addEventListener("channel-created", onCreated);
     return () => window.removeEventListener("channel-created", onCreated);

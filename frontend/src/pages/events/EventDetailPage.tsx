@@ -70,7 +70,7 @@ export default function EventDetailPage() {
   }, [slug]);
 
   useEffect(() => {
-    loadEvent();
+    void loadEvent();
   }, [loadEvent]);
 
   const handleRegister = async () => {
@@ -106,7 +106,7 @@ export default function EventDetailPage() {
       await eventService.deleteEvent(event.id);
       toast.success("Event deleted");
       setConfirmDeleteOpen(false);
-      navigate("/events");
+      void navigate("/events");
     } catch (err) {
       toast.error(extractServerError(err, "Failed to delete event"));
     } finally {

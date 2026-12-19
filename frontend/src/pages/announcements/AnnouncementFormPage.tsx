@@ -134,7 +134,7 @@ export default function AnnouncementFormPage() {
   }, [targetIdentifier, canEdit, defaultSocietyId, reset]);
 
   useEffect(() => {
-    loadAnnouncement();
+    void loadAnnouncement();
   }, [loadAnnouncement]);
 
   const onSubmit = async (data: Form) => {
@@ -156,7 +156,7 @@ export default function AnnouncementFormPage() {
         await announcementService.createAnnouncement(payload);
         toast.success("Announcement published");
       }
-      navigate("/announcements");
+      void navigate("/announcements");
     } catch (err) {
       const msg = extractServerError(err, "Failed to save announcement");
       setServerError(msg);

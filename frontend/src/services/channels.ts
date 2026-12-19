@@ -3,15 +3,36 @@ import type { ApiResponse } from "@/types/api";
 import type { Channel, Message } from "@/types/models";
 import { reactionRequest } from "@/lib/reactionRequest";
 
+const channelsInFlight = new Map<
+  string,
+  ReturnType<typeof api.get<ApiResponse<Channel[]>>>
+>();
+
+// A channel write makes any list request still pending out of date: forget it, so the refresh
+// that follows the write asks the server again.
+const afterWrite = <T>(request: Promise<T>) =>
+  request.finally(() => channelsInFlight.clear());
+
 export const channelsService = {
   /**
    * Lists channels for the given society. When societyId is omitted the
    * backend falls back to the authenticated user's own society scope.
    */
-  getChannels: (societyId?: string) =>
-    api.get<ApiResponse<Channel[]>>("/channels", {
-      params: societyId ? { societyId } : undefined,
-    }),
+  getChannels: (societyId?: string) => {
+    // Channels are not cached (live data), but concurrent identical calls share one request.
+    // The session is part of the key: the server picks the default society from the caller.
+    const key = `${localStorage.getItem("token") ?? ""}|${societyId ?? ""}`;
+    let pending = channelsInFlight.get(key);
+    if (!pending) {
+      pending = api
+        .get<ApiResponse<Channel[]>>("/channels", {
+          params: societyId ? { societyId } : undefined,
+        })
+        .finally(() => channelsInFlight.delete(key));
+      channelsInFlight.set(key, pending);
+    }
+    return pending;
+  },
 
   getChannel: (channelId: string) =>
     api.get<ApiResponse<Channel>>(`/channels/${channelId}`),
@@ -22,7 +43,7 @@ export const channelsService = {
     type?: "chat" | "board";
     categoryName?: string;
     societyId?: string;
-  }) => api.post<ApiResponse<Channel>>("/channels", data),
+  }) => afterWrite(api.post<ApiResponse<Channel>>("/channels", data)),
 
   updateChannel: (
     channelId: string,
@@ -32,10 +53,11 @@ export const channelsService = {
       type?: "chat" | "board";
       categoryName?: string;
     },
-  ) => api.put<ApiResponse<Channel>>(`/channels/${channelId}`, data),
+  ) =>
+    afterWrite(api.put<ApiResponse<Channel>>(`/channels/${channelId}`, data)),
 
   deleteChannel: (channelId: string) =>
-    api.delete<ApiResponse<null>>(`/channels/${channelId}`),
+    afterWrite(api.delete<ApiResponse<null>>(`/channels/${channelId}`)),
 
   getChannelMessages: (channelId: string) =>
     api.get<ApiResponse<Message[]>>(`/channels/${channelId}/messages`),

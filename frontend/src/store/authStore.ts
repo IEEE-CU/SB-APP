@@ -18,6 +18,8 @@ interface AuthState {
   logout: () => void;
   replaceToken: (token: string) => void;
   fetchPermissions: () => Promise<void>;
+  /** Internal: the actual request. Call fetchPermissions instead. */
+  _loadPermissions: () => Promise<void>;
   getAccessLevel: (module: string) => AccessLevel;
   updateUserProfile: (data: Partial<User>) => void;
 }
@@ -30,6 +32,13 @@ const safeParseJSON = <T>(key: string, fallback: T): T => {
     return fallback;
   }
 };
+
+// Keyed by session token and active society: neither a society switch nor a different login
+// may reuse a request made for the old one.
+let permissionsInFlight: {
+  key: string;
+  promise: Promise<void>;
+} | null = null;
 
 export const useAuthStore = create<AuthState>((set, get) => ({
   token: localStorage.getItem("token"),
@@ -92,9 +101,26 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     reconnectSocket();
   },
 
-  fetchPermissions: async () => {
+  // The route guard, society switcher and StrictMode can all ask at once; share one request.
+  fetchPermissions: () => {
+    const key = `${get().token ?? ""}|${useSocietyStore.getState().activeSocietyId ?? ""}`;
+    if (permissionsInFlight?.key === key) return permissionsInFlight.promise;
+    const promise = get()
+      ._loadPermissions()
+      .finally(() => {
+        if (permissionsInFlight?.promise === promise)
+          permissionsInFlight = null;
+      });
+    permissionsInFlight = { key, promise };
+    return promise;
+  },
+
+  _loadPermissions: async () => {
+    const startedWith = get().token;
     try {
       const res = await api.get("/user/permissions");
+      // A different user logged in (or the user logged out) while this was pending: drop it.
+      if (get().token !== startedWith) return;
       const {
         permissions: perms = [],
         role = "",

@@ -1,10 +1,10 @@
-import React from 'react';
+import React from "react";
 
 export interface MilestoneItem {
   id: string;
   title: string;
   dueDate: string;
-  status: 'pending' | 'in_progress' | 'achieved';
+  status: "pending" | "in_progress" | "achieved";
 }
 
 export interface SprintItem {
@@ -12,7 +12,7 @@ export interface SprintItem {
   name: string;
   startDate: string;
   endDate: string;
-  status: 'planned' | 'active' | 'completed';
+  status: "planned" | "active" | "completed";
   completedPoints: number;
   totalPoints: number;
 }
@@ -41,13 +41,18 @@ export const VisualRoadmap: React.FC<VisualRoadmapProps> = ({
           {sprints.map((sprint) => {
             const progress =
               sprint.totalPoints > 0
-                ? Math.round((sprint.completedPoints / sprint.totalPoints) * 100)
+                ? Math.round(
+                    (sprint.completedPoints / sprint.totalPoints) * 100,
+                  )
                 : 0;
 
             const statusColors = {
-              planned: 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300',
-              active: 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300',
-              completed: 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300',
+              planned:
+                "bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300",
+              active:
+                "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300",
+              completed:
+                "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300",
             };
 
             return (
@@ -66,7 +71,7 @@ export const VisualRoadmap: React.FC<VisualRoadmapProps> = ({
                   </span>
                 </div>
                 <div className="text-xs text-gray-500 mb-3">
-                  {new Date(sprint.startDate).toLocaleDateString()} -{' '}
+                  {new Date(sprint.startDate).toLocaleDateString()} -{" "}
                   {new Date(sprint.endDate).toLocaleDateString()}
                 </div>
 
@@ -75,7 +80,8 @@ export const VisualRoadmap: React.FC<VisualRoadmapProps> = ({
                   <div className="flex justify-between text-xs text-gray-500 mb-1">
                     <span>Progress</span>
                     <span>
-                      {sprint.completedPoints}/{sprint.totalPoints} pts ({progress}%)
+                      {sprint.completedPoints}/{sprint.totalPoints} pts (
+                      {progress}%)
                     </span>
                   </div>
                   <div className="w-full h-2 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
@@ -111,14 +117,14 @@ export const VisualRoadmap: React.FC<VisualRoadmapProps> = ({
                 </div>
                 <span
                   className={`px-2 py-0.5 text-xs font-medium rounded capitalize ${
-                    m.status === 'achieved'
-                      ? 'bg-green-100 text-green-700 dark:bg-green-900/40'
-                      : m.status === 'in_progress'
-                      ? 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/40'
-                      : 'bg-gray-100 text-gray-600 dark:bg-gray-700'
+                    m.status === "achieved"
+                      ? "bg-green-100 text-green-700 dark:bg-green-900/40"
+                      : m.status === "in_progress"
+                        ? "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/40"
+                        : "bg-gray-100 text-gray-600 dark:bg-gray-700"
                   }`}
                 >
-                  {m.status.replace('_', ' ')}
+                  {m.status.replace("_", " ")}
                 </span>
               </div>
             </div>

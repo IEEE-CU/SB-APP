@@ -210,7 +210,7 @@ export default function EventFormPage() {
   }, [targetIdentifier, canEdit, defaultSocietyId, reset]);
 
   useEffect(() => {
-    loadEvent();
+    void loadEvent();
   }, [loadEvent]);
 
   const handleAddSpeaker = () => {
@@ -293,7 +293,7 @@ export default function EventFormPage() {
         await eventService.createEvent(payload);
         toast.success("Event created");
       }
-      navigate(`/events/${generatedSlug}`);
+      void navigate(`/events/${generatedSlug}`);
     } catch (err) {
       const message = extractServerError(err, "Failed to save event");
       setServerError(message);

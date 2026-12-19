@@ -14,7 +14,8 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui";
 
-export type ToolMode = "select" | "pen" | "eraser" | "rectangle" | "circle" | "arrow" | "text";
+export type ToolMode =
+  "select" | "pen" | "eraser" | "rectangle" | "circle" | "arrow" | "text";
 
 export interface CanvasElement {
   id: string;
@@ -43,7 +44,12 @@ export default function CollaborativeCanvasView() {
   const [isDrawing, setIsDrawing] = useState(false);
   const currentElement = useRef<CanvasElement | null>(null);
   const textInputRef = useRef<HTMLInputElement | null>(null);
-  const [editingText, setEditingText] = useState<{ id: string; x: number; y: number; text: string } | null>(null);
+  const [editingText, setEditingText] = useState<{
+    id: string;
+    x: number;
+    y: number;
+    text: string;
+  } | null>(null);
 
   const redrawCanvas = () => {
     const canvas = canvasRef.current;
@@ -106,8 +112,14 @@ export default function CollaborativeCanvasView() {
             const angle = Math.atan2(el.height, el.width);
             ctx.beginPath();
             ctx.moveTo(endX, endY);
-            ctx.lineTo(endX - 12 * Math.cos(angle - Math.PI / 6), endY - 12 * Math.sin(angle - Math.PI / 6));
-            ctx.lineTo(endX - 12 * Math.cos(angle + Math.PI / 6), endY - 12 * Math.sin(angle + Math.PI / 6));
+            ctx.lineTo(
+              endX - 12 * Math.cos(angle - Math.PI / 6),
+              endY - 12 * Math.sin(angle - Math.PI / 6),
+            );
+            ctx.lineTo(
+              endX - 12 * Math.cos(angle + Math.PI / 6),
+              endY - 12 * Math.sin(angle + Math.PI / 6),
+            );
             ctx.closePath();
             ctx.fill();
           }
@@ -162,7 +174,6 @@ export default function CollaborativeCanvasView() {
     redrawCanvas();
   }, [elements, selectedId, color, strokeWidth, redrawCanvas]);
 
-
   const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -173,8 +184,17 @@ export default function CollaborativeCanvasView() {
     if (tool === "select") {
       // Find clicked element
       const clicked = [...elements].reverse().find((el) => {
-        if (el.type === "rectangle" || el.type === "circle" || el.type === "image") {
-          return x >= el.x && x <= el.x + (el.width || 50) && y >= el.y && y <= el.y + (el.height || 50);
+        if (
+          el.type === "rectangle" ||
+          el.type === "circle" ||
+          el.type === "image"
+        ) {
+          return (
+            x >= el.x &&
+            x <= el.x + (el.width || 50) &&
+            y >= el.y &&
+            y <= el.y + (el.height || 50)
+          );
         }
         return Math.hypot(el.x - x, el.y - y) < 30;
       });
@@ -218,7 +238,10 @@ export default function CollaborativeCanvasView() {
       el.height = y - el.y;
     }
 
-    setElements((prev) => [...prev.filter((item) => item.id !== el.id), { ...el }]);
+    setElements((prev) => [
+      ...prev.filter((item) => item.id !== el.id),
+      { ...el },
+    ]);
   };
 
   const handleMouseUp = () => {
@@ -340,16 +363,31 @@ export default function CollaborativeCanvasView() {
           </button>
 
           {/* Image Upload Button */}
-          <label className="p-2 rounded-lg text-ink-muted hover:text-ink cursor-pointer hover:bg-canvas-soft" title="Insert Image">
+          <label
+            className="p-2 rounded-lg text-ink-muted hover:text-ink cursor-pointer hover:bg-canvas-soft"
+            title="Insert Image"
+          >
             <ImageIcon size={16} />
-            <input type="file" accept="image/*" className="hidden" onChange={handleImageUpload} />
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={handleImageUpload}
+            />
           </label>
         </div>
 
         {/* Color & Stroke Controls */}
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-1.5">
-            {["#3b82f6", "#ef4444", "#10b981", "#f59e0b", "#8b5cf6", "#000000"].map((c) => (
+            {[
+              "#3b82f6",
+              "#ef4444",
+              "#10b981",
+              "#f59e0b",
+              "#8b5cf6",
+              "#000000",
+            ].map((c) => (
               <button
                 key={c}
                 onClick={() => setColor(c)}
@@ -398,10 +436,18 @@ export default function CollaborativeCanvasView() {
             ref={textInputRef}
             type="text"
             value={editingText.text}
-            onChange={(e) => setEditingText({ ...editingText, text: e.target.value })}
+            onChange={(e) =>
+              setEditingText({ ...editingText, text: e.target.value })
+            }
             onBlur={handleTextSubmit}
             onKeyDown={(e) => e.key === "Enter" && handleTextSubmit()}
-            style={{ position: "absolute", left: editingText.x, top: editingText.y, color, fontSize: `${strokeWidth * 6 + 12}px` }}
+            style={{
+              position: "absolute",
+              left: editingText.x,
+              top: editingText.y,
+              color,
+              fontSize: `${strokeWidth * 6 + 12}px`,
+            }}
             className="bg-transparent border-b-2 border-primary focus:outline-none font-sans"
             placeholder="Type text..."
           />

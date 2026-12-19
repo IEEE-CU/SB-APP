@@ -1,6 +1,6 @@
-import React, { useRef, useEffect, useState } from 'react';
-import { getSocket } from '../../lib/socket';
-import { rejoinOnConnect } from '../../lib/socketRejoin';
+import React, { useRef, useEffect, useState } from "react";
+import { getSocket } from "../../lib/socket";
+import { rejoinOnConnect } from "../../lib/socketRejoin";
 
 interface Point {
   x: number;
@@ -22,7 +22,7 @@ export const CollaborativeCanvas: React.FC<CollaborativeCanvasProps> = ({
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [isDrawing, setIsDrawing] = useState(false);
-  const [color, setColor] = useState('#3B82F6');
+  const [color, setColor] = useState("#3B82F6");
   const [width, setWidth] = useState(3);
   const currentStroke = useRef<Point[]>([]);
 
@@ -30,8 +30,8 @@ export const CollaborativeCanvas: React.FC<CollaborativeCanvasProps> = ({
     if (!stroke.points || stroke.points.length < 2) return;
     ctx.strokeStyle = stroke.color;
     ctx.lineWidth = stroke.width;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
 
     ctx.beginPath();
     ctx.moveTo(stroke.points[0].x, stroke.points[0].y);
@@ -43,26 +43,27 @@ export const CollaborativeCanvas: React.FC<CollaborativeCanvasProps> = ({
 
   useEffect(() => {
     const socket = getSocket();
-    const stopRejoin = rejoinOnConnect(socket, () => socket.emit('room:join', { channelId }));
+    const stopRejoin = rejoinOnConnect(socket, () =>
+      socket.emit("room:join", { channelId }),
+    );
 
     const handleRemoteDraw = ({ stroke }: { stroke: Stroke }) => {
       const canvas = canvasRef.current;
       if (!canvas) return;
-      const ctx = canvas.getContext('2d');
+      const ctx = canvas.getContext("2d");
       if (!ctx) return;
 
       drawStroke(ctx, stroke);
     };
 
-    socket.on('canvas:draw', handleRemoteDraw);
+    socket.on("canvas:draw", handleRemoteDraw);
 
     return () => {
       stopRejoin();
-      socket.off('canvas:draw', handleRemoteDraw);
-      socket.emit('room:leave', { channelId });
+      socket.off("canvas:draw", handleRemoteDraw);
+      socket.emit("room:leave", { channelId });
     };
   }, [channelId]);
-
 
   const startDrawing = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -86,7 +87,7 @@ export const CollaborativeCanvas: React.FC<CollaborativeCanvasProps> = ({
     const points = currentStroke.current;
     points.push({ x, y });
 
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext("2d");
     if (ctx && points.length >= 2) {
       drawStroke(ctx, { points: points.slice(-2), color, width });
     }
@@ -103,7 +104,7 @@ export const CollaborativeCanvas: React.FC<CollaborativeCanvasProps> = ({
         width,
       };
       const socket = getSocket();
-      socket.emit('canvas:draw', { channelId, stroke });
+      socket.emit("canvas:draw", { channelId, stroke });
     }
     currentStroke.current = [];
   };
@@ -111,7 +112,7 @@ export const CollaborativeCanvas: React.FC<CollaborativeCanvasProps> = ({
   const clearCanvas = () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext("2d");
     if (ctx) {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
     }

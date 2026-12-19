@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import DOMPurify from 'dompurify';
+import React, { useState } from "react";
+import DOMPurify from "dompurify";
 
 interface NoteEditorProps {
   initialTitle?: string;
@@ -8,8 +8,8 @@ interface NoteEditorProps {
 }
 
 export const NoteEditor: React.FC<NoteEditorProps> = ({
-  initialTitle = '',
-  initialContent = '',
+  initialTitle = "",
+  initialContent = "",
   onSave,
 }) => {
   const [title, setTitle] = useState(initialTitle);

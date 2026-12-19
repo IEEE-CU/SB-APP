@@ -42,5 +42,5 @@ const testConnection = async () => {
 module.exports = { testConnection };
 
 if (require.main === module) {
-  testConnection();
+  void testConnection();
 }
