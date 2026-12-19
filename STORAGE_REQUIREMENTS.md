@@ -1,5 +1,7 @@
 # Storage Module Requirements
 
+> **Note:** the Azure Blob provider has been removed. Storage now runs on `LocalDiskProvider` (default) or `S3Provider` (Garage/AWS/R2/B2), selected by `STORAGE_PROVIDER`. Azure-specific parts of this document are historical; see `docker/README.md` and `backend/.env.example` for the current setup.
+
 ## Functional Requirements
 
 | ID | Requirement |

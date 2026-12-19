@@ -246,7 +246,7 @@ router.patch(
       const society = await Society.findByIdAndUpdate(
         req.params.id,
         { logoUrl },
-        { new: true },
+        { new: true, runValidators: true },
       );
 
       if (!society) {
@@ -282,7 +282,7 @@ router.patch(
       const society = await Society.findByIdAndUpdate(
         req.params.id,
         { advisorSignatureUrl },
-        { new: true },
+        { new: true, runValidators: true },
       );
 
       if (!society) {

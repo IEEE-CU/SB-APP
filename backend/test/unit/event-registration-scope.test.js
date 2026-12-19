@@ -198,14 +198,15 @@ const noRegistrationWrites = () => {
 
 // ---- register -----------------------------------------------------------------
 
-test("register: a user from any society can register for an existing event", async () => {
-  for (const eventId of [EVENT_A, EVENT_B]) {
+test("register: a same-society user and an admin can register", async () => {
+  for (const [user, eventId] of [
+    [userIn(SOCIETY_A), EVENT_A],
+    [admin(), EVENT_A],
+    [admin(), EVENT_B],
+  ]) {
     calls.created = [];
 
-    const { res, error } = await register({
-      user: userIn(SOCIETY_A),
-      id: eventId,
-    });
+    const { res, error } = await register({ user, id: eventId });
 
     assert.equal(error, null);
     assert.equal(res.statusCode, 201, eventId);
@@ -215,15 +216,19 @@ test("register: a user from any society can register for an existing event", asy
   }
 });
 
-test("register: no society or status rule is applied; only existence is checked", async () => {
-  await register({ user: userIn(null), id: EVENT_A });
+test("register: an event of another society, or a caller with no society, is 404 and writes nothing", async () => {
+  for (const [user, eventId] of [
+    [userIn(SOCIETY_A), EVENT_B],
+    [userIn(SOCIETY_B), EVENT_A],
+    [userIn(null), EVENT_A],
+  ]) {
+    const { res, error } = await register({ user, id: eventId });
 
-  assert.deepEqual(calls.existsQueries, [{ _id: EVENT_A }]);
-  assert.equal(
-    calls.created.length,
-    1,
-    "a society-less user could not register",
-  );
+    assert.equal(error, null);
+    assert.equal(res.statusCode, 404, eventId);
+    assert.equal(res.body.message, "Event not found");
+  }
+  noRegistrationWrites();
 });
 
 test("register: the registrant and status come from the server, never the body", async () => {
@@ -399,7 +404,7 @@ test("no registration is written until the index is ready", async () => {
   let release;
   initImpl = () => new Promise((resolve) => (release = resolve));
 
-  const pending = register({ user: { _id: CALLER }, id: EVENT_A });
+  const pending = register({ user: userIn(SOCIETY_A), id: EVENT_A });
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(
     calls.created.length,
@@ -422,7 +427,7 @@ test("if the index cannot be built, registration is closed: 503, nothing written
   console.error = () => {};
   let outcome;
   try {
-    outcome = await register({ user: { _id: CALLER }, id: EVENT_A });
+    outcome = await register({ user: userIn(SOCIETY_A), id: EVENT_A });
   } finally {
     console.error = realError;
   }
@@ -444,7 +449,7 @@ test("concurrent registrations: one succeeds, the other gets the existing 400, o
     seen.add(key);
     return create(doc);
   };
-  const user = { _id: CALLER };
+  const user = userIn(SOCIETY_A);
 
   const [first, second] = await Promise.all([
     register({ user, id: EVENT_A }),
@@ -465,7 +470,10 @@ test("concurrent registrations: one succeeds, the other gets the existing 400, o
 test("a non-duplicate create failure is not mistaken for a duplicate", async () => {
   createError = new Error("connection lost");
 
-  const { res, error } = await register({ user: { _id: CALLER }, id: EVENT_A });
+  const { res, error } = await register({
+    user: userIn(SOCIETY_A),
+    id: EVENT_A,
+  });
 
   assert.equal(res.sent, false);
   assert.equal(error.message, "connection lost");
@@ -475,9 +483,12 @@ test("a non-duplicate create failure is not mistaken for a duplicate", async () 
 test("index readiness is only awaited for writes: reads and rejected requests never wait", async () => {
   initImpl = () => new Promise(() => {}); // never resolves
 
-  await list({ user: { _id: CALLER }, id: EVENT_A });
-  const missing = await register({ user: { _id: CALLER }, id: MISSING_EVENT });
-  const invalid = await register({ user: { _id: CALLER }, id: "not-an-id" });
+  await list({ user: userIn(SOCIETY_A), id: EVENT_A });
+  const missing = await register({
+    user: userIn(SOCIETY_A),
+    id: MISSING_EVENT,
+  });
+  const invalid = await register({ user: userIn(SOCIETY_A), id: "not-an-id" });
 
   assert.equal(calls.inits, 0);
   assert.equal(missing.res.statusCode, 404);

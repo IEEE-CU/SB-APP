@@ -1,12 +1,16 @@
-# IEEE SB-APP: MongoDB + backend API + frontend (nginx).
-#   cp docker/env.example .env   (then set JWT_SECRET)
-#   docker compose up -d --build  -> http://localhost:8080
-name: sb-app
+# DEV stack: infrastructure only. The apps run on the host (npm workspaces):
+#   docker compose up -d      -> mongo :27017, garage S3 :3900
+#   npm run storage:init      (one time: garage layout + bucket + dev key)
+#   npm run dev -w backend    (API against this Mongo; or `npm run dev` for in-memory DB + frontend)
+# Production lives in docker-compose.prod.yml (draft).
+name: sb-app-dev
 
 services:
   mongo:
     image: mongo:7.0
     restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MONGO_PORT:-27017}:27017"
     volumes:
       - mongo-data:/data/db
     healthcheck:
@@ -15,53 +19,25 @@ services:
       timeout: 5s
       retries: 10
 
-  backend:
-    image: sb-app-backend:latest
-    build:
-      context: .
-      dockerfile: backend/Dockerfile
+  # S3-compatible object storage (replaces MinIO, which is archived). ~64 MB image, ~5 MB idle RAM.
+  garage:
+    image: dxflrs/garage:v2.2.0
     restart: unless-stopped
-    depends_on:
-      mongo:
-        condition: service_healthy
-    environment:
-      NODE_ENV: production
-      PORT: 5000
-      MONGODB_URI: mongodb://mongo:27017/${DB_NAME:-ieee_finance}
-      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (copy docker/env.example)}
-      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-8h}
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      TRUST_PROXY: 1
-      ENABLE_CLUSTER: "false"
-    volumes:
-      - ./backups:/app/backups
-
-  frontend:
-    image: sb-app-frontend:latest
-    build:
-      context: .
-      dockerfile: frontend/Dockerfile
-    restart: unless-stopped
-    depends_on:
-      - backend
     ports:
-      - "${APP_PORT:-8080}:80"
-
-  # One-off maintenance: docker compose --profile tools run --rm tools npm run seed
-  # (NODE_ENV is development here because seed/restore refuse to run in production)
-  tools:
-    image: sb-app-backend:latest
-    profiles: ["tools"]
-    depends_on:
-      mongo:
-        condition: service_healthy
-    environment:
-      NODE_ENV: development
-      MONGODB_URI: mongodb://mongo:27017/${DB_NAME:-ieee_finance}
-      ALLOW_DESTRUCTIVE_DB_OPS: ${DB_NAME:-ieee_finance}
-      JWT_SECRET: ${JWT_SECRET:-unused-by-tools-0123456789abcdef0123456789}
+      - "127.0.0.1:3900:3900"
     volumes:
-      - ./backups:/app/backups
+      - ./docker/garage/garage.toml:/etc/garage.toml:ro
+      - garage-meta:/var/lib/garage/meta
+      - garage-data:/var/lib/garage/data
+    healthcheck:
+      test: ["CMD", "/garage", "status"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
 volumes:
   mongo-data:
+    # Pre-rename project was `sb-app`; keep that volume so existing local data is not orphaned.
+    name: sb-app_mongo-data
+  garage-meta:
+  garage-data:

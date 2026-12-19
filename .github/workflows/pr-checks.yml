@@ -15,25 +15,30 @@ jobs:
           filters: |
             frontend:
               - 'frontend/**'
+              - 'package.json'
+              - '.nvmrc'
+              - 'package-lock.json'
             backend:
               - 'backend/**'
+              - 'package.json'
+              - '.nvmrc'
+              - 'package-lock.json'
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: 'npm'
 
       # --- Frontend Checks ---
       - name: Frontend - Install and Checks
         if: steps.filter.outputs.frontend == 'true' && hashFiles('frontend/package.json') != ''
         run: |
-          cd frontend
           npm ci
-          npm run lint
-          npm run typecheck
-          npm run test:unit
-          npm run build
-          node --test tests/unit/*.node-test.mjs
+          npm run lint -w frontend
+          npm run typecheck -w frontend
+          npm run test:unit -w frontend
+          npm run build -w frontend
+          cd frontend && node --test tests/unit/*.node-test.mjs
 
       # --- Backend Checks ---
       - name: Backend - Install and Checks
@@ -44,11 +49,11 @@ jobs:
           # silently defeating the seed step below and the cache action's whole point.
           MONGOMS_DISABLE_POSTINSTALL: "1"
         run: |
-          cd backend
           npm ci
-          npm run lint
-          npm run typecheck
-          npm run test:unit
+          npm run lint -w backend
+          npm run typecheck -w backend
+          npm run test:unit -w backend
+          cd backend
           TEST_READY_FILE="${RUNNER_TEMP}/sb-app-test-server.ready" npm run start:test-server &
           npx wait-on --timeout 60000 http://localhost:5000/api/v1/health "file:${RUNNER_TEMP}/sb-app-test-server.ready"
           npm run test:contract
@@ -97,11 +102,14 @@ jobs:
             changed:
               - 'frontend/**'
               - 'backend/**'
+              - 'package.json'
+              - '.nvmrc'
+              - 'package-lock.json'
 
       - uses: actions/setup-node@v4
         if: steps.filter.outputs.changed == 'true'
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: 'npm'
 
       - name: Install backend and frontend dependencies
@@ -112,8 +120,7 @@ jobs:
           # over ~/.cache/mongodb-binaries and make the seed step below a silent no-op.
           MONGOMS_DISABLE_POSTINSTALL: "1"
         run: |
-          cd backend && npm ci
-          cd ../frontend && npm ci
+          npm ci
 
       - name: Install Chromium for Playwright
         if: steps.filter.outputs.changed == 'true'
@@ -160,12 +167,18 @@ jobs:
           filters: |
             frontend:
               - 'frontend/**'
+              - 'package.json'
+              - '.nvmrc'
+              - 'package-lock.json'
             backend:
               - 'backend/**'
+              - 'package.json'
+              - '.nvmrc'
+              - 'package-lock.json'
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: 'npm'
 
       - name: Check for committed secrets (Repo-wide)
@@ -175,8 +188,8 @@ jobs:
 
       - name: Frontend - npm audit
         if: steps.filter.outputs.frontend == 'true' && hashFiles('frontend/package.json') != ''
-        run: cd frontend && npm audit --audit-level=high
+        run: npm audit --audit-level=high -w frontend
 
       - name: Backend - npm audit
         if: steps.filter.outputs.backend == 'true' && hashFiles('backend/package.json') != ''
-        run: cd backend && npm audit --audit-level=high
+        run: npm audit --audit-level=high -w backend

@@ -83,6 +83,16 @@ const safeAck = (ack, result) => {
   }
 };
 
+// Re-check after joining: a check that throws counts as "no longer allowed",
+// so the caller removes the socket from the room instead of leaving it joined.
+const stillAllowed = async (check) => {
+  try {
+    return Boolean(await check());
+  } catch {
+    return false;
+  }
+};
+
 /**
  * Same rule the REST channel routes apply: the caller needs the community hub
  * view permission and the channel's society must be within their scope.
@@ -282,6 +292,13 @@ function setupPresenceHandlers(io) {
           return safeAck(ack, { success: false });
         }
         socket.join(`channel:${channelId}`);
+        // Access may have been revoked while the join was pending (the sweep
+        // only sees rooms already joined), so check again once joined. A check
+        // that errors counts as denied.
+        if (!(await stillAllowed(() => canAccessChannel(userId, channelId)))) {
+          socket.leave(`channel:${channelId}`);
+          return safeAck(ack, { success: false });
+        }
         const info = socketUserMap.get(socket.id);
         if (info) info.activeChannel = channelId;
         safeAck(ack, { success: true });
@@ -308,6 +325,10 @@ function setupPresenceHandlers(io) {
           return safeAck(ack, { success: false });
         }
         socket.join(`channel_${channelId}`);
+        if (!(await stillAllowed(() => canAccessChannel(userId, channelId)))) {
+          socket.leave(`channel_${channelId}`);
+          return safeAck(ack, { success: false });
+        }
         safeAck(ack, { success: true });
       } catch {
         safeAck(ack, { success: false });
@@ -335,6 +356,14 @@ function setupPresenceHandlers(io) {
           return safeAck(ack, { success: false });
         }
         socket.join(`conversation_${conversationId}`);
+        if (
+          !(await stillAllowed(() =>
+            isConversationParticipant(userId, conversationId),
+          ))
+        ) {
+          socket.leave(`conversation_${conversationId}`);
+          return safeAck(ack, { success: false });
+        }
         safeAck(ack, { success: true });
       } catch {
         safeAck(ack, { success: false });
@@ -571,6 +600,27 @@ async function reauthorizeLiveSockets(io) {
 }
 
 /**
+ * Re-checks live sockets after a role or appointment change, so a user who lost access (a
+ * position ended, a role reassigned) stops receiving channel messages at once instead of at
+ * their next reconnect. Never throws: the change itself has already been saved, so a failure
+ * here is only logged.
+ */
+async function reauthorizeAfterAccessChange(req) {
+  try {
+    const io =
+      req && req.app && typeof req.app.get === "function"
+        ? req.app.get("io")
+        : null;
+    if (io) await reauthorizeLiveSockets(io);
+  } catch (error) {
+    console.error(
+      "Could not re-check live sockets after an access change:",
+      error.message,
+    );
+  }
+}
+
+/**
  * Disconnects every live socket that belongs to `userId` (all devices), after the account's
  * password changed (AUD-007B). Ownership comes from the authenticated socket's own identity,
  * never from anything a client sent. The socket's normal `disconnect` handler then releases its
@@ -626,6 +676,7 @@ function sendNotificationToUser(io, userId, notification) {
 module.exports = {
   setupPresenceHandlers,
   reauthorizeLiveSockets,
+  reauthorizeAfterAccessChange,
   disconnectUserSockets,
   getOnlineUsers,
   sendNotificationToUser,

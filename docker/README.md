@@ -1,25 +1,26 @@
-# Running SB-APP with Docker
+# Docker
 
-Containers: `mongo` (mongo:7.0, data in volume `mongo-data`), `backend` (node:22-alpine, API on 5000, internal), `frontend` (nginx:1.27-alpine, serves the UI and proxies `/api` and `/socket.io`).
+## Dev (infra only; apps run on the host)
+**One-time, if you ran the pre-rename stack (project `sb-app`):** stop its Mongo first, or the new one fails with `DBPathInUse` because both mount the same volume (`sb-app_mongo-data`, kept on purpose so your data survives). Find it with `docker ps --filter name=mongo`, then `docker stop <container>`. Never use `docker compose down -v` or `docker volume rm` here. If the old stack used a non-default `DB_NAME`, put that same name in `MONGODB_URI` (below, instead of `ieee_finance`), or the backend opens a different, empty database.
 
-## Run
 ```
-cp docker/env.example .env      # set JWT_SECRET
-docker compose up -d --build
-docker compose --profile tools run --rm tools npm run seed   # optional demo data (replaces DB contents)
+docker compose up -d          # mongo :27017 (MONGO_PORT=27018 if taken), garage S3 :3900
+npm run storage:init          # one time, idempotent: garage layout + bucket + dev key
+npm run dev                   # in-memory DB + frontend, no Docker needed at all
 ```
-Open http://localhost:8080.
+`npm run dev -w backend` (nodemon, uses `backend/.env`) against the compose Mongo: set `MONGODB_URI=mongodb://127.0.0.1:27017/ieee_finance` (use the port you set in `MONGO_PORT`, e.g. `27018`, if 27017 was taken) and `JWT_SECRET` in `backend/.env`.
+Garage config is `docker/garage/garage.toml` (dev secrets only). Deleted objects free disk after ~10 min (lazy GC).
 
-## Move data to another device
-Full database dump (recommended):
+## Storage
+`STORAGE_PROVIDER=local|s3` (see `backend/.env.example`). `s3` talks to Garage here; the same code works with AWS S3, R2, B2.
+Test against Garage: `S3_TEST_ENDPOINT=http://127.0.0.1:3900 S3_TEST_BUCKET=sb-app S3_TEST_ACCESS_KEY_ID=... S3_TEST_SECRET_ACCESS_KEY=... npm run test:unit -w backend`.
+
+## Production (draft, `docker-compose.prod.yml`)
+Not ready: no frontend hosting/reverse proxy yet (nginx/Caddy added at hosting time), no production admin bootstrap, no storage service or backup job. Backend image builds from the repo root: `docker build -f backend/Dockerfile .`.
+Never run `seed` against a persistent database: it creates known-password admin accounts.
+
+## Move data
 ```
 docker compose exec -T mongo mongodump --db ieee_finance --archive --gzip > ieee_finance.archive.gz
-# on the new machine, after `docker compose up -d`:
 docker compose exec -T mongo mongorestore --archive --gzip --drop < ieee_finance.archive.gz
 ```
-App-level JSON backup (written to `./backups/`, contains password hashes, keep private):
-```
-docker compose --profile tools run --rm tools npm run backup
-docker compose --profile tools run --rm tools npm run restore -- <file>
-```
-Move the whole stack as images: `docker save sb-app-backend sb-app-frontend mongo:7.0 | gzip > sb-app-images.tar.gz`, then `docker load < sb-app-images.tar.gz` on the other machine (with this folder's compose file and `.env`).

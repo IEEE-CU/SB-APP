@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const { isSafeAssetUrl } = require("../utils/urlSafety");
 const toJson = require("./plugins/toJson");
 
 const messageSchema = new mongoose.Schema(
@@ -6,14 +7,20 @@ const messageSchema = new mongoose.Schema(
     body: {
       type: String,
       required: true,
+      maxlength: 10000,
     },
     plainText: {
       type: String,
       required: true,
+      maxlength: 10000,
     },
     imageUrl: {
       type: String,
       default: null,
+      validate: {
+        validator: isSafeAssetUrl,
+        message: "must be an http(s) URL, a site path, or an image data URL",
+      },
     },
     authorId: {
       type: mongoose.Schema.Types.ObjectId,

@@ -21,6 +21,30 @@ const societyIdOf = (ref) => {
 // are personal (every read is filtered by userId) and no workflow reassigns or
 // moves them. Anything else in the body - including _id, timestamps and
 // Mongoose internals - is ignored.
+// blockedBy may only name the caller's own tasks (400 otherwise), so a task cannot
+// be linked to, or probe the existence of, someone else's.
+const validBlockedBy = async (req, value) => {
+  if (value === undefined || value === null) return true;
+  if (!Array.isArray(value) || value.length > 100) return false;
+  if (
+    !value.every((id) => typeof id === "string" && OBJECT_ID_PATTERN.test(id))
+  )
+    return false;
+  if (value.length === 0) return true;
+  // ObjectId strings are case-insensitive: "ABC..." and "abc..." are one id.
+  const unique = [...new Set(value.map((id) => id.toLowerCase()))];
+  const count = await Task.countDocuments({
+    _id: { $in: unique },
+    userId: req.user._id,
+  });
+  return count === unique.length;
+};
+const invalidBlockedBy = (res) =>
+  res.status(400).json({
+    success: false,
+    message: "blockedBy must list ids of your own tasks",
+  });
+
 const UPDATABLE_FIELDS = [
   "title",
   "description",
@@ -76,6 +100,7 @@ router.post("/", async (req, res, next) => {
         .status(400)
         .json({ success: false, message: "Task title is required" });
     }
+    if (!(await validBlockedBy(req, blockedBy))) return invalidBlockedBy(res);
 
     // Society policy for new tasks (Task.societyId is a required Society reference):
     //   - a society named in the body must be well formed (400) and exist (404);
@@ -163,6 +188,11 @@ const updateTask = async (req, res, next) => {
     }
 
     const body = req.body && typeof req.body === "object" ? req.body : {};
+    if (
+      Object.prototype.hasOwnProperty.call(body, "blockedBy") &&
+      !(await validBlockedBy(req, body.blockedBy))
+    )
+      return invalidBlockedBy(res);
     for (const field of UPDATABLE_FIELDS) {
       if (Object.prototype.hasOwnProperty.call(body, field)) {
         task[field] = body[field];

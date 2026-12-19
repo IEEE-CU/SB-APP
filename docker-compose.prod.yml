@@ -1,0 +1,43 @@
+# DRAFT - NOT PRODUCTION READY. Used later when hosting.
+# Missing before go-live: frontend static hosting + reverse proxy/TLS (nginx or Caddy, to be added
+# at hosting time), production admin bootstrap (no seeded admin1234 accounts), storage service
+# (garage, see docker-compose.yml) and backup job.
+#   cp docker/env.example .env   (then set JWT_SECRET)
+#   docker compose -f docker-compose.prod.yml up -d --build
+name: sb-app-prod
+
+services:
+  mongo:
+    image: mongo:7.0
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    image: sb-app-backend:latest
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 5000
+      MONGODB_URI: mongodb://mongo:27017/${DB_NAME:-ieee_finance}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (copy docker/env.example)}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-8h}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      TRUST_PROXY: 1
+      ENABLE_CLUSTER: "false"
+    volumes:
+      - ./backups:/app/backups
+
+volumes:
+  mongo-data:

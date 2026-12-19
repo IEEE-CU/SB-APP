@@ -36,6 +36,9 @@ async function resolvePermissions(userId, bypassCache = false) {
   const context = requestContext.current();
   const unitId = context?.userId === userId.toString() ? context.unitId : "";
   const cacheKey = `${userId}|${unitId}`;
+  // An invalidation that lands while this read is in flight must not be undone
+  // by this read writing its (older) result into the cache afterwards.
+  const generation = invalidations;
   if (!bypassCache) {
     const cached = cache.get(cacheKey);
     if (cached) {
@@ -48,7 +51,7 @@ async function resolvePermissions(userId, bypassCache = false) {
 
   if (!chosen || !chosen.role) {
     const guestPerms = getGuestPermissions();
-    setCache(cacheKey, guestPerms);
+    setCache(cacheKey, guestPerms, generation);
     return guestPerms;
   }
 
@@ -80,7 +83,7 @@ async function resolvePermissions(userId, bypassCache = false) {
       resolved.permissions[mod] = "full";
     });
 
-    setCache(cacheKey, resolved);
+    setCache(cacheKey, resolved, generation);
     return resolved;
   }
 
@@ -131,14 +134,16 @@ async function resolvePermissions(userId, bypassCache = false) {
     }
   });
 
-  setCache(cacheKey, resolved);
+  setCache(cacheKey, resolved, generation);
   return resolved;
 }
 
 /**
  * Set cache entry
  */
-function setCache(key, data) {
+let invalidations = 0;
+function setCache(key, data, generation) {
+  if (generation !== invalidations) return; // invalidated mid-read: do not cache
   cache.set(key, data);
 }
 
@@ -149,6 +154,7 @@ function setCache(key, data) {
  * when every cached entry is genuinely suspect.
  */
 function invalidateCache(userId) {
+  invalidations += 1;
   if (userId) {
     cache.invalidatePrefix(`${userId}|`);
   } else {
@@ -165,6 +171,7 @@ function invalidateCache(userId) {
  */
 async function invalidateCacheForRole(roleId) {
   if (!roleId) return;
+  invalidations += 1;
   if (mongoose.connection.readyState === 1) {
     const appointed = await Appointment.distinct("user", { role: roleId });
     appointed.forEach((user) => cache.invalidatePrefix(`${user}|`));

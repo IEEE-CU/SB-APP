@@ -1,30 +1,37 @@
 {
-  "name": "ieee-finance-pro-db",
+  "name": "ieee-sb-app",
   "version": "1.0.0",
-  "description": "Database & Storage layer (Team 3) with pre-commit hooks",
+  "private": true,
+  "engines": {
+    "node": "^24.0.0"
+  },
   "main": "backend/src/server.js",
+  "description": "IEEE Student Branch management app (npm workspaces monorepo: backend + frontend)",
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
   "scripts": {
     "prepare": "husky",
-    "start": "node backend/src/server.js",
     "dev": "node start.js",
-    "seed": "node backend/src/scripts/seed.js",
-    "backup": "node backend/src/scripts/backup.js",
-    "restore": "node backend/src/scripts/restore.js",
-    "test:db": "node backend/src/scripts/testConnection.js",
-    "test:memory": "node backend/src/scripts/runWithMemoryDb.js test",
-    "seed:memory": "node backend/src/scripts/runWithMemoryDb.js seed"
-  },
-  "dependencies": {
-    "@azure/storage-blob": "^12.33.0",
-    "dotenv": "^17.4.2",
-    "express": "^5.2.1",
-    "mongoose": "^8.3.1",
-    "multer": "^2.2.0"
+    "dev:backend": "npm run dev:memory -w backend",
+    "dev:frontend": "npm run dev -w frontend",
+    "start": "npm run start -w backend",
+    "build": "npm run build -w frontend",
+    "lint": "npm run lint --workspaces",
+    "typecheck": "npm run typecheck --workspaces",
+    "test": "npm run test:unit --workspaces",
+    "seed": "npm run seed -w backend",
+    "backup": "npm run backup -w backend",
+    "restore": "npm run restore -w backend",
+    "test:db": "npm run test:db -w backend",
+    "test:memory": "npm run test:memory -w backend",
+    "seed:memory": "npm run seed:memory -w backend",
+    "storage:init": "bash docker/garage/init.sh"
   },
   "devDependencies": {
     "husky": "^9.0.0",
     "lint-staged": "^15.0.0",
-    "mongodb-memory-server": "^9.1.8",
     "prettier": "^3.9.8"
   },
   "lint-staged": {
@@ -34,5 +41,13 @@
     "backend/**/*.{js,ts}": [
       "npx prettier --write --ignore-unknown"
     ]
+  },
+  "overrides": {
+    "css-select": {
+      "css-what": "8.1.0"
+    },
+    "cheerio-select": {
+      "css-what": "8.1.0"
+    }
   }
 }

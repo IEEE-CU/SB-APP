@@ -26,7 +26,9 @@ let existing;
 let userLookupFails;
 
 function stubResolver() {
-  const resolved = require.resolve(path.join(__dirname, "../../src/services/resolvePermissions.js"));
+  const resolved = require.resolve(
+    path.join(__dirname, "../../src/services/resolvePermissions.js"),
+  );
   require.cache[resolved] = {
     id: resolved,
     filename: resolved,
@@ -34,11 +36,16 @@ function stubResolver() {
     exports: {
       resolvePermissions: async (userId) => {
         if (String(userId) === OTHER) throw new Error("resolver unavailable");
-        const entry = permissions[String(userId)] || { hub: false, society: SOC_A };
+        const entry = permissions[String(userId)] || {
+          hub: false,
+          society: SOC_A,
+        };
         return {
           role: "ieee_member",
           scope: { type: "society", societyId: entry.society },
-          permissions: entry.hub ? { "community_hub:view": "limited_own_scope" } : {},
+          permissions: entry.hub
+            ? { "community_hub:view": "limited_own_scope" }
+            : {},
         };
       },
       invalidateCache: () => {},
@@ -47,12 +54,18 @@ function stubResolver() {
 }
 
 function load() {
-  for (const rel of ["../../src/services/presenceService.js", "../../src/middleware/rbac.js"]) {
+  for (const rel of [
+    "../../src/services/presenceService.js",
+    "../../src/middleware/rbac.js",
+  ]) {
     delete require.cache[require.resolve(path.join(__dirname, rel))];
   }
   const Channel = require("../../src/models/Channel");
   const User = require("../../src/models/User");
-  Channel.findById = async (id) => ({ _id: id, societyId: String(id) === CH_B ? SOC_B : SOC_A });
+  Channel.findById = async (id) => ({
+    _id: id,
+    societyId: String(id) === CH_B ? SOC_B : SOC_A,
+  });
   User.findById = (id) => {
     const chain = {
       select: () => chain,
@@ -81,16 +94,27 @@ function fakeSocket(userId, rooms) {
   };
   return socket;
 }
-const ioOf = (...sockets) => ({ sockets: { sockets: new Map(sockets.map((s) => [s.id, s])) } });
+const ioOf = (...sockets) => ({
+  sockets: { sockets: new Map(sockets.map((s) => [s.id, s])) },
+});
 
 beforeEach(() => {
-  permissions = { [ALICE]: { hub: true, society: SOC_A }, [BOB]: { hub: false, society: SOC_A } };
+  permissions = {
+    [ALICE]: { hub: true, society: SOC_A },
+    [BOB]: { hub: false, society: SOC_A },
+  };
   existing = new Set([ALICE, BOB, OTHER]);
   userLookupFails = false;
   stubResolver();
 });
 
-const rooms = () => [`channel_${CH_A}`, `channel:${CH_A}`, `conversation_${CONV}`, `society:${SOC_A}`, `socket-own-room`];
+const rooms = () => [
+  `channel_${CH_A}`,
+  `channel:${CH_A}`,
+  `conversation_${CONV}`,
+  `society:${SOC_A}`,
+  `socket-own-room`,
+];
 
 test("a revoked user leaves their channel rooms (delivery and typing/canvas) and keeps the rest", async () => {
   const { reauthorizeLiveSockets } = load();
@@ -99,8 +123,15 @@ test("a revoked user leaves their channel rooms (delivery and typing/canvas) and
 
   const summary = await reauthorizeLiveSockets(ioOf(bob, alice));
 
-  assert.deepEqual([...bob.rooms].sort(), [`conversation_${CONV}`, `society:${SOC_A}`, "socket-own-room"].sort());
-  assert.deepEqual([...alice.rooms].sort(), rooms().sort(), "an authorized user lost a room");
+  assert.deepEqual(
+    [...bob.rooms].sort(),
+    [`conversation_${CONV}`, `society:${SOC_A}`, "socket-own-room"].sort(),
+  );
+  assert.deepEqual(
+    [...alice.rooms].sort(),
+    rooms().sort(),
+    "an authorized user lost a room",
+  );
   assert.deepEqual(summary, { checked: 2, left: 2, disconnected: 0 });
   assert.equal(bob.disconnected, false);
 });
@@ -152,7 +183,13 @@ test("a failing user lookup is not treated as a deleted user", async () => {
 
 test("rooms that are not channel rooms, or have malformed ids, are ignored", async () => {
   const { reauthorizeLiveSockets } = load();
-  const bob = fakeSocket(BOB, ["channel_not-an-id", "channel_", "channelX" + CH_A, `conversation_${CONV}`, `society:${SOC_A}`]);
+  const bob = fakeSocket(BOB, [
+    "channel_not-an-id",
+    "channel_",
+    "channelX" + CH_A,
+    `conversation_${CONV}`,
+    `society:${SOC_A}`,
+  ]);
 
   const summary = await reauthorizeLiveSockets(ioOf(bob));
 
@@ -165,9 +202,21 @@ test("sockets without an identity and an io without sockets are harmless", async
   const anonymous = fakeSocket(undefined, [`channel_${CH_A}`]);
   anonymous.user = {};
 
-  assert.deepEqual(await reauthorizeLiveSockets(ioOf(anonymous)), { checked: 0, left: 0, disconnected: 0 });
-  assert.deepEqual(await reauthorizeLiveSockets({}), { checked: 0, left: 0, disconnected: 0 });
-  assert.deepEqual(await reauthorizeLiveSockets(null), { checked: 0, left: 0, disconnected: 0 });
+  assert.deepEqual(await reauthorizeLiveSockets(ioOf(anonymous)), {
+    checked: 0,
+    left: 0,
+    disconnected: 0,
+  });
+  assert.deepEqual(await reauthorizeLiveSockets({}), {
+    checked: 0,
+    left: 0,
+    disconnected: 0,
+  });
+  assert.deepEqual(await reauthorizeLiveSockets(null), {
+    checked: 0,
+    left: 0,
+    disconnected: 0,
+  });
   assert.equal(anonymous.rooms.size, 1);
 });
 
@@ -182,4 +231,31 @@ test("restoring the permission lets the user join again through the normal join 
   await reauthorizeLiveSockets(ioOf(again));
 
   assert.deepEqual([...again.rooms], [`channel_${CH_A}`]);
+});
+
+// F-socket: a role or appointment change re-checks live sockets through the same path.
+test("reauthorizeAfterAccessChange re-checks the live sockets of the request's io", async () => {
+  const { reauthorizeAfterAccessChange } = load();
+  const alice = fakeSocket(ALICE, [`channel_${CH_A}`]);
+  permissions[ALICE] = { hub: false, society: SOC_A }; // access was just lost
+  existing = new Set([ALICE]);
+  const io = { sockets: { sockets: new Map([["a", alice]]) } };
+
+  await reauthorizeAfterAccessChange({ app: { get: () => io } });
+
+  assert.ok(!alice.rooms.has(`channel_${CH_A}`), "the revoked room was kept");
+});
+
+test("reauthorizeAfterAccessChange never throws, with or without io", async () => {
+  const { reauthorizeAfterAccessChange } = load();
+
+  await reauthorizeAfterAccessChange({ app: { get: () => null } });
+  await reauthorizeAfterAccessChange({});
+  await reauthorizeAfterAccessChange({
+    app: {
+      get: () => {
+        throw new Error("boom");
+      },
+    },
+  });
 });

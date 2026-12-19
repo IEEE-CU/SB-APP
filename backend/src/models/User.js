@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const bcrypt = require("bcryptjs");
+const { isSafeAssetUrl } = require("../utils/urlSafety");
 
 const userSchema = new mongoose.Schema(
   {
@@ -28,6 +29,10 @@ const userSchema = new mongoose.Schema(
     avatarUrl: {
       type: String,
       default: "",
+      validate: {
+        validator: isSafeAssetUrl,
+        message: "must be an http(s) URL, a site path, or an image data URL",
+      },
     },
     // Set (atomically with the new hash) whenever an existing account's password changes -
     // by the user or by an administrator reset. Tokens issued at or before this moment are

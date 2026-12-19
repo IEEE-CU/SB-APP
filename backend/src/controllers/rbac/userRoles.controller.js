@@ -7,6 +7,9 @@ const Appointment = require("../../models/Appointment");
 const { isActive, isSuper } = require("../../services/appointments");
 const { roleKey } = require("../../utils/roleKey");
 const { logAudit } = require("../../services/auditLogger");
+const {
+  reauthorizeAfterAccessChange,
+} = require("../../services/presenceService");
 
 const fail = (res, status, code, message) =>
   res.status(status).json({ success: false, error: { code, message } });
@@ -102,6 +105,7 @@ const assignUserRole = async (req, res, next) => {
       approvedBy: req.user._id,
     });
     invalidateCache(userId);
+    await reauthorizeAfterAccessChange(req);
 
     await logAudit({
       user: req.user._id,

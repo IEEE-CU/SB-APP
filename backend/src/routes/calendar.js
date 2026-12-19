@@ -327,7 +327,7 @@ router.put(
       if (!req.user.isSuperAdmin) {
         const userSocietyId =
           req.user.societyId?._id?.toString() || req.user.societyId?.toString();
-        if (event.societyId.toString() !== userSocietyId) {
+        if (!event.societyId || event.societyId.toString() !== userSocietyId) {
           return res.status(403).json({
             success: false,
             message: "Access restricted to your own society",
@@ -392,7 +392,7 @@ router.delete(
       if (!req.user.isSuperAdmin) {
         const userSocietyId =
           req.user.societyId?._id?.toString() || req.user.societyId?.toString();
-        if (event.societyId.toString() !== userSocietyId) {
+        if (!event.societyId || event.societyId.toString() !== userSocietyId) {
           return res.status(403).json({
             success: false,
             message: "Access restricted to your own society",

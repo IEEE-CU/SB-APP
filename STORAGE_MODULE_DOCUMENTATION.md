@@ -1,5 +1,7 @@
 # Storage Module Documentation
 
+> **Note:** the Azure Blob provider has been removed. Storage now runs on `LocalDiskProvider` (default) or `S3Provider` (Garage/AWS/R2/B2), selected by `STORAGE_PROVIDER`. Azure-specific parts of this document are historical; see `docker/README.md` and `backend/.env.example` for the current setup.
+
 ## Overview
 The storage module provides Azure Blob Storage support for the backend. It currently implements four operations: upload, download, delete, and list files. The module is structured so HTTP handling, storage orchestration, and cloud SDK calls remain separated.
 

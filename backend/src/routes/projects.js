@@ -165,7 +165,10 @@ router.put(
       if (!req.user.isSuperAdmin) {
         const userSocietyId =
           req.user.societyId?._id?.toString() || req.user.societyId?.toString();
-        if (project.societyId.toString() !== userSocietyId) {
+        if (
+          !project.societyId ||
+          project.societyId.toString() !== userSocietyId
+        ) {
           return res.status(403).json({
             success: false,
             message: "Access restricted to your own society",
@@ -226,7 +229,10 @@ router.patch(
       if (!req.user.isSuperAdmin) {
         const userSocietyId =
           req.user.societyId?._id?.toString() || req.user.societyId?.toString();
-        if (project.societyId.toString() !== userSocietyId) {
+        if (
+          !project.societyId ||
+          project.societyId.toString() !== userSocietyId
+        ) {
           return res.status(403).json({
             success: false,
             message: "Access restricted to your own society",
@@ -292,7 +298,10 @@ router.delete(
       if (!req.user.isSuperAdmin) {
         const userSocietyId =
           req.user.societyId?._id?.toString() || req.user.societyId?.toString();
-        if (project.societyId.toString() !== userSocietyId) {
+        if (
+          !project.societyId ||
+          project.societyId.toString() !== userSocietyId
+        ) {
           return res.status(403).json({
             success: false,
             message: "Access restricted to your own society",

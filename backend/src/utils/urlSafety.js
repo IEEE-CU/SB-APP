@@ -63,7 +63,9 @@ for (const [network, prefix] of [
 
 /** Bare host form: the URL parser keeps the brackets of an IPv6 literal. */
 function bareHost(hostname) {
-  return hostname.startsWith("[") && hostname.endsWith("]") ? hostname.slice(1, -1) : hostname;
+  return hostname.startsWith("[") && hostname.endsWith("]")
+    ? hostname.slice(1, -1)
+    : hostname;
 }
 
 /**
@@ -81,11 +83,15 @@ function isBlockedAddress(address) {
   // An IPv4 address embedded in the last 32 bits of ::ffff:0:0/96 or 64:ff9b::/96.
   const embedded = lower.match(/^(?:::ffff:|64:ff9b::)(\d+\.\d+\.\d+\.\d+)$/);
   if (embedded) return isBlockedAddress(embedded[1]);
-  const mappedHex = lower.match(/^(?:::ffff:|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  const mappedHex = lower.match(
+    /^(?:::ffff:|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/,
+  );
   if (mappedHex) {
     const high = parseInt(mappedHex[1], 16);
     const low = parseInt(mappedHex[2], 16);
-    return isBlockedAddress(`${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`);
+    return isBlockedAddress(
+      `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`,
+    );
   }
   return BLOCKED.check(address, "ipv6");
 }
@@ -122,13 +128,32 @@ function safeWebUrl(value, base) {
 const isSafeWebUrl = (value) => parseWebUrl(value) !== null;
 
 /**
+ * A URL that is only stored and later rendered as an image or link (logo, avatar,
+ * message image). Empty is allowed. Otherwise: a plain http(s) URL, a same-site path
+ * ("/uploads/x.png", never protocol-relative "//host"), or a raster image data URL.
+ * javascript:, file:, SVG data URLs and the like are refused.
+ */
+const isSafeAssetUrl = (value) => {
+  if (value === undefined || value === null || value === "") return true;
+  if (typeof value !== "string" || value.length > 2 * 1024 * 1024) return false;
+  if (value.startsWith("/"))
+    return !value.startsWith("//") && !value.includes("\\");
+  if (/^data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+$/i.test(value))
+    return true;
+  return value.length <= MAX_URL_LENGTH && isSafeWebUrl(value);
+};
+
+/**
  * Throws if a URL the server is about to request is not allowed: a plain web URL whose
  * host is not an internal name or a blocked IP literal. Names that merely RESOLVE to a
  * blocked address are caught later, at connection time, by the lookup below.
  */
 function assertFetchableUrl(value, { isBlocked = isBlockedAddress } = {}) {
   const url = parseWebUrl(value);
-  if (!url) throw new Error("Blocked URL: only http(s) URLs without credentials are allowed");
+  if (!url)
+    throw new Error(
+      "Blocked URL: only http(s) URLs without credentials are allowed",
+    );
   const host = bareHost(url.hostname).toLowerCase();
   if (host === "localhost" || host.endsWith(".localhost")) {
     throw new Error("Blocked URL: loopback host name");
@@ -145,15 +170,22 @@ function assertFetchableUrl(value, { isBlocked = isBlockedAddress } = {}) {
  * socket then uses, so a name cannot pass a check and then connect somewhere else (DNS
  * rebinding). Literal IP hosts do not go through lookup; assertFetchableUrl covers them.
  */
-function createSafeLookup({ resolve = dns.lookup, isBlocked = isBlockedAddress } = {}) {
+function createSafeLookup({
+  resolve = dns.lookup,
+  isBlocked = isBlockedAddress,
+} = {}) {
   return (hostname, options, callback) => {
     const done = typeof options === "function" ? options : callback;
     const opts = typeof options === "function" ? {} : options || {};
     resolve(hostname, { ...opts, all: true }, (error, addresses) => {
       if (error) return done(error);
-      const list = Array.isArray(addresses) ? addresses : [{ address: addresses, family: net.isIP(addresses) }];
+      const list = Array.isArray(addresses)
+        ? addresses
+        : [{ address: addresses, family: net.isIP(addresses) }];
       if (list.length === 0 || list.some(({ address }) => isBlocked(address))) {
-        const blocked = new Error("Blocked URL: host resolves to an internal address");
+        const blocked = new Error(
+          "Blocked URL: host resolves to an internal address",
+        );
         blocked.code = "EBLOCKEDADDRESS";
         return done(blocked);
       }
@@ -176,7 +208,8 @@ function configuredProxyVariables(env = process.env) {
   const names = [];
   for (const name of PROXY_VARIABLES) {
     for (const variant of [name, name.toUpperCase()]) {
-      if (typeof env[variant] === "string" && env[variant].trim() !== "") names.push(variant);
+      if (typeof env[variant] === "string" && env[variant].trim() !== "")
+        names.push(variant);
     }
   }
   return names;
@@ -233,7 +266,9 @@ function createSafeFetchOptions({
       beforeRedirect: (options) => {
         // follow-redirects hands over the next hop as request options.
         assertNoProxy(env);
-        const next = options.href || `${options.protocol}//${options.hostname}${options.path || ""}`;
+        const next =
+          options.href ||
+          `${options.protocol}//${options.hostname}${options.path || ""}`;
         assertFetchableUrl(next, { isBlocked });
       },
     },
@@ -246,6 +281,7 @@ module.exports = {
   parseWebUrl,
   safeWebUrl,
   isSafeWebUrl,
+  isSafeAssetUrl,
   assertFetchableUrl,
   createSafeLookup,
   createSafeFetchOptions,

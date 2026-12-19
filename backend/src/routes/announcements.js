@@ -284,9 +284,28 @@ router.patch(
         }
         announcement.targetAudience = targetAudience;
       }
-      if (societyId !== undefined) {
-        announcement.societyId =
-          targetAudience === "SOCIETY" ? societyId : null;
+      if (societyId !== undefined || targetAudience !== undefined) {
+        // The society follows the (resulting) audience: only SOCIETY keeps one.
+        if (announcement.targetAudience !== "SOCIETY") {
+          announcement.societyId = null;
+        } else if (societyId !== undefined) {
+          announcement.societyId = societyId;
+        }
+        if (
+          announcement.targetAudience === "SOCIETY" &&
+          !announcement.societyId
+        ) {
+          return res.status(400).json({
+            success: false,
+            message:
+              "Society ID is required for society-specific announcements",
+          });
+        }
+        // Persist audience and society together, even when only one changed in
+        // this request, so an overlapping PATCH can never leave SOCIETY with no
+        // society (or another audience with a stale one).
+        announcement.markModified("targetAudience");
+        announcement.markModified("societyId");
       }
 
       // A non-administrator is held to the rules that apply when creating: no

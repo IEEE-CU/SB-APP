@@ -27,7 +27,7 @@
  *   - The child receives only an allowlist of OS variables (PATH, TEMP,
  *     USERPROFILE, ...). Everything else is dropped, notably:
  *       MONGODB_URI, JWT_*, ENABLE_CLUSTER, SCHEDULER_LEADER, WEB_CONCURRENCY,
- *       FRONTEND_URL, AZURE_*, GEMINI_*, EMAIL_*, SMTP_*, PDF_*, BACKUP_*,
+ *       FRONTEND_URL, GEMINI_*, EMAIL_*, SMTP_*, PDF_*, BACKUP_*,
  *       UPLOAD*, DB_*, TEST_*, NODE_OPTIONS, NODE_TLS_REJECT_UNAUTHORIZED
  *     so clustering, schedulers, external-service credentials, a custom TLS
  *     policy or preloaded modules cannot leak into the test process.
@@ -207,7 +207,7 @@ async function runLauncher() {
   const dropped = Object.keys(process.env)
     .filter((k) => !CHILD_ENV_ALLOWLIST.includes(k.toUpperCase()))
     .filter((k) =>
-      /^(MONGO|JWT|ENABLE_CLUSTER|SCHEDULER|WEB_CONCURRENCY|FRONTEND_URL|AZURE|GEMINI|EMAIL|SMTP|PDF|BACKUP|UPLOAD|DB_|TEST_|NODE_OPTIONS|NODE_TLS|PORT|NODE_ENV)/i.test(
+      /^(MONGO|JWT|ENABLE_CLUSTER|SCHEDULER|WEB_CONCURRENCY|FRONTEND_URL|GEMINI|EMAIL|SMTP|PDF|BACKUP|UPLOAD|DB_|TEST_|NODE_OPTIONS|NODE_TLS|PORT|NODE_ENV)/i.test(
         k,
       ),
     );
