@@ -1,27 +1,8 @@
-# IEEE Finance Pro — Agent Context & API Contract (v1)
-### Shared source of truth for Teams 1–5 · Coding Agent Instructions
+# SB-APP — API Contract (v1)
+### Shared source of truth for the backend and frontend · agent rules in Section 1
+
 
 ---
-
----
-
-## System Prompt Prefix (paste before every task you give your agent)
-
-```
-Before doing anything else, locate and read `agent.md` in this repository (root, or `/docs/agent.md`). Treat everything in it as binding project context that applies to all work in this repo, not just this one task:
-
-- Section 2 (Locked API Contract): every route you write or modify must match these envelopes, field names, status codes, and error codes exactly. Never invent an alternate shape.
-- Section 3 (RBAC integration): any route that touches protected data must import and apply `requirePermission` / `attachScope` from Team 5's middleware — never write your own inline role check.
-- Section 5 (Verification & Quality Gates): before you consider any task done, make sure it satisfies the pre-merge checklist — contract compliance, negative-path tests, RBAC matrix check if relevant, `/health` still passing.
-- Section 6 (Security Checkpoints): apply these by default on every route you touch — input validation, no mass assignment, no IDOR, rate limiting on auth-adjacent routes, no secrets or stack traces in responses — even if my task prompt below doesn't mention security explicitly.
-
-Now complete the task below, fully consistent with agent.md. If the task conflicts with anything in agent.md, or requires something agent.md doesn't cover (a new field, a new module, a new error code), stop and flag the conflict/gap to me before proceeding — do not silently resolve it by guessing, since other teams are working against the same file in parallel.
-
----
-TASK:
-[your actual task goes here]
-```
-
 
 ## 🤖 1. Instructions for Your Coding Agent (Claude, Cursor, Gemini, etc.)
 
