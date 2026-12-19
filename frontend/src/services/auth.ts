@@ -1,5 +1,5 @@
-import api from '@/lib/api';
-import type { ApiResponse } from '@/types/api';
+import api from "@/lib/api";
+import type { ApiResponse } from "@/types/api";
 
 export interface AuthResponse {
   token: string;
@@ -8,15 +8,15 @@ export interface AuthResponse {
 
 export const authService = {
   login: (email: string, password: string) =>
-    api.post<ApiResponse<AuthResponse>>('/auth/login', { email, password }),
+    api.post<ApiResponse<AuthResponse>>("/auth/login", { email, password }),
   register: (name: string, email: string, password: string) =>
-    api.post<ApiResponse<AuthResponse>>('/auth/register', {
+    api.post<ApiResponse<AuthResponse>>("/auth/register", {
       name,
       email,
       password,
     }),
   changePassword: (currentPassword: string, newPassword: string) =>
-    api.post<ApiResponse<{ token?: string } | null>>('/auth/change-password', {
+    api.post<ApiResponse<{ token?: string } | null>>("/auth/change-password", {
       currentPassword,
       newPassword,
     }),

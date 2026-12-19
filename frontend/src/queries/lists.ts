@@ -1,0 +1,244 @@
+import { useQuery } from "@tanstack/react-query";
+import { queryKey, staleTimeFor } from "@/lib/queryClient";
+import { useScope } from "./useScope";
+import { eventService } from "@/services/events";
+import { projectService } from "@/services/projects";
+import { reportService } from "@/services/reports";
+import { announcementService } from "@/services/announcements";
+import { societyService } from "@/services/societies";
+import { userService } from "@/services/users";
+import { appointmentService } from "@/services/appointments";
+import { calendarService } from "@/services/calendar";
+import { opportunityService } from "@/services/opportunities";
+
+/** Options every page can pass: `enabled: false` skips the request (permission not held). */
+export interface QueryOpts {
+  enabled?: boolean;
+}
+
+// Reads return the response body ({ data, meta }) so cached values are plain JSON.
+const body = <T>(res: { data: T }) => res.data;
+
+// ----- events -----
+export function useEventList(page = 1, limit = 20, opts: QueryOpts = {}) {
+  const { scope, enabled } = useScope();
+  return useQuery({
+    queryKey: queryKey("events", scope, "list", page, limit),
+    queryFn: ({ signal }) =>
+      eventService.getEvents(page, limit, signal).then(body),
+    enabled: enabled && (opts.enabled ?? true),
+    staleTime: staleTimeFor("events"),
+  });
+}
+export function useEventDetail(id: string | null | undefined) {
+  const { scope, enabled } = useScope();
+  return useQuery({
+    queryKey: queryKey("events", scope, "detail", id),
+    queryFn: ({ signal }) => eventService.getEvent(id!, signal).then(body),
+    enabled: enabled && !!id,
+    staleTime: staleTimeFor("events"),
+  });
+}
+
+// ----- projects -----
+export function useProjectList(page = 1, limit = 20, opts: QueryOpts = {}) {
+  const { scope, enabled } = useScope();
+  return useQuery({
+    queryKey: queryKey("projects", scope, "list", page, limit),
+    queryFn: ({ signal }) =>
+      projectService.getProjects(page, limit, signal).then(body),
+    enabled: enabled && (opts.enabled ?? true),
+    staleTime: staleTimeFor("projects"),
+  });
+}
+export function useProjectDetail(id: string | null | undefined) {
+  const { scope, enabled } = useScope();
+  return useQuery({
+    queryKey: queryKey("projects", scope, "detail", id),
+    queryFn: ({ signal }) => projectService.getProject(id!, signal).then(body),
+    enabled: enabled && !!id,
+    staleTime: staleTimeFor("projects"),
+  });
+}
+
+// ----- reports -----
+export function useReportList(page = 1, limit = 20, opts: QueryOpts = {}) {
+  const { scope, enabled } = useScope();
+  return useQuery({
+    queryKey: queryKey("reports", scope, "list", page, limit),
+    queryFn: ({ signal }) =>
+      reportService.getReports(page, limit, signal).then(body),
+    enabled: enabled && (opts.enabled ?? true),
+    staleTime: staleTimeFor("reports"),
+  });
+}
+export function useReportDetail(id: string | null | undefined) {
+  const { scope, enabled } = useScope();
+  return useQuery({
+    queryKey: queryKey("reports", scope, "detail", id),
+    queryFn: ({ signal }) => reportService.getReport(id!, signal).then(body),
+    enabled: enabled && !!id,
+    staleTime: staleTimeFor("reports"),
+  });
+}
+
+// ----- announcements -----
+export function useAnnouncementList(
+  page = 1,
+  limit = 20,
+  opts: QueryOpts = {},
+) {
+  const { scope, enabled } = useScope();
+  return useQuery({
+    queryKey: queryKey("announcements", scope, "list", page, limit),
+    queryFn: ({ signal }) =>
+      announcementService.getAnnouncements(page, limit, signal).then(body),
+    enabled: enabled && (opts.enabled ?? true),
+    staleTime: staleTimeFor("announcements"),
+  });
+}
+export function useAnnouncementDetail(id: string | null | undefined) {
+  const { scope, enabled } = useScope();
+  return useQuery({
+    queryKey: queryKey("announcements", scope, "detail", id),
+    queryFn: ({ signal }) =>
+      announcementService.getAnnouncement(id!, signal).then(body),
+    enabled: enabled && !!id,
+    staleTime: staleTimeFor("announcements"),
+  });
+}
+
+// ----- societies -----
+export function useSocietyList(
+  page = 1,
+  limit = 20,
+  includeInactive = false,
+  opts: QueryOpts = {},
+) {
+  const { scope, enabled } = useScope();
+  return useQuery({
+    queryKey: queryKey(
+      "societies",
+      scope,
+      "list",
+      page,
+      limit,
+      includeInactive,
+    ),
+    queryFn: ({ signal }) =>
+      societyService
+        .getSocieties(page, limit, includeInactive, signal)
+        .then(body),
+    enabled: enabled && (opts.enabled ?? true),
+    staleTime: staleTimeFor("societies"),
+  });
+}
+export function useSocietyDetail(id: string | null | undefined) {
+  const { scope, enabled } = useScope();
+  return useQuery({
+    queryKey: queryKey("societies", scope, "detail", id),
+    queryFn: ({ signal }) => societyService.getSociety(id!, signal).then(body),
+    enabled: enabled && !!id,
+    staleTime: staleTimeFor("societies"),
+  });
+}
+export function useSocietyTerms(id: string | null | undefined) {
+  const { scope, enabled } = useScope();
+  return useQuery({
+    queryKey: queryKey("societies", scope, "terms", id),
+    queryFn: ({ signal }) =>
+      societyService.getSocietyTerms(id!, signal).then(body),
+    enabled: enabled && !!id,
+    staleTime: staleTimeFor("societies"),
+  });
+}
+
+// ----- users, roles, appointments -----
+export function useUserList(page = 1, limit = 20, opts: QueryOpts = {}) {
+  const { scope, enabled } = useScope();
+  return useQuery({
+    queryKey: queryKey("users", scope, "list", page, limit),
+    queryFn: ({ signal }) =>
+      userService.getUsers(page, limit, signal).then(body),
+    enabled: enabled && (opts.enabled ?? true),
+    staleTime: staleTimeFor("users"),
+  });
+}
+export function useUserDetail(id: string | null | undefined) {
+  const { scope, enabled } = useScope();
+  return useQuery({
+    queryKey: queryKey("users", scope, "detail", id),
+    queryFn: ({ signal }) => userService.getUser(id!, signal).then(body),
+    enabled: enabled && !!id,
+    staleTime: staleTimeFor("users"),
+  });
+}
+export function useUserRoles(opts: QueryOpts = {}) {
+  const { scope, enabled } = useScope();
+  return useQuery({
+    queryKey: queryKey("users", scope, "roles-assigned"),
+    queryFn: ({ signal }) => userService.getUserRoles(signal).then(body),
+    enabled: enabled && (opts.enabled ?? true),
+    staleTime: staleTimeFor("users"),
+  });
+}
+export function useRoleDefinitions(limit = 100, opts: QueryOpts = {}) {
+  const { scope, enabled } = useScope();
+  return useQuery({
+    queryKey: queryKey("roles", scope, "list", limit),
+    queryFn: ({ signal }) => userService.getRoles(limit, signal).then(body),
+    enabled: enabled && (opts.enabled ?? true),
+    staleTime: staleTimeFor("roles"),
+  });
+}
+export function useAppointments(
+  societyId?: string | null,
+  opts: QueryOpts = {},
+) {
+  const { scope, enabled } = useScope();
+  return useQuery({
+    queryKey: queryKey("appointments", scope, "list", societyId ?? null),
+    queryFn: ({ signal }) =>
+      appointmentService.list(societyId, signal).then(body),
+    enabled: enabled && (opts.enabled ?? true),
+    staleTime: staleTimeFor("appointments"),
+  });
+}
+
+// ----- calendar, opportunities -----
+export function useCalendarEvents(
+  start?: string,
+  end?: string,
+  societyId?: string,
+  opts: QueryOpts = {},
+) {
+  const { scope, enabled } = useScope();
+  return useQuery({
+    queryKey: queryKey("calendar", scope, "unified", start, end, societyId),
+    queryFn: ({ signal }) =>
+      calendarService
+        .getUnifiedEvents(start, end, societyId, signal)
+        .then(body),
+    enabled: enabled && (opts.enabled ?? true),
+    staleTime: staleTimeFor("calendar"),
+  });
+}
+export function useOpportunitySocieties() {
+  const { scope, enabled } = useScope();
+  return useQuery({
+    queryKey: queryKey("opportunities", scope, "societies"),
+    queryFn: ({ signal }) => opportunityService.getSocieties(signal).then(body),
+    enabled: enabled,
+    staleTime: staleTimeFor("opportunities"),
+  });
+}
+export function useOpportunities(society: string | null | undefined) {
+  const { scope, enabled } = useScope();
+  return useQuery({
+    queryKey: queryKey("opportunities", scope, "list", society),
+    queryFn: ({ signal }) =>
+      opportunityService.getOpportunities(society!, signal).then(body),
+    enabled: enabled && !!society,
+    staleTime: staleTimeFor("opportunities"),
+  });
+}

@@ -33,12 +33,17 @@ export interface InviteUserResponse {
 }
 
 export const userService = {
-  getUsers: (page = 1, limit = 20) =>
-    api.get<PaginatedResponse<User>>("/users", { params: { page, limit } }),
-  getUser: (id: string) => api.get<ApiResponse<User>>(`/users/${id}`),
+  getUsers: (page = 1, limit = 20, signal?: AbortSignal) =>
+    api.get<PaginatedResponse<User>>("/users", {
+      params: { page, limit },
+      signal,
+    }),
+  getUser: (id: string, signal?: AbortSignal) =>
+    api.get<ApiResponse<User>>(`/users/${id}`, { signal }),
   updateUser: (id: string, data: Partial<Pick<User, "name" | "avatarUrl">>) =>
     api.patch<ApiResponse<User>>(`/users/${id}`, data),
-  getUserRoles: () => api.get<ApiResponse<UserRoleEntry[]>>("/user-roles"),
+  getUserRoles: (signal?: AbortSignal) =>
+    api.get<ApiResponse<UserRoleEntry[]>>("/user-roles", { signal }),
   assignUserRole: (
     userId: string,
     data: { role: string; societyId?: string | null },
@@ -46,9 +51,10 @@ export const userService = {
     api.put<
       ApiResponse<{ id: string; role: string; societyId: string | null }>
     >(`/user-roles/${userId}`, data),
-  getRoles: (limit = 100) =>
+  getRoles: (limit = 100, signal?: AbortSignal) =>
     api.get<PaginatedResponse<RoleDefinition>>("/roles", {
       params: { page: 1, limit },
+      signal,
     }),
   inviteUser: (data: { name: string; email: string; password: string }) =>
     api.post<ApiResponse<InviteUserResponse>>("/auth/register", data),

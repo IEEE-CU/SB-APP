@@ -14,12 +14,13 @@ export interface AnnouncementPayload extends Pick<
 }
 
 export const announcementService = {
-  getAnnouncements: (page = 1, limit = 20) =>
+  getAnnouncements: (page = 1, limit = 20, signal?: AbortSignal) =>
     api.get<PaginatedResponse<Announcement>>("/announcements", {
       params: { page, limit },
+      signal,
     }),
-  getAnnouncement: (id: string) =>
-    api.get<ApiResponse<Announcement>>(`/announcements/${id}`),
+  getAnnouncement: (id: string, signal?: AbortSignal) =>
+    api.get<ApiResponse<Announcement>>(`/announcements/${id}`, { signal }),
   // The backend requires targetAudience, and a societyId for SOCIETY; it decides who
   // may use which audience.
   createAnnouncement: (data: AnnouncementPayload) =>

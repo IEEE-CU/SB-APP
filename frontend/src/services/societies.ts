@@ -11,15 +11,22 @@ export interface SaveSocietyPayload {
 }
 
 export const societyService = {
-  getSocieties: (page = 1, limit = 20, includeInactive = false) =>
+  getSocieties: (
+    page = 1,
+    limit = 20,
+    includeInactive = false,
+    signal?: AbortSignal,
+  ) =>
     api.get<PaginatedResponse<Society>>("/societies", {
       params: {
         page,
         limit,
         ...(includeInactive ? { includeInactive: true } : {}),
       },
+      signal,
     }),
-  getSociety: (id: string) => api.get<ApiResponse<Society>>(`/societies/${id}`),
+  getSociety: (id: string, signal?: AbortSignal) =>
+    api.get<ApiResponse<Society>>(`/societies/${id}`, { signal }),
   createSociety: (data: SaveSocietyPayload) =>
     api.post<ApiResponse<Society>>("/societies", data),
   updateSociety: (id: string, data: Partial<SaveSocietyPayload>) =>
@@ -28,8 +35,8 @@ export const societyService = {
     api.patch<ApiResponse<Society>>(`/societies/${id}/retire`),
   restoreSociety: (id: string) =>
     api.patch<ApiResponse<Society>>(`/societies/${id}/restore`),
-  getSocietyTerms: (societyId: string) =>
-    api.get<ApiResponse<any[]>>(`/societies/${societyId}/terms`),
+  getSocietyTerms: (societyId: string, signal?: AbortSignal) =>
+    api.get<ApiResponse<any[]>>(`/societies/${societyId}/terms`, { signal }),
   createSocietyTerm: (societyId: string, data: any) =>
     api.post<ApiResponse<any>>(`/societies/${societyId}/terms`, data),
   updateHandoverChecklist: (societyId: string, termId: string, data: any) =>

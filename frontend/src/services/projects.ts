@@ -7,11 +7,13 @@ import type {
 } from "@/types/models";
 
 export const projectService = {
-  getProjects: (page = 1, limit = 20) =>
+  getProjects: (page = 1, limit = 20, signal?: AbortSignal) =>
     api.get<PaginatedResponse<Project>>("/projects", {
       params: { page, limit },
+      signal,
     }),
-  getProject: (id: string) => api.get<ApiResponse<Project>>(`/projects/${id}`),
+  getProject: (id: string, signal?: AbortSignal) =>
+    api.get<ApiResponse<Project>>(`/projects/${id}`, { signal }),
   createProject: (data: CreateProjectPayload) =>
     api.post<ApiResponse<Project>>("/projects", data),
   updateProject: (id: string, data: UpdateProjectPayload) =>
