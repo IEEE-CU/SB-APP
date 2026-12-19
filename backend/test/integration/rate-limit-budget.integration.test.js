@@ -1,7 +1,8 @@
 "use strict";
 
 /**
- * AUD-034: what spends the general rate-limit quota (300 requests / 15 minutes per address).
+ * AUD-034: what spends the general rate-limit quota (signed-in requests: per account;
+ * anonymous requests: per address, with a lower ceiling).
  *
  * The measurement behind this file: normal browsing is cheap (a login plus the dashboard is
  * ~10 requests in a production build, each further page 1-2), and the quota was only ever
@@ -13,11 +14,12 @@
  *     costs exactly 1;
  *   - a CORS preflight and Socket.IO transport traffic cost nothing, so realtime
  *     (re)connection never spends the API quota;
- *   - the counter belongs to the address, not the user: different users on one address spend
- *     the same quota.
+ *   - a signed-in request is counted against its account, not the shared address: two users on
+ *     one address (a college network) do not spend each other's quota, and neither spends the
+ *     anonymous quota of that address.
  *
  * Each measurement reads RateLimit-Remaining from /health before and after the action (the
- * read itself costs 1). Needs a running harness: TEST_BASE_URL + TEST_READY_FILE.
+ * read itself costs 1), with the same credentials as the bucket being measured. Needs a running harness: TEST_BASE_URL + TEST_READY_FILE.
  */
 
 const { test, describe, before } = require("node:test");
@@ -33,17 +35,20 @@ const ORIGIN = "http://localhost:5173";
 let tokenA;
 let tokenB;
 
-const remaining = async () => {
-  const res = await fetch(`${target.baseUrl}/api/v1/health`);
+const remaining = async (token) => {
+  const res = await fetch(
+    `${target.baseUrl}/api/v1/health`,
+    token ? { headers: { Authorization: `Bearer ${token}` } } : undefined,
+  );
   assert.equal(res.status, 200);
   return Number(res.headers.get("ratelimit-remaining"));
 };
 
 // Requests the action spent, excluding the two /health reads around it.
-async function spent(action) {
-  const before = await remaining();
+async function spent(action, token) {
+  const before = await remaining(token);
   await action();
-  const after = await remaining();
+  const after = await remaining(token);
   return before - after - 1;
 }
 
@@ -54,14 +59,31 @@ before(async () => {
 
 describe("what costs one request", () => {
   test("health, anonymous and authenticated requests, and an unknown path", async () => {
-    assert.equal(await spent(() => fetch(`${target.baseUrl}/api/v1/health`)), 1);
-    assert.equal(await spent(() => fetch(`${target.baseUrl}/api/v1/channels`)), 1, "anonymous 401");
     assert.equal(
-      await spent(() => fetch(`${target.baseUrl}/api/v1/channels`, { headers: { Authorization: `Bearer ${tokenA}` } })),
+      await spent(() => fetch(`${target.baseUrl}/api/v1/health`)),
       1,
-      "authenticated 200",
     );
-    assert.equal(await spent(() => fetch(`${target.baseUrl}/api/v1/no-such-route`)), 1, "404");
+    assert.equal(
+      await spent(() => fetch(`${target.baseUrl}/api/v1/channels`)),
+      1,
+      "anonymous 401",
+    );
+    assert.equal(
+      await spent(
+        () =>
+          fetch(`${target.baseUrl}/api/v1/channels`, {
+            headers: { Authorization: `Bearer ${tokenA}` },
+          }),
+        tokenA,
+      ),
+      1,
+      "authenticated 200 (account bucket)",
+    );
+    assert.equal(
+      await spent(() => fetch(`${target.baseUrl}/api/v1/no-such-route`)),
+      1,
+      "404",
+    );
   });
 
   test("a successful login", async () => {
@@ -69,7 +91,10 @@ describe("what costs one request", () => {
       fetch(`${target.baseUrl}/api/v1/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: USERS.memberA.email, password: TEST_PASSWORD }),
+        body: JSON.stringify({
+          email: USERS.memberA.email,
+          password: TEST_PASSWORD,
+        }),
       });
 
     let status;
@@ -89,7 +114,11 @@ describe("what costs nothing", () => {
       status = (
         await fetch(`${target.baseUrl}/api/v1/channels`, {
           method: "OPTIONS",
-          headers: { Origin: ORIGIN, "Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "authorization" },
+          headers: {
+            Origin: ORIGIN,
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "authorization",
+          },
         })
       ).status;
     });
@@ -102,7 +131,9 @@ describe("what costs nothing", () => {
     let status;
     const cost = await spent(async () => {
       for (let i = 0; i < 5; i += 1) {
-        status = (await fetch(`${target.baseUrl}/socket.io/?EIO=4&transport=polling`)).status;
+        status = (
+          await fetch(`${target.baseUrl}/socket.io/?EIO=4&transport=polling`)
+        ).status;
       }
     });
 
@@ -112,16 +143,32 @@ describe("what costs nothing", () => {
 });
 
 describe("whose quota it is", () => {
-  test("different users on one address spend the same counter", async () => {
-    const asA = () => fetch(`${target.baseUrl}/api/v1/channels`, { headers: { Authorization: `Bearer ${tokenA}` } });
-    const asB = () => fetch(`${target.baseUrl}/api/v1/channels`, { headers: { Authorization: `Bearer ${tokenB}` } });
+  test("signed-in requests spend the account's counter, not the address's or another account's", async () => {
+    const asA = () =>
+      fetch(`${target.baseUrl}/api/v1/channels`, {
+        headers: { Authorization: `Bearer ${tokenA}` },
+      });
 
-    const cost = await spent(async () => {
+    const beforeAnon = await remaining();
+    const beforeB = await remaining(tokenB);
+    const costA = await spent(async () => {
       await asA();
-      await asB();
       await asA();
-    });
+      await asA();
+    }, tokenA);
+    const afterAnon = await remaining();
+    const afterB = await remaining(tokenB);
 
-    assert.equal(cost, 3);
+    assert.equal(costA, 3, "account A spent 3");
+    assert.equal(
+      beforeAnon - afterAnon,
+      1,
+      "anonymous counter only paid for its own /health read",
+    );
+    assert.equal(
+      beforeB - afterB,
+      1,
+      "account B only paid for its own /health read",
+    );
   });
 });
