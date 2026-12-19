@@ -22,6 +22,16 @@ Placeholders that exist in the code on purpose, plus follow-ups from the audits.
 | Authenticated streaming upload endpoint | Current multer memory upload caps at 10 MB. Needed for big files. |
 | Real MongoDB plus Garage run | Only tested with in-memory Mongo. |
 
+## Scaling and caching: what is done and what is not
+
+Done: with `REDIS_URL` set, rate-limit counters, the Socket.IO adapter, permission-cache invalidation and the nightly scrape lock are shared between instances. Without it the app runs as before on one process.
+
+| Item | Notes |
+| --- | --- |
+| Presence, typing and notification delivery | `services/presenceService.js` keeps `userSockets` and `socketUserMap` in process memory and scans local rooms. Until this moves to Redis or adapter-aware calls (`fetchSockets`, rooms per user), `ENABLE_CLUSTER` and running more than one backend instance stay unsupported. |
+| TanStack Query migration (frontend) | Separate, planned piece of work, not started. Replaces the hand-written `lib/apiCache.ts`: per-query stale time, request dedupe, key-based invalidation after writes, retries. Touches every page that fetches data, so migrate one page at a time, starting with the dashboard and lists, then delete `apiCache.ts`. Estimate 2 to 3 days. |
+| Redis failure behaviour | Rate limits fail open (requests pass) when Redis is down. Decide if login limits should fail closed instead. |
+
 ## Built but not wired in (kept on purpose)
 
 These components exist in `frontend/src/` but no route or component imports them yet. They were kept so nobody rebuilds them from scratch.

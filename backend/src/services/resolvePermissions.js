@@ -6,6 +6,7 @@ const Permission = require("../models/Permission");
 const { TtlCache } = require("../utils/cache");
 const requestContext = require("../utils/requestContext");
 const { selectAppointment } = require("./appointments");
+const { onInvalidate, publishInvalidate } = require("../utils/invalidationBus");
 
 const CACHE_TTL_MS = 10000; // 10 seconds
 const cache = new TtlCache(CACHE_TTL_MS);
@@ -142,6 +143,13 @@ async function resolvePermissions(userId, bypassCache = false) {
  * Set cache entry
  */
 let invalidations = 0;
+
+// Another backend instance changed a role or appointment: drop the same entries here.
+onInvalidate("permissions", ({ userIds, all }) => {
+  invalidations += 1;
+  if (all) cache.clear();
+  else (userIds || []).forEach((id) => cache.invalidatePrefix(`${id}|`));
+});
 function setCache(key, data, generation) {
   if (generation !== invalidations) return; // invalidated mid-read: do not cache
   cache.set(key, data);
@@ -157,8 +165,10 @@ function invalidateCache(userId) {
   invalidations += 1;
   if (userId) {
     cache.invalidatePrefix(`${userId}|`);
+    publishInvalidate("permissions", { userIds: [String(userId)] });
   } else {
     cache.clear();
+    publishInvalidate("permissions", { all: true });
   }
 }
 
@@ -175,6 +185,7 @@ async function invalidateCacheForRole(roleId) {
   if (mongoose.connection.readyState === 1) {
     const appointed = await Appointment.distinct("user", { role: roleId });
     appointed.forEach((user) => cache.invalidatePrefix(`${user}|`));
+    publishInvalidate("permissions", { userIds: appointed.map(String) });
   }
 }
 

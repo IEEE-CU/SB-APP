@@ -18,6 +18,18 @@ services:
       timeout: 5s
       retries: 10
 
+  # Optional. Shared rate-limit counters, Socket.IO adapter, cache invalidation and the cron lock.
+  # Holds nothing that cannot be rebuilt, so no persistence. Set REDIS_URL to use it.
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "volatile-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   backend:
     image: sb-app-backend:latest
     build:
@@ -27,6 +39,8 @@ services:
     depends_on:
       mongo:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     environment:
       NODE_ENV: production
       PORT: 5000
@@ -35,6 +49,7 @@ services:
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-8h}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       TRUST_PROXY: 1
+      REDIS_URL: redis://redis:6379
       ENABLE_CLUSTER: "false"
     volumes:
       - ./backups:/app/backups

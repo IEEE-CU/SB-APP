@@ -18,6 +18,8 @@ interface AuthState {
   logout: () => void;
   replaceToken: (token: string) => void;
   fetchPermissions: () => Promise<void>;
+  /** Internal: the actual request. Call fetchPermissions instead. */
+  _loadPermissions: () => Promise<void>;
   getAccessLevel: (module: string) => AccessLevel;
   updateUserProfile: (data: Partial<User>) => void;
 }
@@ -30,6 +32,12 @@ const safeParseJSON = <T>(key: string, fallback: T): T => {
     return fallback;
   }
 };
+
+// Keyed by the active society: switching society must not reuse a request made for the old one.
+let permissionsInFlight: {
+  unit: string | null;
+  promise: Promise<void>;
+} | null = null;
 
 export const useAuthStore = create<AuthState>((set, get) => ({
   token: localStorage.getItem("token"),
@@ -92,7 +100,21 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     reconnectSocket();
   },
 
-  fetchPermissions: async () => {
+  // The route guard, society switcher and StrictMode can all ask at once; share one request.
+  fetchPermissions: () => {
+    const unit = useSocietyStore.getState().activeSocietyId;
+    if (permissionsInFlight?.unit === unit) return permissionsInFlight.promise;
+    const promise = get()
+      ._loadPermissions()
+      .finally(() => {
+        if (permissionsInFlight?.promise === promise)
+          permissionsInFlight = null;
+      });
+    permissionsInFlight = { unit, promise };
+    return promise;
+  },
+
+  _loadPermissions: async () => {
     try {
       const res = await api.get("/user/permissions");
       const {

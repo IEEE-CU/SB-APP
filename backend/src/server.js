@@ -36,8 +36,12 @@ try {
   process.exit(1);
 }
 if (clusterRequested) {
-  console.error(" ENABLE_CLUSTER=true is not supported: realtime delivery, presence and rate limits are per process.");
-  console.error("   Run a single process (leave ENABLE_CLUSTER unset or false).");
+  console.error(
+    " ENABLE_CLUSTER=true is not supported: realtime delivery, presence and rate limits are per process.",
+  );
+  console.error(
+    "   Run a single process (leave ENABLE_CLUSTER unset or false).",
+  );
   process.exit(1);
 }
 
@@ -46,7 +50,9 @@ if (clusterRequested) {
 const { parseTrustProxy } = require("./config/trustProxy");
 let trustProxy;
 try {
-  trustProxy = parseTrustProxy(process.env.TRUST_PROXY, { production: process.env.NODE_ENV === "production" });
+  trustProxy = parseTrustProxy(process.env.TRUST_PROXY, {
+    production: process.env.NODE_ENV === "production",
+  });
 } catch (error) {
   console.error(` ${error.message}`);
   process.exit(1);
@@ -140,7 +146,7 @@ function startServer() {
   }
 
   // API Routes
-  app.use("/api/v1", routes);
+  app.use("/api/v1", require("./middleware/cacheHeaders"), routes);
 
   // Root endpoint
   app.get("/", (req, res) => {
@@ -191,6 +197,16 @@ function startServer() {
   // must still exist, as in the REST `authenticate` middleware)
   io.use(authenticateSocket);
 
+  // With REDIS_URL set, events emitted on one backend instance also reach sockets connected
+  // to the others.
+  {
+    const { duplicateRedis, getRedis } = require("./config/redis");
+    const { createAdapter } = require("@socket.io/redis-adapter");
+    const pub = getRedis();
+    const sub = duplicateRedis("socket-adapter");
+    if (pub && sub) io.adapter(createAdapter(pub, sub));
+  }
+
   // Make io accessible in express application
   app.set("io", io);
 
@@ -203,9 +219,13 @@ function startServer() {
     const cron = require("node-cron");
     const { scrapeAllSocieties } = require("./services/opportunityScraper");
 
+    const { runExclusive } = require("./utils/redisLock");
+
+    // runExclusive: with several instances only one of them scrapes.
     cron.schedule("0 3 * * *", () => {
       console.log("Running scheduled IEEE opportunities scrape...");
-      scrapeAllSocieties()
+      runExclusive("opportunities-scrape", 3600, () => scrapeAllSocieties())
+        .then((results) => results ?? [])
         .then((results) => {
           const total = results.reduce((sum, r) => sum + r.items.length, 0);
           console.log(

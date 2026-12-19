@@ -1,7 +1,7 @@
 /**
- * A minimal, dependency-free TTL cache. The app runs as a single process
- * by design (see config/clusterMode.js), so an in-process Map is sufficient -
- * no external cache store is needed.
+ * A minimal, dependency-free in-process TTL cache. Entries are per instance; when REDIS_URL is
+ * set, callers that must stay consistent across instances (see services/resolvePermissions.js)
+ * tell the other instances to drop their copies through utils/invalidationBus.js.
  */
 class TtlCache {
   constructor(defaultTtlMs) {
