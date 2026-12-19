@@ -41,5 +41,13 @@
     "backend/**/*.{js,ts}": [
       "npx prettier --write --ignore-unknown"
     ]
+  },
+  "overrides": {
+    "css-select": {
+      "css-what": "8.1.0"
+    },
+    "cheerio-select": {
+      "css-what": "8.1.0"
+    }
   }
 }
