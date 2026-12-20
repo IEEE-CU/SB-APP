@@ -1,4 +1,8 @@
-import { QueryClient } from "@tanstack/react-query";
+import { QueryCache, QueryClient } from "@tanstack/react-query";
+import {
+  describeBackgroundFailure,
+  type BackgroundFailure,
+} from "./queryErrors.ts";
 
 // Server-state cache for REST reads (TanStack Query). Live data (chat messages, presence,
 // notifications) stays on sockets and is not cached here.
@@ -54,10 +58,36 @@ export function shouldRetry(failureCount: number, error: unknown): boolean {
 export const retryDelay = (attempt: number) =>
   Math.min(1000 * 2 ** attempt, 4000);
 
+type FailureHandler = (failure: BackgroundFailure) => void;
+let failureHandler: FailureHandler | null = null;
+
+/** The app registers how failures are shown (a toast); tests leave it unset or set a spy. */
+export function setBackgroundFailureHandler(handler: FailureHandler | null) {
+  failureHandler = handler;
+}
+
+/**
+ * Only a failed refresh of data already held is reported here. A query that has no data yet
+ * shows its own error state on the page, so a toast on top would say the same thing twice.
+ */
+export function reportBackgroundFailure(
+  error: unknown,
+  hasData: boolean,
+  online = typeof navigator === "undefined" ? true : navigator.onLine,
+) {
+  if (!hasData || !failureHandler) return;
+  const failure = describeBackgroundFailure(error, online);
+  if (failure) failureHandler(failure);
+}
+
 export function createQueryClient(
   overrides: { retryDelay?: (attempt: number) => number } = {},
 ) {
   return new QueryClient({
+    queryCache: new QueryCache({
+      onError: (error, query) =>
+        reportBackgroundFailure(error, query.state.data !== undefined),
+    }),
     defaultOptions: {
       queries: {
         staleTime: STALE_TIME_MS,

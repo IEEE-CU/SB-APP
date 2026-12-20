@@ -3,6 +3,9 @@ import { applyRateLimitMessage } from "./rateLimit";
 import { useSocietyStore } from "@/store/societyStore";
 import { clearQueryCache } from "./queryClient";
 
+/** Set when a 401 ends a session; the sign-in page shows it once and clears it. */
+export const SESSION_EXPIRED_KEY = "session-expired";
+
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || "/api/v1",
 });
@@ -20,7 +23,10 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (res) => res,
   (err) => {
-    if (err.response?.status === 401) {
+    // A 401 with no stored token is a failed sign-in (wrong password): leave it to the form.
+    // With a token it means the session ended, so reset and tell the sign-in page why.
+    if (err.response?.status === 401 && localStorage.getItem("token")) {
+      sessionStorage.setItem(SESSION_EXPIRED_KEY, "1");
       localStorage.removeItem("token");
       useSocietyStore.getState().reset();
       clearQueryCache();

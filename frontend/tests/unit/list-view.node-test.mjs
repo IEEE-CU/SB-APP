@@ -62,3 +62,30 @@ test("reload triggers a refetch", () => {
   v.reload();
   assert.equal(n, 1);
 });
+
+test("a refresh that fails transiently keeps the rows and shows no error", () => {
+  const data = { data: [{ id: "1" }] };
+  for (const error of [new Error("offline"), { response: { status: 500 } }]) {
+    const v = listView(q({ data, isError: true, error }), 1, 20, "x");
+    assert.equal(v.error, null);
+    assert.equal(v.rows.length, 1);
+  }
+});
+
+test("a first load that fails, or a refresh that fails with 403/404, shows the error", () => {
+  const data = { data: [{ id: "1" }] };
+  assert.ok(
+    listView(q({ isError: true, error: new Error("offline") }), 1, 20, "x")
+      .error,
+  );
+  for (const status of [403, 404, 400]) {
+    assert.ok(
+      listView(
+        q({ data, isError: true, error: { response: { status } } }),
+        1,
+        20,
+        "x",
+      ).error,
+    );
+  }
+});

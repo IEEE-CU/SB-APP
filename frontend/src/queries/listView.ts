@@ -1,4 +1,5 @@
 import { extractServerError } from "../lib/format.ts";
+import { isTransientFailure } from "../lib/queryErrors.ts";
 import type { PaginationMeta } from "@/types/api";
 
 interface ListQueryLike<T> {
@@ -34,9 +35,12 @@ export function listView<T>(
     meta,
     loading: query.isLoading,
     stale: query.isPlaceholderData === true,
-    error: query.isError
-      ? extractServerError(query.error, errorFallback)
-      : null,
+    // A refresh that fails for a transient reason keeps the rows (a toast explains, see
+    // queryErrors). A first load, or a failure that says the rows are wrong, shows the error.
+    error:
+      query.isError && !(rows.length > 0 && isTransientFailure(query.error))
+        ? extractServerError(query.error, errorFallback)
+        : null,
     reload: () => void query.refetch(),
   };
 }
