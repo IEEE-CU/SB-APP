@@ -12,6 +12,11 @@ import {
   storedToken,
   watchApi,
   watchWire,
+  api,
+  connectTokens,
+  fixtureToken,
+  joinPackets,
+  target,
 } from "./support";
 
 const stamp = () => `cache-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
@@ -93,5 +98,111 @@ test.describe("channels and messages through the cache", () => {
     await expect(
       page.getByRole("link", { name: new RegExp(name) }).first(),
     ).toBeVisible({ timeout: 20_000 });
+  });
+});
+
+test.describe("society switch and reconnect", () => {
+  test("switching society shows only that society's channels, never the other's", async ({
+    page,
+  }) => {
+    const user = await disposableAdmin("switch");
+    await signIn(page, user.email, OLD_PASSWORD);
+    const admin = await fixtureToken("admin");
+    const { A, B } = target.ready.fixtures.societies;
+    const tag = `${Date.now() % 100000}`;
+    const nameA = `only-a-${tag}`;
+    const nameB = `only-b-${tag}`;
+    for (const [name, societyId] of [
+      [nameA, A.id],
+      [nameB, B.id],
+    ] as const) {
+      const res = await api("POST", "/channels", admin, {
+        name,
+        type: "chat",
+        societyId,
+      });
+      expect(res.status, res.text).toBe(201);
+    }
+
+    await page.goto("/dashboard");
+    const watch = watchApi(page);
+    const sidebar = page.getByRole("complementary");
+    const pick = async (shortName: string) => {
+      await sidebar
+        .getByRole("button", { name: /All units|ITA|ITB/ })
+        .first()
+        .click();
+      await page
+        .getByRole("button", { name: new RegExp(`${shortName}$`) })
+        .click();
+    };
+
+    await pick("ITA");
+    await expect(
+      sidebar.getByRole("link", { name: new RegExp(nameA) }),
+    ).toBeVisible({ timeout: 20_000 });
+    await expect(
+      sidebar.getByRole("link", { name: new RegExp(nameB) }),
+    ).toHaveCount(0);
+
+    await pick("ITB");
+    await expect(
+      sidebar.getByRole("link", { name: new RegExp(nameB) }),
+    ).toBeVisible({ timeout: 20_000 });
+    await expect(
+      sidebar.getByRole("link", { name: new RegExp(nameA) }),
+    ).toHaveCount(0);
+
+    // switching back is answered from the cache: A's channel is back with no loading flash
+    await pick("ITA");
+    await expect(
+      sidebar.getByRole("link", { name: new RegExp(nameA) }),
+    ).toBeVisible({ timeout: 5_000 });
+    await expect(
+      sidebar.getByRole("link", { name: new RegExp(nameB) }),
+    ).toHaveCount(0);
+
+    const asked = watch.requests.filter(
+      (r) => r.method === "GET" && r.path.endsWith("/channels"),
+    ).length;
+    expect(
+      asked,
+      "one channel list request per society at most while switching",
+    ).toBeLessThanOrEqual(4);
+  });
+
+  test("a message sent while the connection was down is there after it reconnects", async ({
+    page,
+  }) => {
+    const user = await disposableAdmin("offline-gap");
+    const wire = await watchWire(page);
+    await signIn(page, user.email, OLD_PASSWORD);
+    const list = await api(
+      "GET",
+      "/channels",
+      (await storedToken(page)) as string,
+    );
+    const channelId = list.json.data.find(
+      (c: { name: string }) => c.name === "general",
+    ).id as string;
+    await page.goto("/channels/general");
+    await expect
+      .poll(() => connectTokens(wire).length, { timeout: 20_000 })
+      .toBeGreaterThan(0);
+    await expect
+      .poll(() => joinPackets(wire).some((p) => p.includes(channelId)), {
+        timeout: 20_000,
+      })
+      .toBe(true);
+
+    await page.context().setOffline(true);
+    await expect
+      .poll(() => wire.sockets.at(-1)?.closed, { timeout: 20_000 })
+      .toBe(true);
+    const text = stamp();
+    await postChannelMessage(channelId, text); // the server never sends this one to the closed socket
+    await page.context().setOffline(false);
+
+    await expect(page.getByText(text)).toHaveCount(1, { timeout: 30_000 });
   });
 });

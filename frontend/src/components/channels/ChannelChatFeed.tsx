@@ -10,7 +10,7 @@ import { Message } from "@/types/models";
 import { connectSocket, getSocket } from "@/lib/socket";
 import { useAuthStore } from "@/store/authStore";
 import { normalizeMessage, normalizeMessages } from "@/lib/messageContract";
-import { rejoinOnConnect } from "@/lib/socketRejoin";
+import { rejoinOnConnect, refreshOnReconnect } from "@/lib/socketRejoin";
 import { channelsService } from "@/services/channels";
 import { useChannelMessages } from "@/queries/channels";
 import { useScope } from "@/queries/useScope";
@@ -85,6 +85,11 @@ export default function ChannelChatFeed({
       socket.emit("channel:join", { channelId }),
     );
 
+    // messages sent while the connection was down are never replayed: read the channel again
+    const stopRefresh = refreshOnReconnect(socket, () => {
+      void client.invalidateQueries({ queryKey: messagesKey });
+    });
+
     const handleNewMessage = (raw: unknown) => {
       const msg = normalizeMessage(raw) as MessageWithThread | null;
       if (msg && msg.channelId === channelId && !msg.parentId) {
@@ -123,6 +128,7 @@ export default function ChannelChatFeed({
 
     return () => {
       stopRejoin();
+      stopRefresh();
       socket.emit("channel:leave", { channelId });
       socket.off("message:new", handleNewMessage);
       socket.off("message:reply", handleReplyEvent);
