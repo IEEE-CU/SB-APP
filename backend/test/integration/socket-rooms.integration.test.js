@@ -34,7 +34,11 @@ async function connectAs(userKey) {
   const result = await tracker.connect(target.baseUrl, {
     token: await session.tokenFor(userKey),
   });
-  assert.equal(result.ok, true, `${userKey} could not connect: ${result.error}`);
+  assert.equal(
+    result.ok,
+    true,
+    `${userKey} could not connect: ${result.error}`,
+  );
   return result.client;
 }
 
@@ -44,10 +48,19 @@ let counter = 0;
 const unique = (label) => `${label} #${++counter} ${Date.now()}`;
 
 async function postChannelMessage(userKey, channelId, text) {
-  const res = await session.request(userKey, "POST", `/channels/${channelId}/messages`, {
-    body: { body: text },
-  });
-  assert.equal(res.status, 201, `message post failed: ${res.text.slice(0, 160)}`);
+  const res = await session.request(
+    userKey,
+    "POST",
+    `/channels/${channelId}/messages`,
+    {
+      body: { body: text },
+    },
+  );
+  assert.equal(
+    res.status,
+    201,
+    `message post failed: ${res.text.slice(0, 160)}`,
+  );
   return res.body.data;
 }
 
@@ -55,27 +68,48 @@ describe("channel rooms: authorized join and end-to-end delivery", () => {
   test("HTTP message -> message:new reaches an authorized member of the channel", async () => {
     const memberA = await connectAs("memberA");
     const chairA = await connectAs("chairA");
-    assert.deepEqual(await join(memberA, "channel:join", channels.A.id), { success: true });
-    assert.deepEqual(await join(chairA, "channel:join", { channelId: channels.A.id }), {
+    assert.deepEqual(await join(memberA, "channel:join", channels.A.id), {
       success: true,
     });
+    assert.deepEqual(
+      await join(chairA, "channel:join", { channelId: channels.A.id }),
+      {
+        success: true,
+      },
+    );
     const text = unique("hello from chair A");
     const mark = memberA.mark();
 
     const created = await postChannelMessage("chairA", channels.A.id, text);
 
-    const received = await memberA.waitFor("message:new", isMessage(text), 3000, mark);
-    assert.equal(received.id, created.id, "event does not carry the created message id");
+    const received = await memberA.waitFor(
+      "message:new",
+      isMessage(text),
+      3000,
+      mark,
+    );
+    assert.equal(
+      received.id,
+      created.id,
+      "event does not carry the created message id",
+    );
     assert.equal(received.channelId, channels.A.id);
-    assert.equal(received.authorId._id || received.authorId.id || received.authorId, users.chairA.id);
+    assert.equal(
+      received.authorId._id || received.authorId.id || received.authorId,
+      users.chairA.id,
+    );
     assert.equal(received.societyId, target.ready.fixtures.societies.A.id);
   });
 
   test("an administrator (branch-wide role) can join channels of either society", async () => {
     const admin = await connectAs("admin");
 
-    assert.deepEqual(await join(admin, "channel:join", channels.A.id), { success: true });
-    assert.deepEqual(await join(admin, "channel:join", channels.B.id), { success: true });
+    assert.deepEqual(await join(admin, "channel:join", channels.A.id), {
+      success: true,
+    });
+    assert.deepEqual(await join(admin, "channel:join", channels.B.id), {
+      success: true,
+    });
   });
 });
 
@@ -83,7 +117,9 @@ describe("channel rooms: cross-society isolation", () => {
   test("a society A user cannot join B's channel and never receives B's messages", async () => {
     const chairA = await connectAs("chairA");
     const chairB = await connectAs("chairB");
-    assert.deepEqual(await join(chairB, "channel:join", channels.B.id), { success: true });
+    assert.deepEqual(await join(chairB, "channel:join", channels.B.id), {
+      success: true,
+    });
 
     const refused = await join(chairA, "channel:join", channels.B.id);
     assert.deepEqual(refused, { success: false });
@@ -95,8 +131,17 @@ describe("channel rooms: cross-society isolation", () => {
 
     // Positive control first: the legitimate receiver gets it.
     await chairB.waitFor("message:new", isMessage(text), 3000, markB);
-    const leaked = await chairA.collect("message:new", isMessage(text), 1500, markA);
-    assert.equal(leaked.length, 0, "society A's socket received society B's message");
+    const leaked = await chairA.collect(
+      "message:new",
+      isMessage(text),
+      1500,
+      markA,
+    );
+    assert.equal(
+      leaked.length,
+      0,
+      "society A's socket received society B's message",
+    );
   });
 
   test("guessing the room name or using the legacy room does not grant membership", async () => {
@@ -111,7 +156,11 @@ describe("channel rooms: cross-society isolation", () => {
       ["room:join", `channel:${channels.B.id}`],
     ];
     for (const [event, payload] of guesses) {
-      assert.deepEqual(await join(memberA, event, payload), { success: false }, event);
+      assert.deepEqual(
+        await join(memberA, event, payload),
+        { success: false },
+        event,
+      );
     }
 
     const text = unique("not for A");
@@ -119,7 +168,11 @@ describe("channel rooms: cross-society isolation", () => {
     const markB = chairB.mark();
     await postChannelMessage("chairB", channels.B.id, text);
     await chairB.waitFor("message:new", isMessage(text), 3000, markB);
-    assert.equal((await memberA.collect("message:new", isMessage(text), 1200, markA)).length, 0);
+    assert.equal(
+      (await memberA.collect("message:new", isMessage(text), 1200, markA))
+        .length,
+      0,
+    );
   });
 
   test("a connected socket that never joined a room receives no channel messages", async () => {
@@ -133,16 +186,25 @@ describe("channel rooms: cross-society isolation", () => {
     await postChannelMessage("chairA", channels.A.id, text);
 
     await member.waitFor("message:new", isMessage(text), 3000, markMember);
-    assert.equal((await lurker.collect("message:new", isMessage(text), 1200, markLurker)).length, 0);
+    assert.equal(
+      (await lurker.collect("message:new", isMessage(text), 1200, markLurker))
+        .length,
+      0,
+    );
   });
 
   test("a user without any hub permission or society cannot join a channel", async () => {
     const loner = await connectAs("loner");
 
-    assert.deepEqual(await join(loner, "channel:join", channels.A.id), { success: false });
-    assert.deepEqual(await join(loner, "room:join", { channelId: channels.A.id }), {
+    assert.deepEqual(await join(loner, "channel:join", channels.A.id), {
       success: false,
     });
+    assert.deepEqual(
+      await join(loner, "room:join", { channelId: channels.A.id }),
+      {
+        success: false,
+      },
+    );
   });
 });
 
@@ -153,14 +215,20 @@ describe("channel rooms: leaving and disconnecting", () => {
     await join(member, "channel:join", channels.A.id);
     await join(control, "channel:join", channels.A.id);
 
-    assert.deepEqual(await join(member, "channel:leave", channels.A.id), { success: true });
+    assert.deepEqual(await join(member, "channel:leave", channels.A.id), {
+      success: true,
+    });
     const text = unique("after leave");
     const markMember = member.mark();
     const markControl = control.mark();
     await postChannelMessage("chairA", channels.A.id, text);
 
     await control.waitFor("message:new", isMessage(text), 3000, markControl);
-    assert.equal((await member.collect("message:new", isMessage(text), 1200, markMember)).length, 0);
+    assert.equal(
+      (await member.collect("message:new", isMessage(text), 1200, markMember))
+        .length,
+      0,
+    );
   });
 
   test("a disconnected client receives nothing further and others are unaffected", async () => {
@@ -229,10 +297,18 @@ describe("malformed join and leave payloads", () => {
     }
     for (const event of ["channel:join", "room:join"]) {
       for (const payload of wrongKind.filter((p) => p !== channels.A.id)) {
-        assert.deepEqual(await client.emitWithAck(event, payload), { success: false }, event);
+        assert.deepEqual(
+          await client.emitWithAck(event, payload),
+          { success: false },
+          event,
+        );
       }
     }
-    for (const payload of [{ channelId: conversation.id }, { conversationId: channels.A.id }, channels.A.id]) {
+    for (const payload of [
+      { channelId: conversation.id },
+      { conversationId: channels.A.id },
+      channels.A.id,
+    ]) {
       assert.deepEqual(
         await client.emitWithAck("conversation:join", payload),
         { success: false },
@@ -244,7 +320,9 @@ describe("malformed join and leave payloads", () => {
     const health = await target.api("/health");
     assert.equal(health.status, 200);
     assert.equal(client.closed, false, "the socket was dropped");
-    assert.deepEqual(await join(client, "channel:join", channels.A.id), { success: true });
+    assert.deepEqual(await join(client, "channel:join", channels.A.id), {
+      success: true,
+    });
   });
 });
 
@@ -254,10 +332,17 @@ describe("conversation rooms", () => {
     const memberA = await connectAs("memberA");
     const chairB = await connectAs("chairB");
 
-    assert.deepEqual(await join(chairA, "conversation:join", conversation.id), { success: true });
-    assert.deepEqual(await join(memberA, "conversation:join", { conversationId: conversation.id }), {
+    assert.deepEqual(await join(chairA, "conversation:join", conversation.id), {
       success: true,
     });
+    assert.deepEqual(
+      await join(memberA, "conversation:join", {
+        conversationId: conversation.id,
+      }),
+      {
+        success: true,
+      },
+    );
     assert.deepEqual(await join(chairB, "conversation:join", conversation.id), {
       success: false,
     });
@@ -265,15 +350,29 @@ describe("conversation rooms", () => {
     const text = unique("direct message");
     const markMember = memberA.mark();
     const markOutsider = chairB.mark();
-    const res = await session.request("chairA", "POST", `/conversations/${conversation.id}/messages`, {
-      body: { body: text },
-    });
+    const res = await session.request(
+      "chairA",
+      "POST",
+      `/conversations/${conversation.id}/messages`,
+      {
+        body: { body: text },
+      },
+    );
     assert.equal(res.status, 201, res.text.slice(0, 160));
 
-    const received = await memberA.waitFor("message:new", isMessage(text), 3000, markMember);
+    const received = await memberA.waitFor(
+      "message:new",
+      isMessage(text),
+      3000,
+      markMember,
+    );
     assert.equal(received.conversationId, conversation.id);
     assert.equal(received.id, res.body.data.id);
-    assert.equal((await chairB.collect("message:new", isMessage(text), 1500, markOutsider)).length, 0);
+    assert.equal(
+      (await chairB.collect("message:new", isMessage(text), 1500, markOutsider))
+        .length,
+      0,
+    );
   });
 
   test("a non-participant cannot post into the conversation and nothing is delivered", async () => {
@@ -282,12 +381,21 @@ describe("conversation rooms", () => {
     const text = unique("intruder message");
     const mark = memberA.mark();
 
-    const res = await session.request("chairB", "POST", `/conversations/${conversation.id}/messages`, {
-      body: { body: text },
-    });
+    const res = await session.request(
+      "chairB",
+      "POST",
+      `/conversations/${conversation.id}/messages`,
+      {
+        body: { body: text },
+      },
+    );
 
     assert.equal(res.status, 403);
-    assert.equal((await memberA.collect("message:new", isMessage(text), 1200, mark)).length, 0);
+    assert.equal(
+      (await memberA.collect("message:new", isMessage(text), 1200, mark))
+        .length,
+      0,
+    );
   });
 
   test("malformed or unknown conversation ids are refused", async () => {
@@ -296,9 +404,11 @@ describe("conversation rooms", () => {
     for (const payload of [
       "not-an-object-id",
       { conversationId: 7 },
-      "64b7f8f2a1b2c3d4e5f6ffff", // well-formed, no such conversation
+      "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5f5f", // well-formed, no such conversation
     ]) {
-      assert.deepEqual(await join(chairA, "conversation:join", payload), { success: false });
+      assert.deepEqual(await join(chairA, "conversation:join", payload), {
+        success: false,
+      });
     }
   });
 
@@ -307,18 +417,30 @@ describe("conversation rooms", () => {
     const memberA = await connectAs("memberA");
     await join(chairA, "conversation:join", conversation.id);
     await join(memberA, "conversation:join", conversation.id);
-    assert.deepEqual(await join(memberA, "conversation:leave", conversation.id), {
-      success: true,
-    });
+    assert.deepEqual(
+      await join(memberA, "conversation:leave", conversation.id),
+      {
+        success: true,
+      },
+    );
     const text = unique("after conversation leave");
     const markMember = memberA.mark();
     const markSender = chairA.mark();
 
-    await session.request("chairA", "POST", `/conversations/${conversation.id}/messages`, {
-      body: { body: text },
-    });
+    await session.request(
+      "chairA",
+      "POST",
+      `/conversations/${conversation.id}/messages`,
+      {
+        body: { body: text },
+      },
+    );
 
     await chairA.waitFor("message:new", isMessage(text), 3000, markSender);
-    assert.equal((await memberA.collect("message:new", isMessage(text), 1200, markMember)).length, 0);
+    assert.equal(
+      (await memberA.collect("message:new", isMessage(text), 1200, markMember))
+        .length,
+      0,
+    );
   });
 });

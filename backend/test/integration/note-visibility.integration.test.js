@@ -33,10 +33,11 @@ const A = societies.A.id;
 const B = societies.B.id;
 
 const RUN = Date.now();
-const MISSING = "64b7f8f2a1b2c3d4e5f6ffff";
+const MISSING = "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5f5f";
 const seeded = {}; // name -> id
 
-const call = (key, method, route, body) => session.request(key, method, route, body === undefined ? {} : { body });
+const call = (key, method, route, body) =>
+  session.request(key, method, route, body === undefined ? {} : { body });
 const titleOf = (name) => `note-${RUN}-${name}`;
 const nameOf = (title) => Object.keys(seeded).find((n) => titleOf(n) === title);
 
@@ -45,9 +46,21 @@ before(async () => {
     const now = new Date();
     const oid = (id) => new ObjectId(id);
     const defs = {
-      publicByMember: { societyId: A, authorId: users.memberA.id, isPublic: true },
-      privateByMember: { societyId: A, authorId: users.memberA.id, isPublic: false },
-      privateByChair: { societyId: A, authorId: users.chairA.id, isPublic: false },
+      publicByMember: {
+        societyId: A,
+        authorId: users.memberA.id,
+        isPublic: true,
+      },
+      privateByMember: {
+        societyId: A,
+        authorId: users.memberA.id,
+        isPublic: false,
+      },
+      privateByChair: {
+        societyId: A,
+        authorId: users.chairA.id,
+        isPublic: false,
+      },
       legacyMissing: { societyId: A, authorId: users.memberA.id }, // no isPublic field
       legacyNull: { societyId: A, authorId: users.memberA.id, isPublic: null },
       publicB: { societyId: B, authorId: users.chairB.id, isPublic: true },
@@ -70,11 +83,15 @@ before(async () => {
 });
 
 after(async () => {
-  await withDatabase(target, (db) => db.collection("notes").deleteMany({ title: new RegExp(`^note-${RUN}-`) }));
+  await withDatabase(target, (db) =>
+    db.collection("notes").deleteMany({ title: new RegExp(`^note-${RUN}-`) }),
+  );
 });
 
 const rawNote = (name) =>
-  withDatabase(target, (db, ObjectId) => db.collection("notes").findOne({ _id: new ObjectId(seeded[name]) }));
+  withDatabase(target, (db, ObjectId) =>
+    db.collection("notes").findOne({ _id: new ObjectId(seeded[name]) }),
+  );
 
 async function listed(key, societyId) {
   const res = await call(key, "GET", `/societies/${societyId}/notes`);
@@ -86,7 +103,10 @@ async function readable(key, societyId) {
   const visible = new Set();
   for (const [name, id] of Object.entries(seeded)) {
     const res = await call(key, "GET", `/societies/${societyId}/notes/${id}`);
-    assert.ok([200, 403, 404].includes(res.status), `${key} ${name}: ${res.status}`);
+    assert.ok(
+      [200, 403, 404].includes(res.status),
+      `${key} ${name}: ${res.status}`,
+    );
     if (res.status === 200) visible.add(name);
   }
   return visible;
@@ -98,7 +118,12 @@ describe("who can read which note", () => {
   const EXPECTED = {
     memberA: [...SOCIETY_A_PUBLIC, "privateByMember", "legacyNull"], // their own, incl. the null legacy one
     chairA: [...SOCIETY_A_PUBLIC, "privateByChair"],
-    admin: [...SOCIETY_A_PUBLIC, "privateByMember", "privateByChair", "legacyNull"],
+    admin: [
+      ...SOCIETY_A_PUBLIC,
+      "privateByMember",
+      "privateByChair",
+      "legacyNull",
+    ],
   };
 
   for (const [key, expected] of Object.entries(EXPECTED)) {
@@ -106,7 +131,10 @@ describe("who can read which note", () => {
       assert.deepEqual(sorted(await listed(key, A)), [...expected].sort());
     });
     test(`${key}: reading by id shows exactly the same notes as the list`, async () => {
-      assert.deepEqual(sorted(await readable(key, A)), sorted(await listed(key, A)));
+      assert.deepEqual(
+        sorted(await readable(key, A)),
+        sorted(await listed(key, A)),
+      );
     });
   }
 
@@ -115,8 +143,16 @@ describe("who can read which note", () => {
   });
 
   test("a hidden private note is a 404 identical to a nonexistent one", async () => {
-    const hidden = await call("chairA", "GET", `/societies/${A}/notes/${seeded.privateByMember}`);
-    const missing = await call("chairA", "GET", `/societies/${A}/notes/${MISSING}`);
+    const hidden = await call(
+      "chairA",
+      "GET",
+      `/societies/${A}/notes/${seeded.privateByMember}`,
+    );
+    const missing = await call(
+      "chairA",
+      "GET",
+      `/societies/${A}/notes/${MISSING}`,
+    );
 
     assert.equal(hidden.status, 404);
     assert.deepEqual(hidden.body, missing.body);
@@ -125,8 +161,16 @@ describe("who can read which note", () => {
 
   test("a user outside the society cannot read its notes, public or private", async () => {
     const list = await call("chairB", "GET", `/societies/${A}/notes`);
-    const publicNote = await call("chairB", "GET", `/societies/${A}/notes/${seeded.publicByMember}`);
-    const privateNote = await call("chairB", "GET", `/societies/${A}/notes/${seeded.privateByMember}`);
+    const publicNote = await call(
+      "chairB",
+      "GET",
+      `/societies/${A}/notes/${seeded.publicByMember}`,
+    );
+    const privateNote = await call(
+      "chairB",
+      "GET",
+      `/societies/${A}/notes/${seeded.privateByMember}`,
+    );
 
     assert.equal(list.status, 403);
     assert.equal(publicNote.status, 403);
@@ -136,15 +180,35 @@ describe("who can read which note", () => {
   });
 
   test("anonymous requests are rejected", async () => {
-    assert.equal((await call(null, "GET", `/societies/${A}/notes`)).status, 401);
-    assert.equal((await call(null, "GET", `/societies/${A}/notes/${seeded.publicByMember}`)).status, 401);
+    assert.equal(
+      (await call(null, "GET", `/societies/${A}/notes`)).status,
+      401,
+    );
+    assert.equal(
+      (
+        await call(
+          null,
+          "GET",
+          `/societies/${A}/notes/${seeded.publicByMember}`,
+        )
+      ).status,
+      401,
+    );
   });
 
   test("response shapes are unchanged", async () => {
     const list = await call("chairA", "GET", `/societies/${A}/notes`);
-    const detail = await call("chairA", "GET", `/societies/${A}/notes/${seeded.publicByMember}`);
+    const detail = await call(
+      "chairA",
+      "GET",
+      `/societies/${A}/notes/${seeded.publicByMember}`,
+    );
 
-    assert.deepEqual(Object.keys(list.body).sort(), ["count", "data", "success"]);
+    assert.deepEqual(Object.keys(list.body).sort(), [
+      "count",
+      "data",
+      "success",
+    ]);
     assert.deepEqual(Object.keys(detail.body).sort(), ["data", "success"]);
     assert.equal(detail.body.data.authorId.email, "member.a@integration.test");
   });
@@ -154,8 +218,17 @@ describe("mutations", () => {
   test("a user who may not see a private note cannot update or delete it, and nothing changes", async () => {
     const before = await rawNote("privateByMember");
 
-    const put = await call("chairA", "PUT", `/societies/${A}/notes/${seeded.privateByMember}`, { title: "hijacked", isPublic: true });
-    const del = await call("chairA", "DELETE", `/societies/${A}/notes/${seeded.privateByMember}`);
+    const put = await call(
+      "chairA",
+      "PUT",
+      `/societies/${A}/notes/${seeded.privateByMember}`,
+      { title: "hijacked", isPublic: true },
+    );
+    const del = await call(
+      "chairA",
+      "DELETE",
+      `/societies/${A}/notes/${seeded.privateByMember}`,
+    );
 
     assert.equal(put.status, 404);
     assert.equal(del.status, 404);
@@ -165,8 +238,17 @@ describe("mutations", () => {
   });
 
   test("a user who may see a note still needs the edit and delete permissions", async () => {
-    const put = await call("memberA", "PUT", `/societies/${A}/notes/${seeded.privateByMember}`, { title: "x" });
-    const del = await call("memberA", "DELETE", `/societies/${A}/notes/${seeded.privateByMember}`);
+    const put = await call(
+      "memberA",
+      "PUT",
+      `/societies/${A}/notes/${seeded.privateByMember}`,
+      { title: "x" },
+    );
+    const del = await call(
+      "memberA",
+      "DELETE",
+      `/societies/${A}/notes/${seeded.privateByMember}`,
+    );
 
     assert.equal(put.status, 403);
     assert.equal(del.status, 403);
@@ -174,24 +256,48 @@ describe("mutations", () => {
   });
 
   test("a non-author cannot change the visibility of a public note they can edit", async () => {
-    const res = await call("chairA", "PUT", `/societies/${A}/notes/${seeded.publicByMember}`, { isPublic: false });
+    const res = await call(
+      "chairA",
+      "PUT",
+      `/societies/${A}/notes/${seeded.publicByMember}`,
+      { isPublic: false },
+    );
 
     assert.equal(res.status, 403);
     assert.equal((await rawNote("publicByMember")).isPublic, true);
   });
 
   test("a non-boolean isPublic is rejected", async () => {
-    const res = await call("chairA", "PUT", `/societies/${A}/notes/${seeded.privateByChair}`, { isPublic: "yes" });
+    const res = await call(
+      "chairA",
+      "PUT",
+      `/societies/${A}/notes/${seeded.privateByChair}`,
+      { isPublic: "yes" },
+    );
 
     assert.equal(res.status, 400);
     assert.equal((await rawNote("privateByChair")).isPublic, false);
   });
 
   test("the author can publish their own private note, and then others can read it", async () => {
-    const res = await call("chairA", "PUT", `/societies/${A}/notes/${seeded.privateByChair}`, { isPublic: true });
+    const res = await call(
+      "chairA",
+      "PUT",
+      `/societies/${A}/notes/${seeded.privateByChair}`,
+      { isPublic: true },
+    );
     assert.equal(res.status, 200, res.text.slice(0, 160));
 
-    assert.equal((await call("memberA", "GET", `/societies/${A}/notes/${seeded.privateByChair}`)).status, 200);
+    assert.equal(
+      (
+        await call(
+          "memberA",
+          "GET",
+          `/societies/${A}/notes/${seeded.privateByChair}`,
+        )
+      ).status,
+      200,
+    );
   });
 
   test("create takes authorship from the session and ignores a forged author, society and defaults to public", async () => {
@@ -206,13 +312,43 @@ describe("mutations", () => {
     const stored = await rawNote("created");
     assert.equal(String(stored.authorId), users.chairA.id);
     assert.equal(stored.isPublic, true);
-    assert.equal((await call("chairA", "POST", `/societies/${B}/notes`, { title: "x" })).status, 403);
-    assert.equal((await call("chairA", "POST", `/societies/${A}/notes`, { title: "x", isPublic: null })).status, 400);
+    assert.equal(
+      (await call("chairA", "POST", `/societies/${B}/notes`, { title: "x" }))
+        .status,
+      403,
+    );
+    assert.equal(
+      (
+        await call("chairA", "POST", `/societies/${A}/notes`, {
+          title: "x",
+          isPublic: null,
+        })
+      ).status,
+      400,
+    );
   });
 
   test("the author can delete their own note; an administrator can delete any", async () => {
-    assert.equal((await call("chairA", "DELETE", `/societies/${A}/notes/${seeded.created}`)).status, 200);
-    assert.equal((await call("admin", "DELETE", `/societies/${A}/notes/${seeded.privateByMember}`)).status, 200);
+    assert.equal(
+      (
+        await call(
+          "chairA",
+          "DELETE",
+          `/societies/${A}/notes/${seeded.created}`,
+        )
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await call(
+          "admin",
+          "DELETE",
+          `/societies/${A}/notes/${seeded.privateByMember}`,
+        )
+      ).status,
+      200,
+    );
     assert.equal(await rawNote("privateByMember"), null);
   });
 });

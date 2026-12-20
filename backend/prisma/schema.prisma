@@ -384,12 +384,14 @@ model OfficeBearer {
   email     String
   phone     String   @default("")
   termYear  Int
+  // Order in the society's list (replaces the array index of the embedded document).
+  sortOrder Int      @default(0)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   society Society @relation(fields: [societyId], references: [id], onDelete: Cascade)
 
-  @@index([societyId])
+  @@index([societyId, sortOrder])
   @@map("office_bearers")
 }
 
@@ -401,12 +403,15 @@ model SocietyMember {
   email         String
   contactNumber String   @default("")
   grade         String
+  sortOrder     Int      @default(0)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
   society Society @relation(fields: [societyId], references: [id], onDelete: Cascade)
 
-  @@index([societyId])
+  // One roster entry per IEEE id and society (the route used to check this, racily).
+  @@unique([societyId, ieeeId])
+  @@index([societyId, sortOrder])
   @@map("society_members")
 }
 

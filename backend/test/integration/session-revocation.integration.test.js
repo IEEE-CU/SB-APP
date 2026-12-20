@@ -127,7 +127,10 @@ describe("HTTP: which tokens are accepted", () => {
       empty: "",
       unsigned: `${Buffer.from('{"alg":"none","typ":"JWT"}').toString("base64url")}.${Buffer.from(JSON.stringify({ id, role: "ADMIN" })).toString("base64url")}.`,
       noSubject: sign({ role: "ADMIN" }),
-      unknownUser: sign({ id: "64b7f8f2a1b2c3d4e5f6ffff", role: "ADMIN" }),
+      unknownUser: sign({
+        id: "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5f5f",
+        role: "ADMIN",
+      }),
     };
     for (const [name, token] of Object.entries(tokens)) {
       const res = await raw("GET", "/auth/me", token);

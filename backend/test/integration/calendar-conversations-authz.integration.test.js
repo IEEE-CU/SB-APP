@@ -347,11 +347,11 @@ describe("POST /conversations", () => {
   test("a nonexistent recipient or society is a 404 and writes nothing", async () => {
     const before = await conversationCount();
     const ghostUser = await post("memberA", {
-      recipientId: "64b7f8f2a1b2c3d4e5f6ffff",
+      recipientId: "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5f5f",
     });
     const ghostSociety = await post("admin", {
       recipientId: users.chairA.id,
-      societyId: "64b7f8f2a1b2c3d4e5f6fffe",
+      societyId: "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5f5e",
     });
 
     assert.equal(ghostUser.status, 404);

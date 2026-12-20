@@ -33,22 +33,44 @@ const RUN = Date.now();
 let channelMessageId;
 let dmMessageId;
 
-const react = (key, messageId, body) => session.request(key, "POST", `/channels/messages/${messageId}/reactions`, body === undefined ? {} : { body });
+const react = (key, messageId, body) =>
+  session.request(
+    key,
+    "POST",
+    `/channels/messages/${messageId}/reactions`,
+    body === undefined ? {} : { body },
+  );
 const stored = (messageId) =>
-  withDatabase(target, (db, ObjectId) => db.collection("reactions").find({ messageId: new ObjectId(messageId) }).toArray());
-const summary = (res) => res.body.data.map((r) => `${r.userId.id}:${r.value}`).sort();
+  withDatabase(target, (db, ObjectId) =>
+    db
+      .collection("reactions")
+      .find({ messageId: new ObjectId(messageId) })
+      .toArray(),
+  );
+const summary = (res) =>
+  res.body.data.map((r) => `${r.userId.id}:${r.value}`).sort();
 
 before(async () => {
-  const posted = await session.request("chairA", "POST", `/channels/${channels.A.id}/messages`, { body: { body: `reaction target ${RUN}` } });
+  const posted = await session.request(
+    "chairA",
+    "POST",
+    `/channels/${channels.A.id}/messages`,
+    { body: { body: `reaction target ${RUN}` } },
+  );
   assert.equal(posted.status, 201, posted.text.slice(0, 160));
   channelMessageId = posted.body.data.id;
 
   dmMessageId = await withDatabase(target, async (db, ObjectId) => {
     const now = new Date();
     const inserted = await db.collection("messages").insertOne({
-      body: `dm target ${RUN}`, plainText: `dm target ${RUN}`, authorId: new ObjectId(users.chairA.id),
-      societyId: new ObjectId(target.ready.fixtures.societies.A.id), conversationId: new ObjectId(conversation.id),
-      parentMessageId: null, createdAt: now, updatedAt: now,
+      body: `dm target ${RUN}`,
+      plainText: `dm target ${RUN}`,
+      authorId: new ObjectId(users.chairA.id),
+      societyId: new ObjectId(target.ready.fixtures.societies.A.id),
+      conversationId: new ObjectId(conversation.id),
+      parentMessageId: null,
+      createdAt: now,
+      updatedAt: now,
     });
     return String(inserted.insertedId);
   });
@@ -75,10 +97,17 @@ describe("the mounted route toggles a reaction", () => {
     for (let i = 1; i <= 5; i += 1) {
       const res = await react("memberA", channelMessageId, { value: "🎉" });
       assert.equal(res.status, 200);
-      assert.equal((await stored(channelMessageId)).length, i % 2, `after request ${i}`);
+      assert.equal(
+        (await stored(channelMessageId)).length,
+        i % 2,
+        `after request ${i}`,
+      );
     }
     // an odd number of toggles leaves exactly one record; one more removes it, leaving the message clean
-    assert.equal((await stored(channelMessageId)).filter((r) => r.value === "🎉").length, 1);
+    assert.equal(
+      (await stored(channelMessageId)).filter((r) => r.value === "🎉").length,
+      1,
+    );
     await react("memberA", channelMessageId, { value: "🎉" });
     assert.equal((await stored(channelMessageId)).length, 0);
   });
@@ -88,7 +117,14 @@ describe("the mounted route toggles a reaction", () => {
     await react("chairA", channelMessageId, { value: "🚀" });
     const res = await react("chairA", channelMessageId, { value: "🔥" });
 
-    assert.deepEqual(summary(res), [`${users.chairA.id}:🔥`, `${users.chairA.id}:🚀`, `${users.memberA.id}:🚀`].sort());
+    assert.deepEqual(
+      summary(res),
+      [
+        `${users.chairA.id}:🔥`,
+        `${users.chairA.id}:🚀`,
+        `${users.memberA.id}:🚀`,
+      ].sort(),
+    );
     await react("memberA", channelMessageId, { value: "🚀" });
     await react("chairA", channelMessageId, { value: "🚀" });
     await react("chairA", channelMessageId, { value: "🔥" });
@@ -96,20 +132,44 @@ describe("the mounted route toggles a reaction", () => {
   });
 
   test("simultaneous identical requests never produce a duplicate record (the unique index holds)", async () => {
-    const responses = await Promise.all(Array.from({ length: 8 }, () => react("memberA", channelMessageId, { value: "👀" })));
+    const responses = await Promise.all(
+      Array.from({ length: 8 }, () =>
+        react("memberA", channelMessageId, { value: "👀" }),
+      ),
+    );
 
-    for (const res of responses) assert.ok([200, 400].includes(res.status), `unexpected ${res.status}: ${res.text.slice(0, 120)}`);
-    const rows = (await stored(channelMessageId)).filter((r) => r.value === "👀");
-    assert.ok(rows.length <= 1, `${rows.length} records for one user and emoji`);
-    if (rows.length === 1) await react("memberA", channelMessageId, { value: "👀" });
+    for (const res of responses)
+      assert.ok(
+        [200, 400].includes(res.status),
+        `unexpected ${res.status}: ${res.text.slice(0, 120)}`,
+      );
+    const rows = (await stored(channelMessageId)).filter(
+      (r) => r.value === "👀",
+    );
+    assert.ok(
+      rows.length <= 1,
+      `${rows.length} records for one user and emoji`,
+    );
+    if (rows.length === 1)
+      await react("memberA", channelMessageId, { value: "👀" });
     assert.equal((await stored(channelMessageId)).length, 0);
   });
 });
 
 describe("only the mounted route exists", () => {
   test("the path the frontend used before, and a DELETE on the real path, are not routes", async () => {
-    const wrongPath = await session.request("memberA", "POST", `/messages/${channelMessageId}/reactions`, { body: { emoji: "👍", value: "👍" } });
-    const deleted = await session.request("memberA", "DELETE", `/channels/messages/${channelMessageId}/reactions`, { body: { value: "👍" } });
+    const wrongPath = await session.request(
+      "memberA",
+      "POST",
+      `/messages/${channelMessageId}/reactions`,
+      { body: { emoji: "👍", value: "👍" } },
+    );
+    const deleted = await session.request(
+      "memberA",
+      "DELETE",
+      `/channels/messages/${channelMessageId}/reactions`,
+      { body: { value: "👍" } },
+    );
 
     assert.equal(wrongPath.status, 404);
     assert.equal(deleted.status, 404);
@@ -121,14 +181,18 @@ describe("only the mounted route exists", () => {
     const empty = await react("memberA", channelMessageId, {});
     const blank = await react("memberA", channelMessageId, { value: "" });
 
-    for (const res of [emojiKey, empty, blank]) assert.equal(res.status, 400, res.text.slice(0, 120));
+    for (const res of [emojiKey, empty, blank])
+      assert.equal(res.status, 400, res.text.slice(0, 120));
     assert.equal((await stored(channelMessageId)).length, 0);
   });
 });
 
 describe("authorization", () => {
   test("anonymous requests are rejected", async () => {
-    assert.equal((await react(null, channelMessageId, { value: "👍" })).status, 401);
+    assert.equal(
+      (await react(null, channelMessageId, { value: "👍" })).status,
+      401,
+    );
     assert.equal((await stored(channelMessageId)).length, 0);
   });
 
@@ -158,7 +222,11 @@ describe("authorization", () => {
   });
 
   test("an unknown or malformed message id is a 404/400, not a server error", async () => {
-    const unknown = await react("memberA", "64b7f8f2a1b2c3d4e5f6ffff", { value: "👍" });
+    const unknown = await react(
+      "memberA",
+      "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5f5f",
+      { value: "👍" },
+    );
     const malformed = await react("memberA", "not-an-id", { value: "👍" });
 
     assert.equal(unknown.status, 404);

@@ -156,8 +156,18 @@ async function createFixtures(prisma) {
         description: `${def.name} (integration fixture)`,
         type: "SOCIETY",
         budget: 1000,
-        officeBearers: { create: officeBearers(def.shortName) },
-        members: { create: members(def.shortName) },
+        officeBearers: {
+          create: officeBearers(def.shortName).map((o, i) => ({
+            ...o,
+            sortOrder: i,
+          })),
+        },
+        members: {
+          create: members(def.shortName).map((m, i) => ({
+            ...m,
+            sortOrder: i,
+          })),
+        },
       },
     });
   }

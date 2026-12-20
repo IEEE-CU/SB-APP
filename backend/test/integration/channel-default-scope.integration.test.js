@@ -46,7 +46,7 @@ const A = societies.A.id;
 const B = societies.B.id;
 
 const RUN = Date.now();
-const MISSING = "64b7f8f2a1b2c3d4e5f6ffff";
+const MISSING = "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5f5f";
 const DISPOSABLE = {
   branchNoSociety: { scope: "student_branch", society: null },
   noneNoSociety: { scope: "none", society: null },
@@ -163,11 +163,9 @@ before(async () => {
 after(async () => {
   await tracker.closeAll();
   await withDatabase(target, (db, ObjectId) =>
-    db
-      .collection("appointments")
-      .deleteMany({
-        user: { $in: Object.values(ids).map((id) => new ObjectId(id)) },
-      }),
+    db.collection("appointments").deleteMany({
+      user: { $in: Object.values(ids).map((id) => new ObjectId(id)) },
+    }),
   );
   for (const key of Object.keys(DISPOSABLE))
     await deleteDisposableUser(target, ids[key], emailOf(key));

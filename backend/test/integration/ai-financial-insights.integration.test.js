@@ -24,7 +24,7 @@ const { createSession } = require("./helpers/session");
 const target = requireHarnessTarget();
 const session = createSession(target);
 const { A, B } = target.ready.fixtures.societies;
-const NOBODY = "64b7f8f2a1b2c3d4e5f6ffff";
+const NOBODY = "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5f5f";
 
 const insightsAs = (token, body) =>
   session.request(null, "POST", "/ai/financial-insights", {

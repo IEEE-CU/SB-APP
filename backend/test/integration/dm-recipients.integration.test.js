@@ -307,8 +307,11 @@ describe("starting a conversation is limited to the same scope, however the requ
 
   test("an unknown recipient is a 404 and a malformed one a 400", async () => {
     assert.equal(
-      (await start("memberA", { recipientId: "64b7f8f2a1b2c3d4e5f6ffff" }))
-        .status,
+      (
+        await start("memberA", {
+          recipientId: "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5f5f",
+        })
+      ).status,
       404,
     );
     assert.equal(

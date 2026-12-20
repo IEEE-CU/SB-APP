@@ -136,7 +136,10 @@ describe("after the index is ready", () => {
       "POST",
       `/events/${eventId}/register`,
     );
-    const missing = await register("memberA", "64b7f8f2a1b2c3d4e5f6ffff");
+    const missing = await register(
+      "memberA",
+      "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5f5f",
+    );
 
     assert.equal(anonymous.status, 401);
     assert.equal(missing.status, 404);

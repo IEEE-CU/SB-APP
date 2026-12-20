@@ -41,7 +41,7 @@ const session = createSession(target);
 const { users, societies } = target.ready.fixtures;
 
 const RUN = Date.now();
-const MISSING_EVENT = "64b7f8f2a1b2c3d4e5f6ffff";
+const MISSING_EVENT = "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5f5f";
 const ORGANIZER_EMAIL = `event-organizer-no-society-${RUN}@integration.test`;
 
 let events; // { A: id, B: id }

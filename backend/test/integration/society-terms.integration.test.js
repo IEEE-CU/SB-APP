@@ -24,6 +24,7 @@ const { test, describe, before } = require("node:test");
 const assert = require("node:assert/strict");
 
 const { requireHarnessTarget, withDatabase } = require("./helpers/target");
+const { grant } = require("./helpers/db");
 const { createSession } = require("./helpers/session");
 
 const target = requireHarnessTarget();
@@ -55,10 +56,8 @@ const postTerm = (societyId, body, key = "admin") =>
 const getTerms = (societyId, key) =>
   session.request(key, "GET", `/societies/${societyId}/terms`);
 const termCount = (societyId, academicYear) =>
-  withDatabase(target, (db, ObjectId) =>
-    db
-      .collection("societyterms")
-      .countDocuments({ society: new ObjectId(societyId), academicYear }),
+  withDatabase(target, (prisma) =>
+    prisma.societyTerm.count({ where: { societyId, academicYear } }),
   );
 const textHasNone = (text, tokens, what) => {
   for (const token of tokens)
@@ -79,39 +78,32 @@ before(async () => {
   // Harness fixtures carry no finance permission; create the existing finance:view permission and
   // give it to the society chair role (memberA's ieee_member role keeps none). Done before any
   // permission lookup for these users is cached.
-  await withDatabase(target, async (db) => {
-    const role = await db
-      .collection("roles")
-      .findOne({ name: "society_chair" });
-    const permission = await db
-      .collection("permissions")
-      .insertOne({ module: "finance", action: "view", key: "finance:view" });
-    await db.collection("rolepermissions").insertOne({
-      role: role._id,
-      permission: permission.insertedId,
-      accessLevel: "limited_own_scope",
-    });
+  await withDatabase(target, async (prisma) => {
+    await grant(prisma, "society_chair", "finance:view");
 
     // D-23: handover writes need the existing settings:edit permission. The fixtures define no
     // settings permission, so (as in society-patch.integration.test.js) it is created here and
     // granted to society_chair. A second role holds settings:edit and nothing else.
-    const settings = await db
-      .collection("permissions")
-      .insertOne({ module: "settings", action: "edit", key: "settings:edit" });
-    await db.collection("rolepermissions").insertOne({
-      role: role._id,
-      permission: settings.insertedId,
-      accessLevel: "limited_own_scope",
+    const settings = await grant(prisma, "society_chair", "settings:edit");
+    const chair = await prisma.role.findUnique({
+      where: { name: "society_chair" },
     });
-    const roleFields = { ...role };
-    delete roleFields._id;
-    const settingsOnly = await db
-      .collection("roles")
-      .insertOne({ ...roleFields, name: "terms_settings_only" });
-    await db.collection("rolepermissions").insertOne({
-      role: settingsOnly.insertedId,
-      permission: settings.insertedId,
-      accessLevel: "limited_own_scope",
+    const settingsOnly = await prisma.role.create({
+      data: {
+        name: "terms_settings_only",
+        displayName: chair.displayName,
+        level: chair.level,
+        scope: chair.scope,
+        description: chair.description,
+        isSystemRole: chair.isSystemRole,
+      },
+    });
+    await prisma.rolePermission.create({
+      data: {
+        roleId: settingsOnly.id,
+        permissionId: settings.id,
+        accessLevel: "limited_own_scope",
+      },
     });
   });
 
@@ -125,27 +117,25 @@ before(async () => {
   const body = await created.json();
   assert.equal(created.status, 201, JSON.stringify(body).slice(0, 160));
   settingsOnlyToken = body.data.token;
-  await withDatabase(target, async (db, ObjectId) => {
-    const roleDoc = await db
-      .collection("roles")
-      .findOne({ name: "terms_settings_only" });
-    await db
-      .collection("users")
-      .updateOne(
-        { _id: new ObjectId(body.data.user.id) },
-        { $set: { societyId: new ObjectId(A.id) } },
-      );
-    await db.collection("appointments").insertOne({
-      user: new ObjectId(body.data.user.id),
-      role: roleDoc._id,
-      society: new ObjectId(A.id),
-      status: "approved",
-      termStart: new Date(),
-      termEnd: null,
-      proposedBy: new ObjectId(users.admin.id),
-      approvedBy: new ObjectId(users.admin.id),
-      createdAt: new Date(),
-      updatedAt: new Date(),
+  await withDatabase(target, async (prisma) => {
+    const roleRow = await prisma.role.findUnique({
+      where: { name: "terms_settings_only" },
+    });
+    await prisma.user.update({
+      where: { id: body.data.user.id },
+      data: { societyId: A.id },
+    });
+    await prisma.appointment.create({
+      data: {
+        userId: body.data.user.id,
+        roleId: roleRow.id,
+        societyId: A.id,
+        status: "approved",
+        termStart: new Date(),
+        termEnd: null,
+        proposedById: users.admin.id,
+        approvedById: users.admin.id,
+      },
     });
   });
 });
@@ -170,15 +160,18 @@ describe("NEW-11: the first term writes ever made on a fresh database", () => {
   });
 
   test("the unique (society, academicYear) index exists", async () => {
-    const indexes = await withDatabase(target, (db) =>
-      db.collection("societyterms").indexes(),
+    const indexes = await withDatabase(
+      target,
+      (prisma) =>
+        prisma.$queryRaw`SELECT indexdef FROM pg_indexes
+        WHERE tablename = 'society_terms' AND indexdef LIKE 'CREATE UNIQUE%'`,
     );
 
     assert.ok(
       indexes.some(
-        (i) => i.unique && i.key.society === 1 && i.key.academicYear === 1,
+        (i) => /societyId/.test(i.indexdef) && /academicYear/.test(i.indexdef),
       ),
-      JSON.stringify(indexes.map((i) => i.name)),
+      JSON.stringify(indexes),
     );
   });
 
@@ -208,20 +201,16 @@ describe("terms fixtures", () => {
     termA = a.body.data.id;
     termB = b.body.data.id;
     // closingBalance is not accepted by the create route; set it as a closed-term value would be.
-    await withDatabase(target, (db, ObjectId) =>
+    await withDatabase(target, (prisma) =>
       Promise.all([
-        db
-          .collection("societyterms")
-          .updateOne(
-            { _id: new ObjectId(termA) },
-            { $set: { closingBalance: BUDGETS_A.closingBalance } },
-          ),
-        db
-          .collection("societyterms")
-          .updateOne(
-            { _id: new ObjectId(termB) },
-            { $set: { closingBalance: BUDGETS_B.closingBalance } },
-          ),
+        prisma.societyTerm.update({
+          where: { id: termA },
+          data: { closingBalance: BUDGETS_A.closingBalance },
+        }),
+        prisma.societyTerm.update({
+          where: { id: termB },
+          data: { closingBalance: BUDGETS_B.closingBalance },
+        }),
       ]),
     );
   });

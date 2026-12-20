@@ -45,7 +45,7 @@ const A = societies.A.id;
 const B = societies.B.id;
 
 const RUN = Date.now();
-const MISSING = "64b7f8f2a1b2c3d4e5f6ffff";
+const MISSING = "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5f5f";
 const CHAIR_A_NAME = "Integration Chair A";
 const CHAIR_B_NAME = "Integration Chair B";
 const CHAIR_A2_EMAIL = `announcement-chair-a2-${RUN}@integration.test`;

@@ -37,7 +37,7 @@ const session = createSession(target);
 const { users, societies } = target.ready.fixtures;
 
 const RUN = Date.now();
-const MISSING_SOCIETY = "64b7f8f2a1b2c3d4e5f6ffff";
+const MISSING_SOCIETY = "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5f5f";
 const NO_PERMISSION_EMAIL = `importer-no-permission-${RUN}@integration.test`;
 
 let noPermission; // { id, token }: society A, role granting nothing

@@ -6,6 +6,26 @@ const uniqueField = (err) => {
 };
 
 /**
+ * Field-level messages for a value Prisma refused, without echoing its internals: only
+ * the names of the offending arguments are taken from the error text.
+ */
+function prismaValidationMessages(err) {
+  const text = String(err && err.message);
+  const fields = new Set();
+  for (const re of [
+    /Invalid value for argument `(\w+)`/g,
+    /Argument `(\w+)`: Invalid value/g,
+    /Argument `(\w+)` is missing/g,
+    /Unknown argument `(\w+)`/g,
+  ]) {
+    for (const match of text.matchAll(re)) fields.add(match[1]);
+  }
+  return fields.size
+    ? [...fields].map((f) => `Path \`${f}\` has an invalid value.`)
+    : ["A value is invalid."];
+}
+
+/**
  * Maps a Prisma/PostgreSQL error to an HTTP answer, or returns null when it is
  * not one we recognise (the caller then treats it as an unexpected 500).
  * Messages never include SQL, table names beyond the field, or connection detail.
@@ -52,6 +72,7 @@ const errorHandler = (err, req, res, _next) => {
     return res.status(400).json({
       success: false,
       message: "Validation Error",
+      errors: prismaValidationMessages(err),
     });
   }
 

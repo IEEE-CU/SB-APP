@@ -21,7 +21,11 @@
 const { test, describe } = require("node:test");
 const assert = require("node:assert/strict");
 
-const { requireHarnessTarget, readDocument, withDatabase } = require("./helpers/target");
+const {
+  requireHarnessTarget,
+  readDocument,
+  withDatabase,
+} = require("./helpers/target");
 const { createSession } = require("./helpers/session");
 
 const target = requireHarnessTarget();
@@ -29,14 +33,18 @@ const session = createSession(target);
 const { users, societies } = target.ready.fixtures;
 
 const RUN = Date.now();
-const MISSING_SOCIETY = "64b7f8f2a1b2c3d4e5f6ffff";
+const MISSING_SOCIETY = "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5f5f";
 let counter = 0;
 const title = (label) => `create-${label}-${RUN}-${++counter}`;
 
-const create = (userKey, body) => session.request(userKey, "POST", "/tasks", { body });
-const taskCount = () => withDatabase(target, (db) => db.collection("tasks").countDocuments({}));
+const create = (userKey, body) =>
+  session.request(userKey, "POST", "/tasks", { body });
+const taskCount = () =>
+  withDatabase(target, (db) => db.collection("tasks").countDocuments({}));
 const tasksTitled = (t) =>
-  withDatabase(target, (db) => db.collection("tasks").find({ title: t }).toArray());
+  withDatabase(target, (db) =>
+    db.collection("tasks").find({ title: t }).toArray(),
+  );
 const listIds = async (userKey) => {
   const res = await session.request(userKey, "GET", "/tasks");
   assert.equal(res.status, 200);
@@ -64,7 +72,11 @@ describe("a user with a society", () => {
   test("creates a task when naming their own existing society", async () => {
     const t = title("own");
 
-    const res = await create("chairA", { title: t, societyId: societies.A.id, priority: "HIGH" });
+    const res = await create("chairA", {
+      title: t,
+      societyId: societies.A.id,
+      priority: "HIGH",
+    });
 
     assert.equal(res.status, 201, res.text.slice(0, 200));
     const [doc] = await tasksTitled(t);
@@ -76,10 +88,22 @@ describe("a user with a society", () => {
     const t = title("foreign");
     const before = await taskCount();
 
-    const chairAOnB = await create("chairA", { title: t, societyId: societies.B.id });
-    const chairBOnA = await create("chairB", { title: t, societyId: societies.A.id });
-    const memberAOnB = await create("memberA", { title: t, societyId: societies.B.id });
-    const upperCased = await create("chairA", { title: t, societyId: societies.B.id.toUpperCase() });
+    const chairAOnB = await create("chairA", {
+      title: t,
+      societyId: societies.B.id,
+    });
+    const chairBOnA = await create("chairB", {
+      title: t,
+      societyId: societies.A.id,
+    });
+    const memberAOnB = await create("memberA", {
+      title: t,
+      societyId: societies.B.id,
+    });
+    const upperCased = await create("chairA", {
+      title: t,
+      societyId: societies.B.id.toUpperCase(),
+    });
 
     for (const res of [chairAOnB, chairBOnA, memberAOnB, upperCased]) {
       assert.equal(res.status, 403, res.text.slice(0, 200));
@@ -109,7 +133,10 @@ describe("a user with a society", () => {
   test("naming their own society in a different letter case still works", async () => {
     const t = title("case");
 
-    const res = await create("chairA", { title: t, societyId: societies.A.id.toUpperCase() });
+    const res = await create("chairA", {
+      title: t,
+      societyId: societies.A.id.toUpperCase(),
+    });
 
     assert.equal(res.status, 201, res.text.slice(0, 200));
     assert.equal(String((await tasksTitled(t))[0].societyId), societies.A.id);
@@ -118,13 +145,20 @@ describe("a user with a society", () => {
   test("a userId in the body never changes the owner", async () => {
     const t = title("owner");
 
-    const res = await create("chairA", { title: t, userId: users.chairB.id, owner: users.chairB.id });
+    const res = await create("chairA", {
+      title: t,
+      userId: users.chairB.id,
+      owner: users.chairB.id,
+    });
 
     assert.equal(res.status, 201, res.text.slice(0, 200));
     const [doc] = await tasksTitled(t);
     assert.equal(String(doc.userId), users.chairA.id);
     assert.ok((await listIds("chairA")).includes(res.body.data.id));
-    assert.ok(!(await listIds("chairB")).includes(res.body.data.id), "the task landed in another user's list");
+    assert.ok(
+      !(await listIds("chairB")).includes(res.body.data.id),
+      "the task landed in another user's list",
+    );
   });
 
   test("an empty societyId falls back to their own society, as before", async () => {
@@ -142,9 +176,18 @@ describe("an invalid society creates nothing", () => {
     const t = title("dangling");
     const before = await taskCount();
 
-    const withSociety = await create("chairA", { title: t, societyId: MISSING_SOCIETY });
-    const withoutSociety = await create("loner", { title: t, societyId: MISSING_SOCIETY });
-    const admin = await create("admin", { title: t, societyId: MISSING_SOCIETY });
+    const withSociety = await create("chairA", {
+      title: t,
+      societyId: MISSING_SOCIETY,
+    });
+    const withoutSociety = await create("loner", {
+      title: t,
+      societyId: MISSING_SOCIETY,
+    });
+    const admin = await create("admin", {
+      title: t,
+      societyId: MISSING_SOCIETY,
+    });
 
     for (const res of [withSociety, withoutSociety, admin]) {
       assert.equal(res.status, 404, res.text.slice(0, 200));
@@ -181,7 +224,10 @@ describe("an invalid society creates nothing", () => {
     const before = await taskCount();
 
     const noTitle = await create("chairA", { societyId: societies.A.id });
-    const badStatus = await create("chairA", { title: t, status: "NOT_A_STATUS" });
+    const badStatus = await create("chairA", {
+      title: t,
+      status: "NOT_A_STATUS",
+    });
 
     assert.equal(noTitle.status, 400);
     assert.equal(noTitle.body.message, "Task title is required");
@@ -219,12 +265,21 @@ describe("callers without a society", () => {
     const before = await taskCount();
 
     const none = await create("loner", { title: t });
-    const naming = await create("loner", { title: t, societyId: societies.A.id });
-    const namingOther = await create("loner", { title: t, societyId: societies.B.id });
+    const naming = await create("loner", {
+      title: t,
+      societyId: societies.A.id,
+    });
+    const namingOther = await create("loner", {
+      title: t,
+      societyId: societies.B.id,
+    });
 
     for (const res of [none, naming, namingOther]) {
       assert.equal(res.status, 403, res.text.slice(0, 200));
-      assert.equal(res.body.message, "You must belong to a society to create tasks");
+      assert.equal(
+        res.body.message,
+        "You must belong to a society to create tasks",
+      );
     }
     assert.equal(await taskCount(), before);
     assert.equal((await tasksTitled(t)).length, 0);
@@ -244,7 +299,10 @@ describe("administrators", () => {
     for (const key of ["A", "B"]) {
       const t = title(`admin-${key}`);
 
-      const res = await create("admin", { title: t, societyId: societies[key].id });
+      const res = await create("admin", {
+        title: t,
+        societyId: societies[key].id,
+      });
 
       assert.equal(res.status, 201, res.text.slice(0, 200));
       const [doc] = await tasksTitled(t);
@@ -271,8 +329,14 @@ describe("administrators", () => {
     const t = title("admin-invalid");
     const before = await taskCount();
 
-    const malformed = await create("admin", { title: t, societyId: "not-an-object-id" });
-    const missing = await create("admin", { title: t, societyId: MISSING_SOCIETY });
+    const malformed = await create("admin", {
+      title: t,
+      societyId: "not-an-object-id",
+    });
+    const missing = await create("admin", {
+      title: t,
+      societyId: MISSING_SOCIETY,
+    });
 
     assert.equal(malformed.status, 400);
     assert.equal(missing.status, 404);

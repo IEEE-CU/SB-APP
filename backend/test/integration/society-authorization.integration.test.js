@@ -20,6 +20,7 @@ const {
   withDatabase,
 } = require("./helpers/target");
 const { createSession } = require("./helpers/session");
+const { grant } = require("./helpers/db");
 
 const target = requireHarnessTarget();
 const { request } = createSession(target);
@@ -38,33 +39,9 @@ const url = (label) => `https://integration.test/${label}.png`;
 // "/societies/logo", i.e. PATCH /:id with the id "logo"). No role is granted
 // anything beyond what the seed grants.
 before(async () => {
-  await withDatabase(target, async (db) => {
-    await db.collection("permissions").updateOne(
-      { key: "settings:edit" },
-      {
-        $setOnInsert: {
-          key: "settings:edit",
-          module: "settings",
-          action: "edit",
-          description: "Allows edit actions in settings module",
-        },
-      },
-      { upsert: true },
-    );
-    const permission = await db
-      .collection("permissions")
-      .findOne({ key: "settings:edit" });
-    const chairRole = await db
-      .collection("roles")
-      .findOne({ name: "society_chair" });
-    await db
-      .collection("rolepermissions")
-      .updateOne(
-        { role: chairRole._id, permission: permission._id },
-        { $set: { accessLevel: "limited_own_scope" } },
-        { upsert: true },
-      );
-  });
+  await withDatabase(target, (prisma) =>
+    grant(prisma, "society_chair", "settings:edit"),
+  );
 });
 
 describe("AUD-018: PATCH /societies/:id/* is authorized against the URL's society", () => {
@@ -245,7 +222,7 @@ describe("AUD-018: missing or malformed society identifiers fail safely", () => 
   });
 
   test("a well-formed id of a society that does not exist is denied for an office bearer and 404 for an administrator", async () => {
-    const unknown = "64b7f8f2a1b2c3d4e5f6ffff";
+    const unknown = "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5f5f";
 
     const asChair = await request(
       "chairA",

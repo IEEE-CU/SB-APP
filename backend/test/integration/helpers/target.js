@@ -15,6 +15,7 @@
  */
 
 const fs = require("fs");
+const { Prisma } = require("@prisma/client");
 const os = require("os");
 const path = require("path");
 const {
@@ -169,22 +170,76 @@ async function deleteDisposableUser(target, userId, email) {
   });
 }
 
-/** One row by id, or null. `model` is the Prisma model name in lower camel case ("user"). */
-function readRow(target, model, id) {
-  return withDatabase(target, (prisma) =>
-    prisma[model].findUnique({ where: { id: String(id) } }),
-  );
+// Table name (as it was a collection name) -> Prisma model accessor.
+const MODEL_OF = {
+  societies: "society",
+  societyterms: "societyTerm",
+  users: "user",
+  roles: "role",
+  permissions: "permission",
+  rolepermissions: "rolePermission",
+  appointments: "appointment",
+  auditlogs: "auditLog",
+  events: "event",
+  eventregistrations: "eventRegistration",
+  transactions: "transaction",
+  announcements: "announcement",
+  projectreports: "projectReport",
+  projects: "project",
+  calendarevents: "calendarEvent",
+  channels: "channel",
+  conversations: "conversation",
+  messages: "message",
+  notes: "note",
+  tasks: "task",
+  opportunities: "opportunity",
+  reactions: "reaction",
+  boardcards: "boardCard",
+  notifications: "notification",
+  milestones: "milestone",
+  sprints: "sprint",
+};
+
+// Children that belong inside the row (they were embedded arrays before).
+const INCLUDE_OF = {
+  societies: {
+    officeBearers: { orderBy: { sortOrder: "asc" } },
+    members: { orderBy: { sortOrder: "asc" } },
+  },
+};
+
+// Decimal columns come back as Decimal objects; tests compare plain numbers.
+function plain(value) {
+  if (value === null || value === undefined) return value;
+  if (Prisma.Decimal.isDecimal(value)) return value.toNumber();
+  if (value instanceof Date) return value;
+  if (Array.isArray(value)) return value.map(plain);
+  if (typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, plain(v)]),
+    );
+  }
+  return value;
 }
 
-function countRows(target, model, where = {}) {
-  return withDatabase(target, (prisma) => prisma[model].count({ where }));
+/** One row by id with its child rows, money as numbers, or null. `table` is the old collection name. */
+function readDocument(target, table, id) {
+  return withDatabase(target, async (prisma) => {
+    if (!/^[0-9a-f-]{36}$/i.test(String(id))) return null;
+    const row = await prisma[MODEL_OF[table]].findUnique({
+      where: { id: String(id) },
+      ...(INCLUDE_OF[table] ? { include: INCLUDE_OF[table] } : {}),
+    });
+    return plain(row);
+  });
 }
 
 module.exports = {
   requireHarnessTarget,
   deleteDisposableUser,
   withDatabase,
-  readRow,
-  countRows,
+  readDocument,
+  MODEL_OF,
+  plain,
   EXPECTED_BASE_URL,
 };
