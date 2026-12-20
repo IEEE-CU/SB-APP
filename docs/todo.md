@@ -13,14 +13,15 @@ Placeholders that exist in the code on purpose, plus follow-ups from the audits.
 
 ## Follow-ups
 
-| Item                                    | Notes                                                                             |
-| --------------------------------------- | --------------------------------------------------------------------------------- |
-| Production admin bootstrap              | Seeded admins have short passwords. Create the first admin from env vars in prod. |
-| Production compose, reverse proxy, TLS  | `docker-compose.prod.yml` is a draft.                                             |
-| Weekly cloud backups                    | Needs the target server details.                                                  |
-| Branch protection on `main`             | Not set, so CI blocks nothing. Needs repo admin.                                  |
-| Authenticated streaming upload endpoint | Current multer memory upload caps at 10 MB. Needed for big files.                 |
-| Real MongoDB plus Garage run            | Only tested with in-memory Mongo.                                                 |
+| Item                                    | Notes                                                                                                                                                                                                                                                                                                                  |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Production admin bootstrap              | Seeded admins have short passwords. Create the first admin from env vars in prod.                                                                                                                                                                                                                                      |
+| Production compose, reverse proxy, TLS  | `docker-compose.prod.yml` is a draft.                                                                                                                                                                                                                                                                                  |
+| Weekly cloud backups                    | Needs the target server details.                                                                                                                                                                                                                                                                                       |
+| Branch protection on `main`             | Not set, so CI blocks nothing. Needs repo admin.                                                                                                                                                                                                                                                                       |
+| Authenticated streaming upload endpoint | Current multer memory upload caps at 10 MB. Needed for big files.                                                                                                                                                                                                                                                      |
+| Split the biggest route files           | After the Postgres migration merges. One file at a time, integration tests as the safety net: `societies.js` (1,076 lines), `channels.js` (755), `transactions.js` (620), `events.js` (548). Target: route (HTTP only), service (rules), queries (Prisma). About 1-2 days each. Also split `presenceService.js` (705). |
+| Real MongoDB plus Garage run            | Only tested with in-memory Mongo.                                                                                                                                                                                                                                                                                      |
 
 ## MongoDB to PostgreSQL migration (branch `migration/postgres`)
 
