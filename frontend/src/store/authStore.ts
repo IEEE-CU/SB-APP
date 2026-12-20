@@ -2,7 +2,12 @@ import { create } from "zustand";
 import type { User, Permission, AccessLevel } from "@/types/models";
 import { authService } from "@/services/auth";
 import api from "@/lib/api";
-import { clearQueryCache } from "@/lib/queryClient";
+import {
+  clearQueryCache,
+  queryClient,
+  queryKey,
+  scopeOf,
+} from "@/lib/queryClient";
 import { disconnectSocket, reconnectSocket } from "@/lib/socket";
 import { useSocietyStore } from "@/store/societyStore";
 
@@ -32,13 +37,6 @@ const safeParseJSON = <T>(key: string, fallback: T): T => {
     return fallback;
   }
 };
-
-// Keyed by session token and active society: neither a society switch nor a different login
-// may reuse a request made for the old one.
-let permissionsInFlight: {
-  key: string;
-  promise: Promise<void>;
-} | null = null;
 
 export const useAuthStore = create<AuthState>((set, get) => ({
   token: localStorage.getItem("token"),
@@ -101,24 +99,27 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     reconnectSocket();
   },
 
-  // The route guard, society switcher and StrictMode can all ask at once; share one request.
-  fetchPermissions: () => {
-    const key = `${get().token ?? ""}|${useSocietyStore.getState().activeSocietyId ?? ""}`;
-    if (permissionsInFlight?.key === key) return permissionsInFlight.promise;
-    const promise = get()
-      ._loadPermissions()
-      .finally(() => {
-        if (permissionsInFlight?.promise === promise)
-          permissionsInFlight = null;
-      });
-    permissionsInFlight = { key, promise };
-    return promise;
-  },
+  // The route guard, society switcher and StrictMode can all ask at once. The request goes
+  // through the query cache, which shares one in-flight read per session token and active
+  // society (so neither a society switch nor a different login reuses the old one). Permissions
+  // are never served from the cache: staleTime 0 only dedupes concurrent reads.
+  fetchPermissions: () => get()._loadPermissions(),
 
   _loadPermissions: async () => {
     const startedWith = get().token;
     try {
-      const res = await api.get("/user/permissions");
+      const cacheScope = scopeOf(
+        startedWith,
+        useSocietyStore.getState().activeSocietyId,
+      );
+      const body = await queryClient.fetchQuery({
+        queryKey: queryKey("me", cacheScope, "permissions"),
+        queryFn: ({ signal }) =>
+          api.get("/user/permissions", { signal }).then((r) => r.data),
+        staleTime: 0,
+        retry: false,
+      });
+      const res = { data: body };
       // A different user logged in (or the user logged out) while this was pending: drop it.
       if (get().token !== startedWith) return;
       const {

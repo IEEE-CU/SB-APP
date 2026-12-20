@@ -7,6 +7,9 @@ import { z } from "zod";
 import toast from "react-hot-toast";
 import { reportService, type SaveReportPayload } from "@/services/reports";
 import { useWrite } from "@/queries/useWrite";
+import { loadRecordForEdit } from "@/queries/editLoad";
+import { currentScope } from "@/queries/useScope";
+import { queryClient } from "@/lib/queryClient";
 import { CreateLayout, RichTextEditor, SelectChip } from "@/components/ui";
 import { Property, PropertyList, Section } from "@/components/ui";
 import { classifyLoadError } from "@/components/layout/PageLayouts";
@@ -114,18 +117,20 @@ export default function ReportFormPage() {
     setLoadError(null);
     setLoadStatus("ready");
     try {
-      const res = await reportService.getReports(1, 100);
-      const found = res.data.data.find(
-        (r) =>
-          r.id === targetIdentifier ||
-          slugify(r.title) === targetIdentifier ||
-          r.slug === targetIdentifier,
-      );
-      const resolvedId = found ? found.id : targetIdentifier;
+      const { id: resolvedId, record: r } = await loadRecordForEdit({
+        client: queryClient,
+        resource: "reports",
+        scope: currentScope(),
+        slug: targetIdentifier,
+        listLimit: 100,
+        fetchList: (signal) =>
+          reportService.getReports(1, 100, signal).then((r) => r.data),
+        fetchDetail: (id, signal) =>
+          reportService.getReport(id, signal).then((r) => r.data),
+        match: (r, slug) =>
+          r.id === slug || slugify(r.title) === slug || r.slug === slug,
+      });
       setReportId(resolvedId);
-
-      const resp = await reportService.getReport(resolvedId);
-      const r = resp.data.data;
       if (!r) {
         setLoadStatus("not-found");
         return;

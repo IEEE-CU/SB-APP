@@ -7,6 +7,9 @@ import { z } from "zod";
 import toast from "react-hot-toast";
 import { societyService, type SaveSocietyPayload } from "@/services/societies";
 import { useWrite } from "@/queries/useWrite";
+import { loadRecordForEdit } from "@/queries/editLoad";
+import { currentScope } from "@/queries/useScope";
+import { queryClient } from "@/lib/queryClient";
 import { CreateLayout, Input, SelectChip, Textarea } from "@/components/ui";
 import { classifyLoadError } from "@/components/layout/PageLayouts";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -95,18 +98,23 @@ export default function SocietyFormPage() {
     setLoadError(null);
     setLoadStatus("ready");
     try {
-      const res = await societyService.getSocieties(1, 100, true);
-      const found = res.data.data.find(
-        (s) =>
-          s.id === targetIdentifier ||
-          slugify(s.shortName || s.name) === targetIdentifier ||
-          slugify(s.name) === targetIdentifier,
-      );
-      const resolvedId = found ? found.id : targetIdentifier;
+      const { id: resolvedId, record: s } = await loadRecordForEdit({
+        client: queryClient,
+        resource: "societies",
+        scope: currentScope(),
+        slug: targetIdentifier,
+        listLimit: 100,
+        listExtra: [true],
+        fetchList: (signal) =>
+          societyService.getSocieties(1, 100, true, signal).then((r) => r.data),
+        fetchDetail: (id, signal) =>
+          societyService.getSociety(id, signal).then((r) => r.data),
+        match: (s, slug) =>
+          s.id === slug ||
+          slugify(s.shortName || s.name) === slug ||
+          slugify(s.name) === slug,
+      });
       setSocietyId(resolvedId);
-
-      const detailRes = await societyService.getSociety(resolvedId);
-      const s = detailRes.data.data;
       if (!s) {
         setLoadStatus("not-found");
         return;

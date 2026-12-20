@@ -7,7 +7,7 @@ import {
   type UnitEntry,
 } from "@/store/societyStore";
 import { useAuthStore } from "@/store/authStore";
-import api from "@/lib/api";
+import { loadUnits } from "@/queries/me";
 
 interface SocietySwitcherProps {
   compact?: boolean;
@@ -31,52 +31,52 @@ export default function SocietySwitcher({
   const [error, setError] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const fetchUnits = useCallback(async () => {
-    if (!isAuthenticated) return;
-    try {
-      setLoading(true);
-      setError(null);
-      const unitsRes = await api.get("/me/units");
-      const data = unitsRes.data?.data || unitsRes.data || {};
-      const nextSeesAll = Boolean(data.seesAll);
-      const nextUnits: UnitEntry[] = Array.isArray(data.units)
-        ? data.units
-        : [];
-
-      let nextSocieties: Society[] | undefined;
-      if (nextSeesAll) {
-        const socRes = await api.get("/societies", {
-          params: { page: 1, limit: 100 },
+  const fetchUnits = useCallback(
+    async (fresh = false) => {
+      if (!isAuthenticated) return;
+      try {
+        setLoading(true);
+        setError(null);
+        const {
+          data,
+          seesAll: nextSeesAll,
+          societies,
+        } = await loadUnits({
+          fresh,
         });
-        nextSocieties = (
-          (socRes.data?.data || socRes.data || []) as Society[]
-        ).filter((s) => s.isActive !== false);
-      }
+        const nextUnits: UnitEntry[] = Array.isArray(data.units)
+          ? data.units
+          : [];
+        const nextSocieties = societies
+          ? (societies as Society[]).filter((s) => s.isActive !== false)
+          : undefined;
 
-      const prevId = useSocietyStore.getState().activeSocietyId;
-      setUnitsData({
-        seesAll: nextSeesAll,
-        units: nextUnits,
-        societies: nextSocieties,
-      });
-      const nextId = useSocietyStore.getState().activeSocietyId;
-      if (prevId !== nextId) {
-        await fetchPermissions();
+        const prevId = useSocietyStore.getState().activeSocietyId;
+        setUnitsData({
+          seesAll: nextSeesAll,
+          units: nextUnits,
+          societies: nextSocieties,
+        });
+        const nextId = useSocietyStore.getState().activeSocietyId;
+        if (prevId !== nextId) {
+          await fetchPermissions();
+        }
+      } catch {
+        setUnitsData({ seesAll: false, units: [], societies: [] });
+        setError("Failed to load units");
+      } finally {
+        setLoading(false);
       }
-    } catch {
-      setUnitsData({ seesAll: false, units: [], societies: [] });
-      setError("Failed to load units");
-    } finally {
-      setLoading(false);
-    }
-  }, [isAuthenticated, setUnitsData, fetchPermissions]);
+    },
+    [isAuthenticated, setUnitsData, fetchPermissions],
+  );
 
   useEffect(() => {
     void fetchUnits();
-    const onUpdated = () => fetchUnits();
+    const onUpdated = () => fetchUnits(true);
     const onUnitReset = () => {
       void fetchPermissions();
-      void fetchUnits();
+      void fetchUnits(true);
     };
     window.addEventListener("societies-updated", onUpdated);
     window.addEventListener("unit-reset", onUnitReset);

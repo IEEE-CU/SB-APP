@@ -16,6 +16,9 @@ import { z } from "zod";
 import toast from "react-hot-toast";
 import { eventService } from "@/services/events";
 import { useWrite } from "@/queries/useWrite";
+import { loadRecordForEdit } from "@/queries/editLoad";
+import { currentScope } from "@/queries/useScope";
+import { queryClient } from "@/lib/queryClient";
 import {
   Button,
   CreateLayout,
@@ -163,18 +166,20 @@ export default function EventFormPage() {
     setLoadError(null);
     setLoadStatus("ready");
     try {
-      const res = await eventService.getEvents(1, 100);
-      const found = res.data.data.find(
-        (e) =>
-          e.id === targetIdentifier ||
-          slugify(e.title) === targetIdentifier ||
-          e.slug === targetIdentifier,
-      );
-      const resolvedId = found ? found.id : targetIdentifier;
+      const { id: resolvedId, record: e } = await loadRecordForEdit({
+        client: queryClient,
+        resource: "events",
+        scope: currentScope(),
+        slug: targetIdentifier,
+        listLimit: 100,
+        fetchList: (signal) =>
+          eventService.getEvents(1, 100, signal).then((r) => r.data),
+        fetchDetail: (id, signal) =>
+          eventService.getEvent(id, signal).then((r) => r.data),
+        match: (e, slug) =>
+          e.id === slug || slugify(e.title) === slug || e.slug === slug,
+      });
       setEventId(resolvedId);
-
-      const detailRes = await eventService.getEvent(resolvedId);
-      const e = detailRes.data.data;
       if (!e) {
         setLoadStatus("not-found");
         return;

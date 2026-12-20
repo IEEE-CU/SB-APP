@@ -10,6 +10,9 @@ import {
   type AnnouncementPayload,
 } from "@/services/announcements";
 import { useWrite } from "@/queries/useWrite";
+import { loadRecordForEdit } from "@/queries/editLoad";
+import { currentScope } from "@/queries/useScope";
+import { queryClient } from "@/lib/queryClient";
 import { CreateLayout, RichTextEditor, SelectChip } from "@/components/ui";
 import { classifyLoadError } from "@/components/layout/PageLayouts";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -115,16 +118,21 @@ export default function AnnouncementFormPage() {
     setLoadError(null);
     setLoadStatus("ready");
     try {
-      const res = await announcementService.getAnnouncements(1, 100);
-      const found = res.data.data.find(
-        (a) =>
-          a.id === targetIdentifier || slugify(a.title) === targetIdentifier,
-      );
-      const resolvedId = found ? found.id : targetIdentifier;
+      const { id: resolvedId, record: a } = await loadRecordForEdit({
+        client: queryClient,
+        resource: "announcements",
+        scope: currentScope(),
+        slug: targetIdentifier,
+        listLimit: 100,
+        fetchList: (signal) =>
+          announcementService
+            .getAnnouncements(1, 100, signal)
+            .then((r) => r.data),
+        fetchDetail: (id, signal) =>
+          announcementService.getAnnouncement(id, signal).then((r) => r.data),
+        match: (a, slug) => a.id === slug || slugify(a.title) === slug,
+      });
       setAnnouncementId(resolvedId);
-
-      const detailRes = await announcementService.getAnnouncement(resolvedId);
-      const a = detailRes.data.data;
       if (!a) {
         setLoadStatus("not-found");
         return;
