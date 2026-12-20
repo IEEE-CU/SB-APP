@@ -1,5 +1,7 @@
 const express = require("express");
-const Opportunity = require("../models/Opportunity");
+const { OpportunityBody } = require("@prisma/client");
+const { prisma } = require("../config/prisma");
+const { toApi } = require("../db/serialize");
 const sources = require("../config/opportunitySources");
 const { authenticate } = require("../middleware/auth");
 const { isSafeWebUrl } = require("../utils/urlSafety");
@@ -7,6 +9,9 @@ const { isSafeWebUrl } = require("../utils/urlSafety");
 const router = express.Router();
 
 router.use(authenticate);
+
+// The enum in the schema is the single list of valid codes.
+const SOCIETY_CODES = Object.values(OpportunityBody);
 
 /**
  * @route   GET /api/opportunities/societies
@@ -28,12 +33,11 @@ router.get("/societies", (req, res) => {
 router.get("/", async (req, res, next) => {
   try {
     const { society } = req.query;
-    const validCodes = Opportunity.SOCIETY_CODES;
 
-    if (!society || !validCodes.includes(society)) {
+    if (typeof society !== "string" || !SOCIETY_CODES.includes(society)) {
       return res.status(400).json({
         success: false,
-        message: `Please provide a valid society (${validCodes.join(", ")})`,
+        message: `Please provide a valid society (${SOCIETY_CODES.join(", ")})`,
       });
     }
 
@@ -41,8 +45,9 @@ router.get("/", async (req, res, next) => {
     // before links were validated) is never served. Nothing is rewritten; the next
     // successful scrape drops such rows.
     const opportunities = (
-      await Opportunity.find({ society }).sort({
-        scrapedAt: -1,
+      await prisma.opportunity.findMany({
+        where: { society },
+        orderBy: [{ scrapedAt: "desc" }, { id: "desc" }],
       })
     ).filter((item) => isSafeWebUrl(item.link));
 
@@ -51,7 +56,7 @@ router.get("/", async (req, res, next) => {
     res.json({
       success: true,
       count: opportunities.length,
-      data: opportunities,
+      data: toApi(opportunities),
       fallbackUrl: source ? source.url : null,
     });
   } catch (error) {
