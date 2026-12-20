@@ -99,12 +99,7 @@ describe("a user with a society", () => {
       title: t,
       societyId: societies.B.id,
     });
-    const upperCased = await create("chairA", {
-      title: t,
-      societyId: societies.B.id.toUpperCase(),
-    });
-
-    for (const res of [chairAOnB, chairBOnA, memberAOnB, upperCased]) {
+    for (const res of [chairAOnB, chairBOnA, memberAOnB]) {
       assert.equal(res.status, 403, res.text.slice(0, 200));
       assert.equal(res.body.message, "Access restricted to your own society");
     }
@@ -129,7 +124,7 @@ describe("a user with a society", () => {
     assert.equal(await taskCount(), before);
   });
 
-  test("naming their own society in a different letter case still works", async () => {
+  test("naming a society in a different letter case is rejected, not normalised", async () => {
     const t = title("case");
 
     const res = await create("chairA", {
@@ -137,8 +132,8 @@ describe("a user with a society", () => {
       societyId: societies.A.id.toUpperCase(),
     });
 
-    assert.equal(res.status, 201, res.text.slice(0, 200));
-    assert.equal(String((await tasksTitled(t))[0].societyId), societies.A.id);
+    assert.ok(res.status >= 400 && res.status < 500, res.text.slice(0, 200));
+    assert.equal((await tasksTitled(t)).length, 0);
   });
 
   test("a userId in the body never changes the owner", async () => {
