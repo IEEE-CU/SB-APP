@@ -54,7 +54,7 @@ router.get("/unified", attachScope("societyId"), async (req, res, next) => {
 
     const BoardCard = require("../models/BoardCard");
     const Task = require("../models/Task");
-    const taskFilter = { dueDate: dateFilter, userId: req.user._id };
+    const taskFilter = { dueDate: dateFilter, userId: req.user.id };
     if (societyId) taskFilter.societyId = societyId;
 
     // AUD (SEC-CLOSE-01): chat messages and board cards are private to their conversation
@@ -65,13 +65,13 @@ router.get("/unified", attachScope("societyId"), async (req, res, next) => {
     //     channel's society is within the caller's society scope (same rule as
     //     routes/channels.js and routes/boards.js).
     // Anything else (including messages with neither a channel nor a conversation) is left out.
-    const resolved = await resolvePermissions(req.user._id);
+    const resolved = await resolvePermissions(req.user.id);
     const canReadHub = isGrantingLevel(
       resolved.permissions["community_hub:view"],
     );
 
     const myConversations = await Conversation.find({
-      $or: [{ userOneId: req.user._id }, { userTwoId: req.user._id }],
+      $or: [{ userOneId: req.user.id }, { userTwoId: req.user.id }],
     }).select("_id");
     let visibleChannelIds = [];
     if (canReadHub) {

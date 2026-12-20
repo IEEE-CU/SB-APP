@@ -1,5 +1,5 @@
 const express = require("express");
-const mongoose = require("mongoose");
+const { isDbReady } = require("../config/prisma");
 const router = express.Router();
 
 // Import all route modules
@@ -40,8 +40,6 @@ router.use("/societies/:societyId/roadmap", sprintsRouter);
 router.use("/societies/:societyId/importer", importerRouter);
 router.use("/notifications", notificationsRouter);
 
-
-
 router.use("/transactions", transactionRoutes);
 
 router.use("/events", eventRoutes);
@@ -67,8 +65,8 @@ router.use("/opportunities", opportunitiesRouter);
 
 // Health check - reflects real DB connectivity so a load balancer / orchestrator
 // only routes traffic to instances that can actually serve requests.
-router.get("/health", (req, res) => {
-  const dbConnected = mongoose.connection.readyState === 1;
+router.get("/health", async (req, res) => {
+  const dbConnected = await isDbReady();
 
   res.status(dbConnected ? 200 : 503).json({
     success: dbConnected,

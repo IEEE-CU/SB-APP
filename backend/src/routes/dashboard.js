@@ -166,7 +166,7 @@ router.get("/society/:societyId", societyAccess, async (req, res, next) => {
     const canViewFinance =
       Boolean(req.user.isSuperAdmin) ||
       isGrantingLevel(
-        (await resolvePermissions(req.user._id)).permissions["finance:view"],
+        (await resolvePermissions(req.user.id)).permissions["finance:view"],
       );
 
     const data = {

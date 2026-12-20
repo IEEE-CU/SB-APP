@@ -72,7 +72,7 @@ router.post(
 
       const message = await CommunityMessage.create({
         content,
-        authorId: req.user._id,
+        authorId: req.user.id,
         societyId,
       });
 

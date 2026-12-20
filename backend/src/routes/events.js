@@ -468,12 +468,12 @@ router.post("/:id/register", async (req, res, next) => {
 
     const registration = await EventRegistration.create({
       event: req.params.id,
-      user: req.user._id,
+      user: req.user.id,
       status: "REGISTERED",
     });
 
     await AuditLog.create({
-      userId: req.user._id,
+      userId: req.user.id,
       action: "EVENT_REGISTER",
       module: "events",
       details: { eventId: req.params.id, registrationId: registration._id },

@@ -162,7 +162,7 @@ router.put(
           await Message.create({
             body: `🎉 Task Completed: **${card.title}** has been marked as DONE on board #${channel.name}!`,
             plainText: `🎉 Task Completed: ${card.title} has been marked as DONE on board #${channel.name}!`,
-            authorId: req.user._id,
+            authorId: req.user.id,
             societyId: channel.societyId,
             channelId: channel._id,
           });

@@ -30,7 +30,7 @@ async function canAccessMessage(req, message) {
   if (message.conversationId) {
     const conversation = await Conversation.findById(message.conversationId);
     if (!conversation) return false;
-    const uid = req.user._id.toString();
+    const uid = req.user.id.toString();
     return (
       conversation.userOneId.toString() === uid ||
       conversation.userTwoId.toString() === uid
@@ -84,7 +84,9 @@ router.get(
       // anyone else it is out of scope, so there is no default and the list is empty
       // rather than another society's channels.
       if (!societyId) {
-        const firstSociety = await require("../models/Society").findOne().sort({ createdAt: 1 });
+        const firstSociety = await require("../models/Society")
+          .findOne()
+          .sort({ createdAt: 1 });
         if (firstSociety && isSocietyInScope(req, firstSociety._id)) {
           societyId = firstSociety._id;
         }
@@ -392,7 +394,7 @@ router.post(
         body: messageContent,
         plainText: plainText || messageContent,
         imageUrl: imageUrl || (attachments && attachments[0]) || null,
-        authorId: req.user._id,
+        authorId: req.user.id,
         societyId: channel.societyId,
         channelId: channel._id,
         calendarEvent,
@@ -513,7 +515,7 @@ router.post(
         body,
         plainText: plainText || body,
         imageUrl,
-        authorId: req.user._id,
+        authorId: req.user.id,
         societyId: parentMessage.societyId,
         channelId: parentMessage.channelId,
         conversationId: parentMessage.conversationId,
@@ -523,7 +525,7 @@ router.post(
       // Update parent message thread stats
       parentMessage.replyCount = (parentMessage.replyCount || 0) + 1;
       parentMessage.lastReplyTime = reply.createdAt;
-      parentMessage.lastReplyAuthorId = req.user._id;
+      parentMessage.lastReplyAuthorId = req.user.id;
       await parentMessage.save();
 
       const populatedReply = await Message.findById(reply._id).populate(
@@ -590,7 +592,7 @@ router.post(
       // Toggle reaction: if exists, remove it. Otherwise, create it.
       const existingReaction = await Reaction.findOne({
         messageId: message._id,
-        userId: req.user._id,
+        userId: req.user.id,
         value,
       });
 
@@ -599,7 +601,7 @@ router.post(
       } else {
         await Reaction.create({
           messageId: message._id,
-          userId: req.user._id,
+          userId: req.user.id,
           value,
         });
       }
@@ -663,7 +665,7 @@ router.post(
           .json({ success: false, message: "Invalid option index" });
       }
 
-      const userId = req.user._id;
+      const userId = req.user.id;
       const option = message.poll.options[optionIndex];
 
       const userVoteIdx = option.votes.findIndex(

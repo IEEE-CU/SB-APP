@@ -1,9 +1,7 @@
-const mongoose = require("mongoose");
-const User = require("../../models/User");
-const Role = require("../../models/Role");
-const Society = require("../../models/Society");
+const { prisma } = require("../../config/prisma");
+const { isValidId } = require("../../db/ids");
+const { lockUser } = require("../../db/locks");
 const { invalidateCache } = require("../../services/resolvePermissions");
-const Appointment = require("../../models/Appointment");
 const { isActive, isSuper } = require("../../services/appointments");
 const { roleKey } = require("../../utils/roleKey");
 const { logAudit } = require("../../services/auditLogger");
@@ -18,18 +16,22 @@ const fail = (res, status, code, message) =>
 const listUserRoles = async (req, res, next) => {
   try {
     const [users, appointments, societies] = await Promise.all([
-      User.find({}).select("name email").sort({ name: 1 }).lean(),
-      Appointment.find({ status: "approved" }).populate("role").lean(),
-      Society.find({}).select("shortName").lean(),
+      prisma.user.findMany({
+        select: { id: true, name: true, email: true },
+        orderBy: { name: "asc" },
+      }),
+      prisma.appointment.findMany({
+        where: { status: "approved" },
+        include: { role: true },
+      }),
+      prisma.society.findMany({ select: { id: true, shortName: true } }),
     ]);
-    const shortNames = new Map(
-      societies.map((s) => [String(s._id), s.shortName]),
-    );
+    const shortNames = new Map(societies.map((s) => [s.id, s.shortName]));
     const now = new Date();
     const byUser = new Map();
     for (const a of appointments) {
       if (!isActive(a, now)) continue;
-      const uid = String(a.user);
+      const uid = a.userId;
       const prev = byUser.get(uid);
       if (!prev || (!isSuper(prev) && isSuper(a))) {
         byUser.set(uid, a);
@@ -38,14 +40,14 @@ const listUserRoles = async (req, res, next) => {
     res.json({
       success: true,
       data: users.map((u) => {
-        const a = byUser.get(String(u._id));
+        const a = byUser.get(u.id);
         return {
-          id: String(u._id),
+          id: u.id,
           name: u.name,
           email: u.email,
           role: a?.role?.name || null,
-          societyId: a?.society ? String(a.society) : null,
-          roleKey: roleKey(a?.role?.name, shortNames.get(String(a?.society))),
+          societyId: a?.societyId || null,
+          roleKey: roleKey(a?.role?.name, shortNames.get(a?.societyId)),
         };
       }),
     });
@@ -63,7 +65,7 @@ const assignUserRole = async (req, res, next) => {
     const { userId } = req.params;
     const { role: roleName, societyId = null } = req.body || {};
 
-    if (!mongoose.isValidObjectId(userId) || typeof roleName !== "string") {
+    if (!isValidId(userId) || typeof roleName !== "string") {
       return fail(
         res,
         400,
@@ -71,18 +73,25 @@ const assignUserRole = async (req, res, next) => {
         "A valid user and role are required",
       );
     }
-    if (societyId !== null && !mongoose.isValidObjectId(societyId)) {
+    if (societyId !== null && !isValidId(societyId)) {
       return fail(res, 400, "VALIDATION_ERROR", "societyId is not valid");
     }
     // Stops the last super admin from locking themselves out.
-    if (String(req.user._id) === userId) {
+    if (req.user.id === userId) {
       return fail(res, 422, "INVALID_STATE", "You cannot change your own role");
     }
 
     const [user, role, society] = await Promise.all([
-      User.findById(userId).select("_id"),
-      Role.findOne({ name: roleName.toLowerCase().trim() }),
-      societyId ? Society.findById(societyId).select("_id") : null,
+      prisma.user.findUnique({ where: { id: userId }, select: { id: true } }),
+      prisma.role.findUnique({
+        where: { name: roleName.toLowerCase().trim() },
+      }),
+      societyId
+        ? prisma.society.findUnique({
+            where: { id: societyId },
+            select: { id: true },
+          })
+        : null,
     ]);
     if (!user) return fail(res, 404, "NOT_FOUND", "User not found");
     if (!role) return fail(res, 404, "NOT_FOUND", "Role not found");
@@ -92,31 +101,43 @@ const assignUserRole = async (req, res, next) => {
       return fail(res, 400, "VALIDATION_ERROR", "This role needs a society");
     }
 
-    await Appointment.updateMany(
-      { user: userId, status: { $ne: "ended" } },
-      { status: "ended", termEnd: new Date() },
-    );
-    await Appointment.create({
-      user: userId,
-      role: role._id,
-      society: societyId,
-      status: "approved",
-      proposedBy: req.user._id,
-      approvedBy: req.user._id,
+    // Ending the old appointments, creating the new one and writing the audit row are ONE
+    // transaction: a failure anywhere leaves the person with their previous role intact and
+    // no audit row for a change that did not happen. The user row is locked first so two
+    // concurrent assignments for the same person run one after the other and cannot both
+    // end up "approved".
+    await prisma.$transaction(async (tx) => {
+      await lockUser(tx, userId);
+      await tx.appointment.updateMany({
+        where: { userId, status: { not: "ended" } },
+        data: { status: "ended", termEnd: new Date() },
+      });
+      await tx.appointment.create({
+        data: {
+          userId,
+          roleId: role.id,
+          societyId,
+          status: "approved",
+          proposedById: req.user.id,
+          approvedById: req.user.id,
+        },
+      });
+      await logAudit({
+        tx,
+        user: req.user.id,
+        action: "role_assignment",
+        module: "roles_access",
+        route: req.originalUrl,
+        method: req.method,
+        result: "allowed",
+        reason: `Assigned ${role.name} to user ${userId}`,
+        ipAddress: req.ip,
+      });
     });
+
+    // After the commit: forget the cached permissions and re-check live sockets.
     invalidateCache(userId);
     await reauthorizeAfterAccessChange(req);
-
-    await logAudit({
-      user: req.user._id,
-      action: "role_assignment",
-      module: "roles_access",
-      route: req.originalUrl,
-      method: req.method,
-      result: "allowed",
-      reason: `Assigned ${role.name} to user ${userId}`,
-      ipAddress: req.ip,
-    });
 
     res.json({
       success: true,

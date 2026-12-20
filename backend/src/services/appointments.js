@@ -1,5 +1,4 @@
-const mongoose = require("mongoose");
-const Appointment = require("../models/Appointment");
+const { prisma } = require("../config/prisma");
 
 const isActive = (a, now = new Date()) =>
   a.status === "approved" &&
@@ -8,14 +7,15 @@ const isActive = (a, now = new Date()) =>
 
 const isSuper = (a) => a.role?.level === "super_admin";
 const isBranchWide = (a) => isSuper(a) || a.role?.scope === "student_branch";
-const unitOf = (a) => String(a.society?._id || a.society || "");
+// The unit an appointment belongs to: its society id, or "" for branch-wide positions.
+const unitOf = (a) => String(a.societyId || a.society?.id || "");
 
-/** All of a user's appointments, or [] when there is no database to ask. */
+/** All of a user's appointments with their role and society loaded. */
 async function appointmentsOf(userId) {
-  if (mongoose.connection.readyState !== 1) return [];
-  return Appointment.find({ user: userId })
-    .populate("role")
-    .populate("society");
+  return prisma.appointment.findMany({
+    where: { userId },
+    include: { role: true, society: true },
+  });
 }
 
 /**

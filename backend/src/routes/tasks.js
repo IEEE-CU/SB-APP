@@ -35,7 +35,7 @@ const validBlockedBy = async (req, value) => {
   const unique = [...new Set(value.map((id) => id.toLowerCase()))];
   const count = await Task.countDocuments({
     _id: { $in: unique },
-    userId: req.user._id,
+    userId: req.user.id,
   });
   return count === unique.length;
 };
@@ -64,7 +64,7 @@ const UPDATABLE_FIELDS = [
 router.get("/", async (req, res, next) => {
   try {
     const { societyId, categoryName, status } = req.query;
-    const filter = { userId: req.user._id };
+    const filter = { userId: req.user.id };
 
     if (societyId) filter.societyId = societyId;
     if (categoryName) filter.categoryName = categoryName;
@@ -152,7 +152,7 @@ router.post("/", async (req, res, next) => {
     }
 
     const task = await Task.create({
-      userId: req.user._id,
+      userId: req.user.id,
       societyId: targetSocietyId,
       title,
       description: description || "",
@@ -179,7 +179,7 @@ const updateTask = async (req, res, next) => {
   try {
     const task = await Task.findOne({
       _id: req.params.id,
-      userId: req.user._id,
+      userId: req.user.id,
     });
     if (!task) {
       return res
@@ -226,7 +226,7 @@ router.delete("/:id", async (req, res, next) => {
   try {
     const task = await Task.findOneAndDelete({
       _id: req.params.id,
-      userId: req.user._id,
+      userId: req.user.id,
     });
     if (!task) {
       return res

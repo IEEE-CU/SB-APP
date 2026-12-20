@@ -967,7 +967,7 @@ router.post("/:id/terms", adminOnly, async (req, res, next) => {
     });
 
     await AuditLog.create({
-      userId: req.user._id,
+      userId: req.user.id,
       action: "CREATE_SOCIETY_TERM",
       module: "societies",
       details: { societyId: req.params.id, academicYear, termId: term._id },
@@ -1039,7 +1039,7 @@ router.patch(
       await term.save();
 
       await AuditLog.create({
-        userId: req.user._id,
+        userId: req.user.id,
         action: "UPDATE_TERM_HANDOVER",
         module: "societies",
         details: {

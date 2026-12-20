@@ -1,12 +1,12 @@
-const express = require('express');
+const express = require("express");
 const router = express.Router();
-const { authenticate } = require('../middleware/auth');
-const Notification = require('../models/Notification');
+const { authenticate } = require("../middleware/auth");
+const Notification = require("../models/Notification");
 
 // GET /api/v1/notifications
-router.get('/', authenticate, async (req, res, next) => {
+router.get("/", authenticate, async (req, res, next) => {
   try {
-    const userId = req.user.id || req.user._id;
+    const userId = req.user.id || req.user.id;
     const notifications = await Notification.find({ userId })
       .sort({ createdAt: -1 })
       .limit(50);
@@ -28,19 +28,19 @@ router.get('/', authenticate, async (req, res, next) => {
 });
 
 // PATCH /api/v1/notifications/:id/read
-router.patch('/:id/read', authenticate, async (req, res, next) => {
+router.patch("/:id/read", authenticate, async (req, res, next) => {
   try {
-    const userId = req.user.id || req.user._id;
+    const userId = req.user.id || req.user.id;
     const notification = await Notification.findOneAndUpdate(
       { _id: req.params.id, userId },
       { isRead: true },
-      { new: true }
+      { new: true },
     );
 
     if (!notification) {
       return res
         .status(404)
-        .json({ success: false, message: 'Notification not found' });
+        .json({ success: false, message: "Notification not found" });
     }
 
     res.json({ success: true, data: notification });
@@ -50,12 +50,12 @@ router.patch('/:id/read', authenticate, async (req, res, next) => {
 });
 
 // PATCH /api/v1/notifications/read-all
-router.patch('/read-all', authenticate, async (req, res, next) => {
+router.patch("/read-all", authenticate, async (req, res, next) => {
   try {
-    const userId = req.user.id || req.user._id;
+    const userId = req.user.id || req.user.id;
     await Notification.updateMany({ userId, isRead: false }, { isRead: true });
 
-    res.json({ success: true, message: 'All notifications marked as read' });
+    res.json({ success: true, message: "All notifications marked as read" });
   } catch (err) {
     next(err);
   }

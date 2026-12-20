@@ -110,7 +110,7 @@ router.post(
         content,
         societyId,
         channelId: channelId || null,
-        authorId: req.user.id || req.user._id,
+        authorId: req.user.id || req.user.id,
         isPublic: isPublic !== undefined ? isPublic : true,
       });
 

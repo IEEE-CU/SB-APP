@@ -1,10 +1,11 @@
-const mongoose = require("mongoose");
-const RolePermission = require("../../models/RolePermission");
-const Role = require("../../models/Role");
-const Permission = require("../../models/Permission");
+const { prisma } = require("../../config/prisma");
+const { isValidId } = require("../../db/ids");
 const { logAudit } = require("../../services/auditLogger");
 const { reauthorizeLiveSockets } = require("../../services/presenceService");
 const { invalidateCacheForRole } = require("../../services/resolvePermissions");
+
+// The matrix has always shown `role` and `permission` as the full records, not as ids.
+const populated = ({ roleId, permissionId, ...row }) => row;
 
 /**
  * GET /api/role-permissions
@@ -16,37 +17,46 @@ const getRolePermissions = async (req, res, next) => {
     const filter = {};
 
     if (roleFilter) {
-      if (mongoose.isValidObjectId(roleFilter)) {
-        filter.role = roleFilter;
+      if (typeof roleFilter !== "string") {
+        return res.status(200).json({ success: true, data: [] });
+      }
+      if (isValidId(roleFilter)) {
+        filter.roleId = roleFilter;
       } else {
-        const roleDoc = await Role.findOne({
-          name: roleFilter.toLowerCase().trim(),
+        const roleDoc = await prisma.role.findUnique({
+          where: { name: roleFilter.toLowerCase().trim() },
+          select: { id: true },
         });
         if (roleDoc) {
-          filter.role = roleDoc._id;
+          filter.roleId = roleDoc.id;
         } else {
           return res.status(200).json({ success: true, data: [] });
         }
       }
     }
 
-    let permissionsFilterList = null;
     if (moduleFilter) {
-      const perms = await Permission.find({
-        module: moduleFilter.toLowerCase().trim(),
-      });
-      permissionsFilterList = perms.map((p) => p._id);
-
-      if (permissionsFilterList.length === 0) {
+      // A module name that is not one of the known modules matches nothing.
+      if (typeof moduleFilter !== "string") {
         return res.status(200).json({ success: true, data: [] });
       }
-
-      filter.permission = { $in: permissionsFilterList };
+      filter.permission = { module: moduleFilter.toLowerCase().trim() };
+      const known = await prisma.permission
+        .count({
+          where: { module: moduleFilter.toLowerCase().trim() },
+        })
+        .catch(() => 0);
+      if (known === 0) {
+        return res.status(200).json({ success: true, data: [] });
+      }
     }
 
-    const matrix = await RolePermission.find(filter)
-      .populate("role")
-      .populate("permission");
+    const matrix = (
+      await prisma.rolePermission.findMany({
+        where: filter,
+        include: { role: true, permission: true },
+      })
+    ).map(populated);
 
     return res.status(200).json({
       success: true,
@@ -123,21 +133,10 @@ const updateRolePermission = async (req, res, next) => {
     // must exist before anything is written; an id that references nothing used to
     // be upserted as-is, leaving a dangling document and then a 500.
     let roleId;
-    if (mongoose.isValidObjectId(roleInput)) {
-      const roleDoc = await Role.findById(roleInput).select("_id");
-      if (!roleDoc) {
-        return res.status(404).json({
-          success: false,
-          error: {
-            code: "NOT_FOUND",
-            message: `Role "${roleInput}" not found`,
-          },
-        });
-      }
-      roleId = roleDoc._id;
-    } else {
-      const roleDoc = await Role.findOne({
-        name: roleInput.toLowerCase().trim(),
+    if (isValidId(roleInput)) {
+      const roleDoc = await prisma.role.findUnique({
+        where: { id: roleInput },
+        select: { id: true },
       });
       if (!roleDoc) {
         return res.status(404).json({
@@ -148,13 +147,30 @@ const updateRolePermission = async (req, res, next) => {
           },
         });
       }
-      roleId = roleDoc._id;
+      roleId = roleDoc.id;
+    } else {
+      const roleDoc = await prisma.role.findUnique({
+        where: { name: roleInput.toLowerCase().trim() },
+        select: { id: true },
+      });
+      if (!roleDoc) {
+        return res.status(404).json({
+          success: false,
+          error: {
+            code: "NOT_FOUND",
+            message: `Role "${roleInput}" not found`,
+          },
+        });
+      }
+      roleId = roleDoc.id;
     }
 
     let permissionId;
-    if (mongoose.isValidObjectId(permissionInput)) {
-      const permissionDoc =
-        await Permission.findById(permissionInput).select("_id");
+    if (isValidId(permissionInput)) {
+      const permissionDoc = await prisma.permission.findUnique({
+        where: { id: permissionInput },
+        select: { id: true },
+      });
       if (!permissionDoc) {
         return res.status(404).json({
           success: false,
@@ -164,10 +180,11 @@ const updateRolePermission = async (req, res, next) => {
           },
         });
       }
-      permissionId = permissionDoc._id;
+      permissionId = permissionDoc.id;
     } else {
-      const permissionDoc = await Permission.findOne({
-        key: permissionInput.trim(),
+      const permissionDoc = await prisma.permission.findUnique({
+        where: { key: permissionInput.trim() },
+        select: { id: true },
       });
       if (!permissionDoc) {
         return res.status(404).json({
@@ -178,16 +195,42 @@ const updateRolePermission = async (req, res, next) => {
           },
         });
       }
-      permissionId = permissionDoc._id;
+      permissionId = permissionDoc.id;
     }
 
-    const updated = await RolePermission.findOneAndUpdate(
-      { role: roleId, permission: permissionId },
-      { accessLevel },
-      { upsert: true, new: true, runValidators: true },
-    )
-      .populate("role")
-      .populate("permission");
+    const ipAddress =
+      req.ip || req.headers["x-forwarded-for"] || req.socket.remoteAddress;
+
+    // The matrix change and its audit row commit together or not at all. The cache and the
+    // live sockets are refreshed only AFTER the commit, so nothing re-reads the old matrix
+    // and caches it after the invalidation.
+    const updated = await prisma.$transaction(async (tx) => {
+      const row = populated(
+        await tx.rolePermission.upsert({
+          where: { roleId_permissionId: { roleId, permissionId } },
+          create: { roleId, permissionId, accessLevel },
+          update: { accessLevel },
+          include: { role: true, permission: true },
+        }),
+      );
+      await logAudit({
+        tx,
+        user: req.user.id,
+        action: "role_permission_updated",
+        module: "roles_access",
+        route: "/api/role-permissions",
+        method: "POST",
+        result: "allowed",
+        reason: `Successfully updated permission for role: ${row.role.name}, perm: ${row.permission.key} -> level: ${accessLevel}`,
+        ipAddress,
+        metadata: {
+          role: row.role.name,
+          permission: row.permission.key,
+          accessLevel,
+        },
+      });
+      return row;
+    });
 
     await invalidateCacheForRole(roleId);
 
@@ -203,24 +246,6 @@ const updateRolePermission = async (req, res, next) => {
         reauthError.message,
       );
     }
-
-    const ipAddress =
-      req.ip || req.headers["x-forwarded-for"] || req.socket.remoteAddress;
-    await logAudit({
-      user: req.user._id,
-      action: "role_permission_updated",
-      module: "roles_access",
-      route: "/api/role-permissions",
-      method: "POST",
-      result: "allowed",
-      reason: `Successfully updated permission for role: ${updated.role.name}, perm: ${updated.permission.key} -> level: ${accessLevel}`,
-      ipAddress,
-      metadata: {
-        role: updated.role.name,
-        permission: updated.permission.key,
-        accessLevel,
-      },
-    });
 
     return res.status(200).json({
       success: true,

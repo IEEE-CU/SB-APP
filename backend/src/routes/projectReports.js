@@ -231,7 +231,7 @@ router.post(
         followUpPlan,
         beneficiaries,
         actualAmountSpent,
-        createdBy: req.user._id,
+        createdBy: req.user.id,
         status: "SUBMITTED",
       });
 
@@ -403,7 +403,7 @@ router.post(
 
       if (
         report.createdBy &&
-        String(report.createdBy) === String(req.user._id)
+        String(report.createdBy) === String(req.user.id)
       ) {
         return res.status(403).json({
           success: false,
@@ -425,7 +425,7 @@ router.post(
       }
 
       report.status = "APPROVED";
-      report.approvedBy = req.user._id;
+      report.approvedBy = req.user.id;
       report.approvedAt = new Date();
       await report.save();
 

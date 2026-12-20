@@ -20,7 +20,7 @@ const path = require("path");
 const {
   HARNESS_HOST,
   HARNESS_PORT,
-  HARNESS_DB_NAME,
+  HARNESS_DB_NAME_PATTERN,
 } = require("./fixtures");
 
 const EXPECTED_BASE_URL = `http://${HARNESS_HOST}:${HARNESS_PORT}`;
@@ -56,14 +56,19 @@ function requireHarnessTarget() {
 
   const readyPath = process.env.TEST_READY_FILE;
   if (!readyPath) {
-    refuse("TEST_READY_FILE is not set (start the harness and pass its ready-file).");
+    refuse(
+      "TEST_READY_FILE is not set (start the harness and pass its ready-file).",
+    );
   }
   const resolved = path.resolve(readyPath);
   if (
-    path.dirname(resolved).toLowerCase() !== path.resolve(os.tmpdir()).toLowerCase() ||
+    path.dirname(resolved).toLowerCase() !==
+      path.resolve(os.tmpdir()).toLowerCase() ||
     !/^sb-app-integration-.+\.ready$/.test(path.basename(resolved))
   ) {
-    refuse("TEST_READY_FILE is not a harness ready-file in the OS temp directory.");
+    refuse(
+      "TEST_READY_FILE is not a harness ready-file in the OS temp directory.",
+    );
   }
   let ready;
   try {
@@ -78,7 +83,7 @@ function requireHarnessTarget() {
     ready.port !== HARNESS_PORT ||
     !ready.database ||
     ready.database.host !== HARNESS_HOST ||
-    ready.database.name !== HARNESS_DB_NAME
+    !HARNESS_DB_NAME_PATTERN.test(String(ready.database.name))
   ) {
     refuse("the ready-file does not describe the expected loopback harness.");
   }
@@ -98,12 +103,18 @@ function requireHarnessTarget() {
     const login = await api("/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: USERS.admin.email, password: TEST_PASSWORD }),
+      body: JSON.stringify({
+        email: USERS.admin.email,
+        password: TEST_PASSWORD,
+      }),
     });
     const { data } = await login.json();
     return api("/auth/register", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.token}` },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${data.token}`,
+      },
       body: JSON.stringify(body),
     });
   };
@@ -112,73 +123,68 @@ function requireHarnessTarget() {
 }
 
 /**
- * Deletes ONE user created by a test from the harness's disposable database.
- * Guarded: loopback host and the harness database name only, and only a user
- * whose e-mail is in the integration test domain.
+ * A Prisma client for the harness's disposable database (no write rules, no
+ * safety nets: tests use it to seed odd states and to inspect what a request
+ * left behind). Same guard everywhere: loopback host and a database named
+ * sbapp_it_<hex> only.
  */
-async function deleteDisposableUser(target, userId, email) {
-  const { host, port, name } = target.database;
-  if (host !== HARNESS_HOST || name !== HARNESS_DB_NAME) {
+function connectHarnessDatabase(target) {
+  const { host, name } = target.database;
+  if (host !== HARNESS_HOST || !HARNESS_DB_NAME_PATTERN.test(String(name))) {
     refuse("database descriptor is not the harness's disposable database.");
   }
-  if (!/@integration\.test$/.test(String(email))) {
-    refuse("will only delete users in the @integration.test domain.");
-  }
-
-  const { MongoClient, ObjectId } = require("mongodb");
-  const client = new MongoClient(`mongodb://${host}:${port}/${name}`, {
-    serverSelectionTimeoutMS: 5000,
+  const { PrismaClient } = require("@prisma/client");
+  const { PrismaPg } = require("@prisma/adapter-pg");
+  const { adminUrl } = require("../../../scripts/lib/test-db");
+  const u = new URL(adminUrl().href);
+  u.pathname = `/${name}`;
+  return new PrismaClient({
+    adapter: new PrismaPg({ connectionString: u.href, max: 2 }),
   });
+}
+
+/** Runs `fn(prisma)` against the disposable database and always disconnects. */
+async function withDatabase(target, fn) {
+  const prisma = connectHarnessDatabase(target);
   try {
-    await client.connect();
-    const result = await client
-      .db(name)
-      .collection("users")
-      .deleteOne({ _id: new ObjectId(String(userId)), email });
-    return result.deletedCount;
+    return await fn(prisma);
   } finally {
-    await client.close();
+    await prisma.$disconnect();
   }
 }
 
 /**
- * Read-only access to the harness's disposable database, for verifying that
- * denied requests left state unchanged. Same guard as deleteDisposableUser:
- * loopback host and the harness database name only.
+ * Deletes ONE user created by a test from the harness's disposable database.
+ * Only a user whose e-mail is in the integration test domain.
  */
-async function withDatabase(target, fn) {
-  const { host, port, name } = target.database;
-  if (host !== HARNESS_HOST || name !== HARNESS_DB_NAME) {
-    refuse("database descriptor is not the harness's disposable database.");
+async function deleteDisposableUser(target, userId, email) {
+  if (!/@integration\.test$/.test(String(email))) {
+    refuse("will only delete users in the @integration.test domain.");
   }
-  const { MongoClient, ObjectId } = require("mongodb");
-  const client = new MongoClient(`mongodb://${host}:${port}/${name}`, {
-    serverSelectionTimeoutMS: 5000,
+  return withDatabase(target, async (prisma) => {
+    const result = await prisma.user.deleteMany({
+      where: { id: String(userId), email },
+    });
+    return result.count;
   });
-  try {
-    await client.connect();
-    return await fn(client.db(name), ObjectId);
-  } finally {
-    await client.close();
-  }
 }
 
-/** One document by id, or null. */
-function readDocument(target, collection, id) {
-  return withDatabase(target, (db, ObjectId) =>
-    db.collection(collection).findOne({ _id: new ObjectId(String(id)) }),
+/** One row by id, or null. `model` is the Prisma model name in lower camel case ("user"). */
+function readRow(target, model, id) {
+  return withDatabase(target, (prisma) =>
+    prisma[model].findUnique({ where: { id: String(id) } }),
   );
 }
 
-function countDocuments(target, collection, filter = {}) {
-  return withDatabase(target, (db) => db.collection(collection).countDocuments(filter));
+function countRows(target, model, where = {}) {
+  return withDatabase(target, (prisma) => prisma[model].count({ where }));
 }
 
 module.exports = {
   requireHarnessTarget,
   deleteDisposableUser,
   withDatabase,
-  readDocument,
-  countDocuments,
+  readRow,
+  countRows,
   EXPECTED_BASE_URL,
 };

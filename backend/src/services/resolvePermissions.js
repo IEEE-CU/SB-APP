@@ -1,8 +1,4 @@
-const mongoose = require("mongoose");
-const Appointment = require("../models/Appointment");
-const RolePermission = require("../models/RolePermission");
-
-const Permission = require("../models/Permission");
+const { prisma } = require("../config/prisma");
 const { TtlCache } = require("../utils/cache");
 const requestContext = require("../utils/requestContext");
 const { selectAppointment } = require("./appointments");
@@ -58,7 +54,7 @@ async function resolvePermissions(userId, bypassCache = false) {
 
   const role = chosen.role;
   const scopeType = role.scope;
-  const societyId = chosen.society ? chosen.society._id.toString() : null;
+  const societyId = chosen.societyId || null;
 
   const resolved = {
     role: role.name,
@@ -71,7 +67,7 @@ async function resolvePermissions(userId, bypassCache = false) {
 
   // 2. SB Branch Counselor bypass (super_admin)
   if (role.name === "sb_branch_counselor" || role.level === "super_admin") {
-    const allPermissions = await Permission.find({});
+    const allPermissions = await prisma.permission.findMany();
 
     // Super admin gets 'full' access for every permission
     allPermissions.forEach((perm) => {
@@ -89,15 +85,16 @@ async function resolvePermissions(userId, bypassCache = false) {
   }
 
   // 3. Otherwise, fetch all RolePermission entries for that role
-  const rolePermissions = await RolePermission.find({
-    role: role._id,
-  }).populate("permission");
+  const rolePermissions = await prisma.rolePermission.findMany({
+    where: { roleId: role.id },
+    include: { permission: true },
+  });
 
   // Group by module to calculate highest level per module
   const moduleHighest = {};
 
   // Initialize all permissions with 'none'
-  const allPermissions = await Permission.find({});
+  const allPermissions = await prisma.permission.findMany();
   allPermissions.forEach((perm) => {
     resolved.permissions[perm.key] = "none";
   });
@@ -182,11 +179,14 @@ function invalidateCache(userId) {
 async function invalidateCacheForRole(roleId) {
   if (!roleId) return;
   invalidations += 1;
-  if (mongoose.connection.readyState === 1) {
-    const appointed = await Appointment.distinct("user", { role: roleId });
-    appointed.forEach((user) => cache.invalidatePrefix(`${user}|`));
-    publishInvalidate("permissions", { userIds: appointed.map(String) });
-  }
+  const rows = await prisma.appointment.findMany({
+    where: { roleId },
+    select: { userId: true },
+    distinct: ["userId"],
+  });
+  const appointed = rows.map((r) => r.userId);
+  appointed.forEach((user) => cache.invalidatePrefix(`${user}|`));
+  publishInvalidate("permissions", { userIds: appointed });
 }
 
 /**

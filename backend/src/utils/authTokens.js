@@ -50,7 +50,7 @@ function isTokenRevoked(decoded, user) {
  * while every token issued before the change is not.
  */
 function signAuthToken(user) {
-  const payload = { id: user._id };
+  const payload = { id: user.id };
   const marker = markerSeconds(user.passwordChangedAt);
   if (marker !== null && Number.isFinite(marker))
     payload.iat = Math.max(nowSeconds(), marker + 1);

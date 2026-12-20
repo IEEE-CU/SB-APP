@@ -74,7 +74,7 @@ router.get(
         ...new Set(
           appointments.filter((a) => isActive(a)).map((a) => String(a.user)),
         ),
-      ].filter((id) => id !== String(req.user._id));
+      ].filter((id) => id !== String(req.user.id));
 
       const filter = { _id: { $in: recipientIds } };
       const term = typeof q === "string" ? q.trim() : "";
@@ -115,7 +115,7 @@ router.get("/", async (req, res, next) => {
       return res.json({ success: true, count: 0, data: [] });
     }
 
-    const userId = req.user._id;
+    const userId = req.user.id;
     const conversations = await Conversation.find({
       societyId,
       $or: [{ userOneId: userId }, { userTwoId: userId }],
@@ -153,7 +153,7 @@ router.post("/", async (req, res, next) => {
       }
       recipientId = body.participantIds[0];
     }
-    const callerId = String(req.user._id);
+    const callerId = String(req.user.id);
 
     if (
       recipientId === undefined ||
@@ -270,8 +270,8 @@ router.get("/:id/messages", async (req, res, next) => {
 
     // Security check: Verify user is part of the conversation
     const isParticipant =
-      conversation.userOneId.toString() === req.user._id.toString() ||
-      conversation.userTwoId.toString() === req.user._id.toString();
+      conversation.userOneId.toString() === req.user.id.toString() ||
+      conversation.userTwoId.toString() === req.user.id.toString();
 
     if (!isParticipant) {
       return res.status(403).json({
@@ -330,8 +330,8 @@ router.post("/:id/messages", async (req, res, next) => {
 
     // Security check: Verify user is part of the conversation
     const isParticipant =
-      conversation.userOneId.toString() === req.user._id.toString() ||
-      conversation.userTwoId.toString() === req.user._id.toString();
+      conversation.userOneId.toString() === req.user.id.toString() ||
+      conversation.userTwoId.toString() === req.user.id.toString();
 
     if (!isParticipant) {
       return res.status(403).json({
@@ -351,7 +351,7 @@ router.post("/:id/messages", async (req, res, next) => {
       body,
       plainText: plainText || body,
       imageUrl,
-      authorId: req.user._id,
+      authorId: req.user.id,
       societyId: conversation.societyId,
       conversationId: conversation._id,
       calendarEvent,

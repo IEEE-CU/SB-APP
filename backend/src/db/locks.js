@@ -1,0 +1,37 @@
+"use strict";
+
+// Row locks for read-then-write sequences inside a transaction. Mongo let two
+// concurrent requests interleave silently; here the second one waits on the
+// lock until the first commits, then re-reads fresh state.
+
+const { isValidId } = require("./ids");
+
+function assertId(id) {
+  if (!isValidId(id)) throw new TypeError("lock: not a valid id");
+}
+
+/** SELECT ... FOR UPDATE on one user row. Call as the first statement of a transaction. */
+async function lockUser(tx, userId) {
+  assertId(userId);
+  await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+}
+
+/** SELECT ... FOR UPDATE on one event row (registration capacity checks). */
+async function lockEvent(tx, eventId) {
+  assertId(eventId);
+  await tx.$queryRaw`SELECT id FROM events WHERE id = ${eventId}::uuid FOR UPDATE`;
+}
+
+/** SELECT ... FOR UPDATE on one society row (budget and ledger changes). */
+async function lockSociety(tx, societyId) {
+  assertId(societyId);
+  await tx.$queryRaw`SELECT id FROM societies WHERE id = ${societyId}::uuid FOR UPDATE`;
+}
+
+/** SELECT ... FOR UPDATE on one transaction (ledger) row. */
+async function lockTransaction(tx, transactionId) {
+  assertId(transactionId);
+  await tx.$queryRaw`SELECT id FROM transactions WHERE id = ${transactionId}::uuid FOR UPDATE`;
+}
+
+module.exports = { lockUser, lockEvent, lockSociety, lockTransaction };

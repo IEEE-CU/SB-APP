@@ -182,7 +182,7 @@ router.post(
         date: date || Date.now(),
         senderName:
           isAdmin(req.user) && senderName ? senderName : req.user.name,
-        createdBy: req.user._id,
+        createdBy: req.user.id,
         targetAudience,
         societyId: targetAudience === "SOCIETY" ? societyId : null,
       });

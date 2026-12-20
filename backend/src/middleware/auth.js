@@ -1,5 +1,6 @@
 const jwt = require("jsonwebtoken");
-const User = require("../models/User");
+const { prisma } = require("../config/prisma");
+const { isValidId } = require("../db/ids");
 const { isTokenRevoked } = require("../utils/authTokens");
 const requestContext = require("../utils/requestContext");
 const {
@@ -15,13 +16,16 @@ const {
  * asked for a unit they hold no current position in.
  */
 const applyUnit = async (user, unitId) => {
-  const { active, chosen } = await selectAppointment(user._id, unitId);
+  const { active, chosen } = await selectAppointment(user.id, unitId);
   const branchWide = active.some(isBranchWide);
   if (unitId && !branchWide && !active.some((a) => unitOf(a) === unitId))
     return false;
   user.isSuperAdmin = Boolean(chosen && isSuper(chosen));
   user.hasActiveAppointment = Boolean(chosen);
-  user.societyId = chosen?.society || null;
+  // societyId is always a plain id string (or null); the full record, when the caller
+  // needs it, is on user.society.
+  user.societyId = chosen?.societyId || null;
+  user.society = chosen?.society || null;
   user.isUnitMember = chosen?.role?.level === "member";
   if (unitId && branchWide) user.selectedUnitId = unitId;
   return true;
@@ -47,7 +51,13 @@ const authenticate = async (req, res, next) => {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
     // Find user
-    const user = await User.findById(decoded.id).populate("societyId");
+    // A malformed id in a (validly signed) token is simply "no such user".
+    const user = isValidId(decoded.id)
+      ? await prisma.user.findUnique({
+          where: { id: decoded.id },
+          omit: { password: true },
+        })
+      : null;
     if (!user) {
       return res.status(401).json({
         success: false,
@@ -64,7 +74,7 @@ const authenticate = async (req, res, next) => {
     }
 
     const header = String(req.headers["x-unit-id"] || "");
-    const unitId = /^[0-9a-fA-F]{24}$/.test(header) ? header : "";
+    const unitId = isValidId(header) ? header : "";
     if (!(await applyUnit(user, unitId))) {
       return res.status(403).json({
         success: false,
@@ -74,7 +84,7 @@ const authenticate = async (req, res, next) => {
 
     // Attach user to request
     req.user = user;
-    requestContext.run({ userId: String(user._id), unitId }, () => next());
+    requestContext.run({ userId: user.id, unitId }, () => next());
   } catch (error) {
     if (error.name === "JsonWebTokenError") {
       return res.status(401).json({
@@ -116,8 +126,7 @@ const societyAccess = (req, res, next) => {
     return next();
   }
 
-  const userSocietyId =
-    req.user.societyId?._id?.toString() || req.user.societyId?.toString();
+  const userSocietyId = req.user.societyId;
 
   if (!userSocietyId) {
     return res.status(403).json({
@@ -132,11 +141,11 @@ const societyAccess = (req, res, next) => {
 
   // If no societyId specified, use user's own society
   if (!societyId) {
-    req.body.societyId = req.user.societyId?._id || req.user.societyId;
+    req.body.societyId = req.user.societyId;
     return next();
   }
 
-  if (societyId.toString() !== userSocietyId) {
+  if (String(societyId) !== userSocietyId) {
     return res.status(403).json({
       success: false,
       message: "Access restricted to your own society only.",
@@ -185,8 +194,7 @@ const societyAccessByParam = (paramName) => (req, res, next) => {
     });
   }
 
-  const userSocietyId =
-    req.user.societyId?._id?.toString() || req.user.societyId?.toString();
+  const userSocietyId = req.user.societyId;
 
   if (!userSocietyId || targetSocietyId !== userSocietyId) {
     return res.status(403).json({

@@ -1,5 +1,6 @@
 const { PrismaClient } = require("@prisma/client");
 const { PrismaPg } = require("@prisma/adapter-pg");
+const { normalizeWrite } = require("../db/validation");
 
 const MAX_RETRIES = parseInt(process.env.DB_CONNECT_MAX_RETRIES, 10) || 5;
 const RETRY_DELAY_MS =
@@ -8,6 +9,45 @@ const RETRY_DELAY_MS =
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let client = null;
+
+// Every create/update goes through the write rules in db/validation.js (trim,
+// lowercase, required, maxlength, safe URLs). Transaction clients created with
+// $transaction inherit this extension, so the rules also apply inside them.
+const writeRules = {
+  query: {
+    $allModels: {
+      async create({ model, args, query }) {
+        args.data = normalizeWrite(model, args.data, { isCreate: true });
+        return query(args);
+      },
+      async createMany({ model, args, query }) {
+        args.data = []
+          .concat(args.data)
+          .map((d) => normalizeWrite(model, d, { isCreate: true }));
+        return query(args);
+      },
+      async createManyAndReturn({ model, args, query }) {
+        args.data = []
+          .concat(args.data)
+          .map((d) => normalizeWrite(model, d, { isCreate: true }));
+        return query(args);
+      },
+      async update({ model, args, query }) {
+        args.data = normalizeWrite(model, args.data, { isCreate: false });
+        return query(args);
+      },
+      async updateMany({ model, args, query }) {
+        args.data = normalizeWrite(model, args.data, { isCreate: false });
+        return query(args);
+      },
+      async upsert({ model, args, query }) {
+        args.create = normalizeWrite(model, args.create, { isCreate: true });
+        args.update = normalizeWrite(model, args.update, { isCreate: false });
+        return query(args);
+      },
+    },
+  },
+};
 
 /**
  * One PrismaClient per process, created lazily so that importing this module
@@ -25,7 +65,7 @@ function getPrisma() {
       max: parseInt(process.env.DB_MAX_POOL_SIZE, 10) || 20,
       connectionTimeoutMillis: 30000,
     });
-    client = new PrismaClient({ adapter });
+    client = new PrismaClient({ adapter }).$extends(writeRules);
   }
   return client;
 }
@@ -78,10 +118,21 @@ async function disconnectDB() {
   }
 }
 
-module.exports = {
-  get prisma() {
-    return getPrisma();
+// `const { prisma } = require(...)` is safe at import time: the real client is created on
+// first use, so modules (and their unit tests) load without DATABASE_URL.
+const prisma = new Proxy(
+  {},
+  {
+    get(_target, prop) {
+      const real = getPrisma();
+      const value = real[prop];
+      return typeof value === "function" ? value.bind(real) : value;
+    },
   },
+);
+
+module.exports = {
+  prisma,
   getPrisma,
   connectDB,
   isDbReady,

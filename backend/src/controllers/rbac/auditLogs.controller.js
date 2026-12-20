@@ -1,6 +1,5 @@
-const AuditLog = require("../../models/AuditLog");
-
-const OBJECT_ID_PATTERN = /^[0-9a-fA-F]{24}$/;
+const { prisma } = require("../../config/prisma");
+const { isValidId } = require("../../db/ids");
 
 /**
  * Flat API entry from a stored row. The logger saves the actor as userId and
@@ -8,13 +7,11 @@ const OBJECT_ID_PATTERN = /^[0-9a-fA-F]{24}$/;
  * (userId null, no details) map to nulls and an empty metadata object.
  */
 function toEntry(row) {
-  const actor = row.userId && row.userId._id ? row.userId : null;
+  const actor = row.user || null;
   const details = row.details || {};
   return {
-    id: String(row._id),
-    user: actor
-      ? { id: String(actor._id), name: actor.name, email: actor.email }
-      : null,
+    id: row.id,
+    user: actor ? { id: actor.id, name: actor.name, email: actor.email } : null,
     action: row.action,
     module: row.module,
     route: details.route ?? null,
@@ -60,8 +57,8 @@ const getAuditLogs = async (req, res, next) => {
 
     // Filters are applied to the fields the AuditLog schema actually stores:
     // actor -> userId, result -> details.result, timestamp -> createdAt.
-    // Each must be a plain string so a query-string object cannot become an
-    // operator (for example ?module[$ne]=x).
+    // Each must be a plain string so a query-string object can never reach the query
+    // (for example ?module[not]=x).
     const filter = {};
 
     const { user, module: moduleName, result, dateFrom, dateTo } = req.query;
@@ -78,15 +75,14 @@ const getAuditLogs = async (req, res, next) => {
     }
 
     if (user) {
-      if (!OBJECT_ID_PATTERN.test(user))
-        return invalid("user must be a valid user id");
+      if (!isValidId(user)) return invalid("user must be a valid user id");
       filter.userId = user;
     }
     if (moduleName) {
       filter.module = moduleName;
     }
     if (result) {
-      filter["details.result"] = result;
+      filter.details = { path: ["result"], equals: result };
     }
 
     if (dateFrom || dateTo) {
@@ -95,27 +91,29 @@ const getAuditLogs = async (req, res, next) => {
         const from = new Date(dateFrom);
         if (Number.isNaN(from.getTime()))
           return invalid("dateFrom is not a valid date");
-        filter.createdAt.$gte = from;
+        filter.createdAt.gte = from;
       }
       if (dateTo) {
         const endOfDay = new Date(dateTo);
         if (Number.isNaN(endOfDay.getTime()))
           return invalid("dateTo is not a valid date");
         endOfDay.setHours(23, 59, 59, 999);
-        filter.createdAt.$lte = endOfDay;
+        filter.createdAt.lte = endOfDay;
       }
     }
 
     // Only name and email of the actor are populated; nothing else of the user
     // document (and never its credentials) reaches the response.
-    const rows = await AuditLog.find(filter)
-      .populate("userId", "name email")
-      .sort({ createdAt: -1, _id: -1 })
-      .skip(skip)
-      .limit(limit)
-      .lean();
-
-    const total = await AuditLog.countDocuments(filter);
+    const [rows, total] = await Promise.all([
+      prisma.auditLog.findMany({
+        where: filter,
+        include: { user: { select: { id: true, name: true, email: true } } },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        skip,
+        take: limit,
+      }),
+      prisma.auditLog.count({ where: filter }),
+    ]);
 
     return res.status(200).json({
       success: true,

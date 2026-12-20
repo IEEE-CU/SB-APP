@@ -95,7 +95,7 @@ const loadInScope = async (req, res) => {
 
 const audit = (req, action, transaction, extra = {}) =>
   logAudit({
-    user: req.user._id,
+    user: req.user.id,
     action,
     module: "finance",
     route: req.originalUrl,
@@ -287,7 +287,7 @@ router.post(
         description,
         date: date || Date.now(),
         approvalStatus: "PENDING",
-        createdBy: req.user._id,
+        createdBy: req.user.id,
       });
 
       await audit(req, "finance_transaction_created", transaction);
@@ -428,7 +428,7 @@ const decide = (decision) => async (req, res, next) => {
       decision === "APPROVED" &&
       !isAdmin(req.user) &&
       transaction.createdBy &&
-      String(transaction.createdBy) === String(req.user._id)
+      String(transaction.createdBy) === String(req.user.id)
     ) {
       return res.status(403).json({
         success: false,
@@ -452,10 +452,10 @@ const decide = (decision) => async (req, res, next) => {
 
     const decided = {
       approvalStatus: decision,
-      decidedBy: req.user._id,
+      decidedBy: req.user.id,
       decidedAt: new Date(),
     };
-    if (decision === "APPROVED") decided.approvedBy = req.user._id;
+    if (decision === "APPROVED") decided.approvedBy = req.user.id;
 
     // Conditional on still being PENDING: only one concurrent decision can win.
     const result = await Transaction.findOneAndUpdate(
@@ -554,7 +554,7 @@ router.post(
           date: new Date(),
           notes: reason,
           approvalStatus: "PENDING",
-          createdBy: req.user._id,
+          createdBy: req.user.id,
           reversalOf: original._id,
         });
       } catch (error) {
