@@ -12,7 +12,9 @@ import toast from "react-hot-toast";
 import { projectService } from "@/services/projects";
 import { useProjectList, useProjectDetail } from "@/queries/lists";
 import { detailView, resolveTargetId } from "@/queries/detailView";
+import { useCachedRow } from "@/queries/useSeed";
 import { useWrite } from "@/queries/useWrite";
+import type { Project } from "@/types/models";
 import { Badge, Button, ConfirmModal } from "@/components/ui";
 import { DetailPageLayout } from "@/components/layout/PageLayouts";
 import PermissionGate from "@/components/PermissionGate";
@@ -34,13 +36,18 @@ export default function ProjectDetailPage() {
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  const list = useProjectList(1, 100);
+  const matches = (p: Project, s: string) =>
+    p.id === s || slugify(p.title) === s || p.slug === s;
+  // A row in any cached list (the one the user just clicked in) skips the wait for the 100-row list.
+  const cached = useCachedRow<Project>(
+    "projects",
+    (p) => !!slug && matches(p, slug),
+    slug,
+  );
+  const list = useProjectList(1, 100, { enabled: !cached });
   const detail = useProjectDetail(
-    resolveTargetId(
-      slug,
-      list,
-      (p, s) => p.id === s || slugify(p.title) === s || p.slug === s,
-    ),
+    resolveTargetId(slug, list, matches, cached),
+    cached,
   );
   const {
     item: project,

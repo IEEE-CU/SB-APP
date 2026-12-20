@@ -1,5 +1,7 @@
 import { useCallback, useState, useMemo } from "react";
 import { useReportList } from "@/queries/lists";
+import { reportService } from "@/services/reports";
+import { usePrefetchDetail } from "@/queries/useSeed";
 import { listView } from "@/queries/listView";
 import { useNavigate } from "react-router-dom";
 import { AlertCircle, FileText, Plus, Sparkles } from "lucide-react";
@@ -66,6 +68,9 @@ export default function ReportListPage() {
   );
 
   const listQuery = useReportList(page, limit);
+  const warm = usePrefetchDetail("reports", (id, signal) =>
+    reportService.getReport(id, signal).then((res) => res.data),
+  );
   const {
     rows: allData,
     meta,
@@ -226,6 +231,7 @@ export default function ReportListPage() {
           data={data}
           loading={loading}
           stale={stale}
+          onRowHover={(item: { id: string }) => warm(item.id)}
           onRowClick={(item: Report) =>
             navigate(`/reports/${item.slug || slugify(item.title)}`)
           }

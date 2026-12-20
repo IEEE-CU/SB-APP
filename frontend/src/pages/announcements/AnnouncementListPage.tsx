@@ -1,5 +1,7 @@
 import { useState, useMemo } from "react";
 import { useAnnouncementList } from "@/queries/lists";
+import { announcementService } from "@/services/announcements";
+import { usePrefetchDetail } from "@/queries/useSeed";
 import { listView } from "@/queries/listView";
 import { useNavigate } from "react-router-dom";
 import { AlertCircle, Bell, Plus } from "lucide-react";
@@ -34,6 +36,9 @@ export default function AnnouncementListPage() {
   const navigate = useNavigate();
 
   const listQuery = useAnnouncementList(page, limit);
+  const warm = usePrefetchDetail("announcements", (id, signal) =>
+    announcementService.getAnnouncement(id, signal).then((res) => res.data),
+  );
   const {
     rows: allData,
     meta,
@@ -156,6 +161,7 @@ export default function AnnouncementListPage() {
           data={data}
           loading={loading}
           stale={stale}
+          onRowHover={(item: { id: string }) => warm(item.id)}
           onRowClick={(item: Announcement) =>
             navigate(`/announcements/${slugify(item.title)}`)
           }

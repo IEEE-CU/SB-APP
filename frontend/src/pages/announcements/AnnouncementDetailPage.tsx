@@ -6,6 +6,7 @@ import toast from "react-hot-toast";
 import { announcementService } from "@/services/announcements";
 import { useAnnouncementList, useAnnouncementDetail } from "@/queries/lists";
 import { detailView, resolveTargetId } from "@/queries/detailView";
+import { useCachedRow } from "@/queries/useSeed";
 import { useWrite } from "@/queries/useWrite";
 import { Badge, Button, ConfirmModal } from "@/components/ui";
 import { DetailPageLayout } from "@/components/layout/PageLayouts";
@@ -28,9 +29,18 @@ export default function AnnouncementDetailPage() {
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  const list = useAnnouncementList(1, 100);
+  const matches = (a: Announcement, s: string) =>
+    a.id === s || slugify(a.title) === s;
+  // A row in any cached list (the one the user just clicked in) skips the wait for the 100-row list.
+  const cached = useCachedRow<Announcement>(
+    "announcements",
+    (a) => !!slug && matches(a, slug),
+    slug,
+  );
+  const list = useAnnouncementList(1, 100, { enabled: !cached });
   const detail = useAnnouncementDetail(
-    resolveTargetId(slug, list, (a, s) => a.id === s || slugify(a.title) === s),
+    resolveTargetId(slug, list, matches, cached),
+    cached,
   );
   const {
     item: announcement,

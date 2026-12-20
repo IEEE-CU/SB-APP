@@ -24,13 +24,17 @@ interface DetailLike<T> {
  * as the id, so a direct id link still works. Returns null until that is known, which keeps
  * the detail query disabled and avoids fetching a wrong id first.
  * A failed list read gives null too: the page then shows that error.
+ * `cached` is a row found in another list already in the cache; it skips the wait.
  */
 export function resolveTargetId<T extends { id: string }>(
   slug: string | undefined,
   list: ListLike<T>,
   match: (row: T, slug: string) => boolean,
+  cached?: { id: string },
 ): string | null {
   if (!slug) return null;
+  // A row already in the cache names the record: no need to wait for the list.
+  if (cached) return cached.id;
   if (list.isLoading || list.isError) return null;
   const found = list.data?.data?.find((row) => match(row, slug));
   return found ? found.id : slug;

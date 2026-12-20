@@ -1,5 +1,7 @@
 import { useCallback, useState, useMemo } from "react";
 import { useEventList } from "@/queries/lists";
+import { eventService } from "@/services/events";
+import { usePrefetchDetail } from "@/queries/useSeed";
 import { listView } from "@/queries/listView";
 import { useNavigate } from "react-router-dom";
 import { AlertCircle, Calendar, Plus } from "lucide-react";
@@ -59,6 +61,9 @@ export default function EventListPage() {
   );
 
   const listQuery = useEventList(page, limit);
+  const warm = usePrefetchDetail("events", (id, signal) =>
+    eventService.getEvent(id, signal).then((res) => res.data),
+  );
   const {
     rows: allData,
     meta,
@@ -182,6 +187,7 @@ export default function EventListPage() {
           data={data}
           loading={loading}
           stale={stale}
+          onRowHover={(item: { id: string }) => warm(item.id)}
           onRowClick={(item: Event) =>
             navigate(`/events/${item.slug || slugify(item.title)}`)
           }

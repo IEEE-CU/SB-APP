@@ -5,7 +5,9 @@ import toast from "react-hot-toast";
 import { eventService } from "@/services/events";
 import { useEventList, useEventDetail } from "@/queries/lists";
 import { detailView, resolveTargetId } from "@/queries/detailView";
+import { useCachedRow } from "@/queries/useSeed";
 import { useWrite } from "@/queries/useWrite";
+import type { Event } from "@/types/models";
 import { Badge, Button, ConfirmModal, EmptyState } from "@/components/ui";
 import { DetailPageLayout } from "@/components/layout/PageLayouts";
 import PermissionGate from "@/components/PermissionGate";
@@ -27,13 +29,18 @@ export default function EventDetailPage() {
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  const list = useEventList(1, 100);
+  const matches = (e: Event, s: string) =>
+    e.id === s || slugify(e.title) === s || e.slug === s;
+  // A row in any cached list (the one the user just clicked in) skips the wait for the 100-row list.
+  const cached = useCachedRow<Event>(
+    "events",
+    (e) => !!slug && matches(e, slug),
+    slug,
+  );
+  const list = useEventList(1, 100, { enabled: !cached });
   const detail = useEventDetail(
-    resolveTargetId(
-      slug,
-      list,
-      (e, s) => e.id === s || slugify(e.title) === s || e.slug === s,
-    ),
+    resolveTargetId(slug, list, matches, cached),
+    cached,
   );
   const {
     item: event,

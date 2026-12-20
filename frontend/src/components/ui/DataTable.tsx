@@ -13,6 +13,8 @@ interface DataTableProps {
   columns: Column[];
   data: any[];
   onRowClick?: (item: any) => void;
+  /** Pointer rests on a row: used to warm the record the click will open. */
+  onRowHover?: (item: any) => void;
   sortKey?: string;
   sortDirection?: "asc" | "desc";
   onSort?: (key: string) => void;
@@ -26,6 +28,7 @@ export default function DataTable({
   columns,
   data,
   onRowClick,
+  onRowHover,
   sortKey,
   sortDirection,
   onSort,
@@ -124,6 +127,7 @@ export default function DataTable({
                 <tr
                   key={item.id || i}
                   onClick={() => onRowClick?.(item)}
+                  onPointerEnter={() => onRowHover?.(item)}
                   className={`border-b border-hairline last:border-b-0 ${
                     onRowClick ? "cursor-pointer hover:bg-surface-hover" : ""
                   }`}

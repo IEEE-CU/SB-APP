@@ -1,5 +1,7 @@
 import { useCallback, useState, useMemo } from "react";
 import { useProjectList } from "@/queries/lists";
+import { projectService } from "@/services/projects";
+import { usePrefetchDetail } from "@/queries/useSeed";
 import { listView } from "@/queries/listView";
 import { useNavigate } from "react-router-dom";
 import { AlertCircle, FolderKanban, Plus } from "lucide-react";
@@ -56,6 +58,9 @@ export default function ProjectListPage() {
   );
 
   const listQuery = useProjectList(page, limit);
+  const warm = usePrefetchDetail("projects", (id, signal) =>
+    projectService.getProject(id, signal).then((res) => res.data),
+  );
   const {
     rows: allData,
     meta,
@@ -192,6 +197,7 @@ export default function ProjectListPage() {
           data={data}
           loading={loading}
           stale={stale}
+          onRowHover={(item: { id: string }) => warm(item.id)}
           onRowClick={(item: Project) =>
             navigate(`/projects/${item.slug || slugify(item.title)}`)
           }

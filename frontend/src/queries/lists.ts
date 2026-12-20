@@ -10,6 +10,8 @@ import { userService } from "@/services/users";
 import { appointmentService } from "@/services/appointments";
 import { calendarService } from "@/services/calendar";
 import { opportunityService } from "@/services/opportunities";
+import type { ApiResponse } from "@/types/api";
+import type { Announcement, Event, Project, Report } from "@/types/models";
 
 /** Options every page can pass: `enabled: false` skips the request (permission not held). */
 export interface QueryOpts {
@@ -18,6 +20,10 @@ export interface QueryOpts {
 
 // Reads return the response body ({ data, meta }) so cached values are plain JSON.
 const body = <T>(res: { data: T }) => res.data;
+
+// The list row as a detail body, shown while the full record loads (same fields, see the API).
+const seeded = <T>(seed: T | undefined): ApiResponse<T> | undefined =>
+  seed ? { success: true, data: seed } : undefined;
 
 // ----- events -----
 export function useEventList(page = 1, limit = 20, opts: QueryOpts = {}) {
@@ -32,13 +38,15 @@ export function useEventList(page = 1, limit = 20, opts: QueryOpts = {}) {
       keepWithinScope(scope, previous, previousQuery),
   });
 }
-export function useEventDetail(id: string | null | undefined) {
+export function useEventDetail(id: string | null | undefined, seed?: Event) {
   const { scope, enabled } = useScope();
   return useQuery({
     queryKey: queryKey("events", scope, "detail", id),
     queryFn: ({ signal }) => eventService.getEvent(id!, signal).then(body),
     enabled: enabled && !!id,
     staleTime: staleTimeFor("events"),
+    // The list row stands in while the full record loads; an error still shows as an error.
+    placeholderData: seeded(seed),
   });
 }
 
@@ -55,13 +63,18 @@ export function useProjectList(page = 1, limit = 20, opts: QueryOpts = {}) {
       keepWithinScope(scope, previous, previousQuery),
   });
 }
-export function useProjectDetail(id: string | null | undefined) {
+export function useProjectDetail(
+  id: string | null | undefined,
+  seed?: Project,
+) {
   const { scope, enabled } = useScope();
   return useQuery({
     queryKey: queryKey("projects", scope, "detail", id),
     queryFn: ({ signal }) => projectService.getProject(id!, signal).then(body),
     enabled: enabled && !!id,
     staleTime: staleTimeFor("projects"),
+    // The list row stands in while the full record loads; an error still shows as an error.
+    placeholderData: seeded(seed),
   });
 }
 
@@ -78,13 +91,15 @@ export function useReportList(page = 1, limit = 20, opts: QueryOpts = {}) {
       keepWithinScope(scope, previous, previousQuery),
   });
 }
-export function useReportDetail(id: string | null | undefined) {
+export function useReportDetail(id: string | null | undefined, seed?: Report) {
   const { scope, enabled } = useScope();
   return useQuery({
     queryKey: queryKey("reports", scope, "detail", id),
     queryFn: ({ signal }) => reportService.getReport(id!, signal).then(body),
     enabled: enabled && !!id,
     staleTime: staleTimeFor("reports"),
+    // The list row stands in while the full record loads; an error still shows as an error.
+    placeholderData: seeded(seed),
   });
 }
 
@@ -105,7 +120,10 @@ export function useAnnouncementList(
       keepWithinScope(scope, previous, previousQuery),
   });
 }
-export function useAnnouncementDetail(id: string | null | undefined) {
+export function useAnnouncementDetail(
+  id: string | null | undefined,
+  seed?: Announcement,
+) {
   const { scope, enabled } = useScope();
   return useQuery({
     queryKey: queryKey("announcements", scope, "detail", id),
@@ -113,6 +131,8 @@ export function useAnnouncementDetail(id: string | null | undefined) {
       announcementService.getAnnouncement(id!, signal).then(body),
     enabled: enabled && !!id,
     staleTime: staleTimeFor("announcements"),
+    // The list row stands in while the full record loads; an error still shows as an error.
+    placeholderData: seeded(seed),
   });
 }
 

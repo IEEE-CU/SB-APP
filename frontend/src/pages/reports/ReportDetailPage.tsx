@@ -6,6 +6,7 @@ import toast from "react-hot-toast";
 import { reportService } from "@/services/reports";
 import { useReportList, useReportDetail } from "@/queries/lists";
 import { detailView, resolveTargetId } from "@/queries/detailView";
+import { useCachedRow } from "@/queries/useSeed";
 import { useWrite } from "@/queries/useWrite";
 import { Badge, Button, ConfirmModal } from "@/components/ui";
 import { DetailPageLayout } from "@/components/layout/PageLayouts";
@@ -19,7 +20,7 @@ import {
   formatStatus,
   statusBadgeVariant,
 } from "@/lib/format";
-import type { PopulatedSocietyRef } from "@/types/models";
+import type { PopulatedSocietyRef, Report } from "@/types/models";
 
 export default function ReportDetailPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -28,13 +29,18 @@ export default function ReportDetailPage() {
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  const list = useReportList(1, 100);
+  const matches = (r: Report, s: string) =>
+    r.id === s || slugify(r.title) === s || r.slug === s;
+  // A row in any cached list (the one the user just clicked in) skips the wait for the 100-row list.
+  const cached = useCachedRow<Report>(
+    "reports",
+    (r) => !!slug && matches(r, slug),
+    slug,
+  );
+  const list = useReportList(1, 100, { enabled: !cached });
   const detail = useReportDetail(
-    resolveTargetId(
-      slug,
-      list,
-      (r, s) => r.id === s || slugify(r.title) === s || r.slug === s,
-    ),
+    resolveTargetId(slug, list, matches, cached),
+    cached,
   );
   const {
     item: report,
