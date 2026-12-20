@@ -1,6 +1,6 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import {
   channelMessagesKey,
   patchMessages,
@@ -48,17 +48,70 @@ test("a duplicate event leaves the cached object untouched (no re-render)", () =
   assert.equal(client.getQueryData(KEY), before);
 });
 
-test("an event before anything is cached restarts the read instead of being lost", () => {
+test("an event that arrives while the first load is in flight is not lost", async () => {
   const client = make();
-  let invalidated = 0;
-  client.invalidateQueries = (filters) => {
-    invalidated += 1;
-    assert.deepEqual(filters.queryKey, KEY);
-    return Promise.resolve();
-  };
-  patchMessages(client, KEY, (l) => withMessage(l, { id: "x" }));
-  assert.equal(invalidated, 1);
-  assert.equal(client.getQueryData(KEY), undefined);
+  // the server's list; the first response is produced BEFORE the event and held back
+  let server = [];
+  let release;
+  const gate = new Promise((r) => (release = r));
+  let calls = 0;
+  const observer = new QueryObserver(client, {
+    queryKey: KEY,
+    staleTime: 0,
+    queryFn: async () => {
+      calls += 1;
+      const snapshot = { data: [...server] };
+      if (calls === 1) await gate; // slow response that predates the event
+      return snapshot;
+    },
+  });
+  const unsubscribe = observer.subscribe(() => {});
+  try {
+    await new Promise((r) => setTimeout(r, 10)); // first request is now pending
+    assert.equal(calls, 1);
+    // the event: the server now has the message, the first (stale) response does not
+    server = [{ id: "x" }];
+    patchMessages(client, KEY, (l) => withMessage(l, { id: "x" }));
+    release();
+    await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual(client.getQueryData(KEY)?.data, [{ id: "x" }]);
+  } finally {
+    unsubscribe();
+  }
+});
+
+test("an event during a refresh of cached messages is not overwritten by the older answer", async () => {
+  const client = make();
+  client.setQueryData(KEY, { data: [{ id: "a" }] });
+  let server = [{ id: "a" }];
+  let release;
+  const gate = new Promise((r) => (release = r));
+  let calls = 0;
+  const observer = new QueryObserver(client, {
+    queryKey: KEY,
+    staleTime: 60_000,
+    queryFn: async () => {
+      calls += 1;
+      const snapshot = { data: [...server] };
+      if (calls === 1) await gate;
+      return snapshot;
+    },
+  });
+  const unsubscribe = observer.subscribe(() => {});
+  try {
+    void client.refetchQueries({ queryKey: KEY, exact: true });
+    await new Promise((r) => setTimeout(r, 10));
+    server = [{ id: "a" }, { id: "x" }];
+    patchMessages(client, KEY, (l) => withMessage(l, { id: "x" }));
+    release();
+    await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual(
+      client.getQueryData(KEY)?.data.map((m) => m.id),
+      ["a", "x"],
+    );
+  } finally {
+    unsubscribe();
+  }
 });
 
 test("another channel's cache is never touched", () => {

@@ -65,7 +65,9 @@ test("every migrated route renders for the administrator without errors", async 
   await signIn(page, USERS.admin.email, TEST_PASSWORD);
   for (const route of ROUTES) {
     await page.goto(route, { waitUntil: "domcontentloaded", timeout: 30_000 });
-    await page.waitForTimeout(700);
+    // this route's own reads must finish before moving on, or its errors surface on the next page
+    await page.waitForLoadState("networkidle");
+    await expect(page.locator("body")).not.toContainText("Loading...");
     await expect(page.locator("body")).not.toContainText(
       "Something went wrong",
     );

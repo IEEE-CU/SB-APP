@@ -39,13 +39,23 @@ export function patchMessages<M extends WithId>(
   key: unknown[],
   change: (list: M[]) => M[],
 ): void {
+  const filters = { queryKey: key, exact: true } as const;
   const current = client.getQueryData<MessagesBody<M>>(key);
   if (current?.data === undefined) {
-    void client.invalidateQueries({ queryKey: key });
+    // Cancel first: an invalidation alone would reuse the pending request, whose response may
+    // predate this event. Cancelling drops it and the invalidation then starts a new one.
+    void client
+      .cancelQueries(filters)
+      .then(() => client.invalidateQueries(filters));
     return;
   }
   const next = change(current.data);
   if (next !== current.data) {
     client.setQueryData<MessagesBody<M>>(key, { ...current, data: next });
+  }
+  // A refresh already in flight (after a reconnect) may have been answered before this event;
+  // restart it so its result cannot replace the patched list with an older one.
+  if (client.isFetching(filters) > 0) {
+    void client.refetchQueries(filters, { cancelRefetch: true });
   }
 }

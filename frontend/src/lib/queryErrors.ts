@@ -51,6 +51,23 @@ export function describeBackgroundFailure(
 }
 
 /**
+ * Should a page replace what it shows with the load error? No when a refresh failed for a
+ * transient reason and a result (even an empty one) is already cached: the toast explains and
+ * the last loaded data stays. Yes for a first load, and for failures that say the data is wrong
+ * (403 access lost, 404 gone, 400). `data !== undefined` tells "never loaded" from "loaded, empty".
+ */
+export function showsLoadError(query: {
+  isError: boolean;
+  error: unknown;
+  data?: unknown;
+}): boolean {
+  return (
+    query.isError &&
+    !(query.data !== undefined && isTransientFailure(query.error))
+  );
+}
+
+/**
  * A failure that says nothing about the data itself: no response (offline, unreachable) or a
  * server error. When a refresh fails this way the rows or record already on screen stay, and the
  * toast explains. Any other failure (403 access lost, 404 gone, 400...) replaces them, because

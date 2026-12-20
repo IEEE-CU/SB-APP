@@ -1,3 +1,4 @@
+import { showsLoadError } from "@/lib/queryErrors";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
@@ -52,18 +53,16 @@ export default function OpportunitiesPage() {
     () => societiesData ?? [],
     [societiesData],
   );
-  const societiesError = societiesQuery.isError;
+  const societiesError = showsLoadError(societiesQuery);
   const societiesLoading = societiesQuery.isLoading;
   const oppData = oppQuery.data?.data;
+  const oppError = showsLoadError(oppQuery);
   const items = useMemo<Opportunity[]>(
-    () => (oppQuery.isError ? [] : (oppData ?? [])),
-    [oppData, oppQuery.isError],
+    () => (oppError ? [] : (oppData ?? [])),
+    [oppData, oppError],
   );
-  const fallbackUrl = oppQuery.isError
-    ? null
-    : (oppQuery.data?.fallbackUrl ?? null);
+  const fallbackUrl = oppError ? null : (oppQuery.data?.fallbackUrl ?? null);
   const loading = oppQuery.isLoading;
-  const oppError = oppQuery.isError;
 
   const current = societies.find((s) => s.society === selected);
 

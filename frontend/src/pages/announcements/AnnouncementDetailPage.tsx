@@ -48,7 +48,9 @@ export default function AnnouncementDetailPage() {
     status: loadStatus,
     error,
     reload: loadAnnouncement,
-  } = detailView(slug, list, detail, "Failed to load announcement.");
+  } = detailView(slug, list, detail, "Failed to load announcement.", {
+    listNeeded: !cached,
+  });
   useBreadcrumbLabel(slug, announcement?.title, "Announcement");
   const remove = useWrite(
     "announcements",

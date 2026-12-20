@@ -13,7 +13,12 @@ import {
   Send,
 } from "lucide-react";
 import { channelsService } from "@/services/channels";
-import { queryClient, queryKey, staleTimeFor } from "@/lib/queryClient";
+import {
+  fetchQueryRetryingCancelled,
+  queryClient,
+  queryKey,
+  staleTimeFor,
+} from "@/lib/queryClient";
 import { currentScope } from "@/queries/useScope";
 import { activeSocietyId as getActiveSocietyId } from "@/lib/backendPayload";
 import { conversationsService } from "@/services/conversations";
@@ -136,7 +141,7 @@ export default function CommunityPage() {
     try {
       const [chanRes, convRes] = await Promise.all([
         // through the query cache: the sidebar reads the same list, so this is one request
-        queryClient.fetchQuery({
+        fetchQueryRetryingCancelled(queryClient, {
           queryKey: queryKey("channels", currentScope(), activeSocietyId ?? ""),
           queryFn: ({ signal }) =>
             channelsService

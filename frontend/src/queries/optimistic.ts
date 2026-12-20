@@ -13,9 +13,15 @@ export async function patchRows<T>(
   client: QueryClient,
   key: QueryKey,
   fn: (rows: T[]) => T[],
+  opts: { revert?: boolean } = {},
 ): Promise<void> {
   await client.cancelQueries({ queryKey: key, exact: true });
   client.setQueryData<T[]>(key, (old) => (old ? fn(old) : old));
+  // A rollback runs after the write's own refetch may have been cancelled above, so ask the
+  // server again: the rolled-back guess must not be the last word.
+  if (opts.revert) {
+    await client.invalidateQueries({ queryKey: key, exact: true });
+  }
 }
 
 export const patchById =

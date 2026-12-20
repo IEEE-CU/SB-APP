@@ -159,6 +159,8 @@ export function useSocietyList(
         .then(body),
     enabled: enabled && (opts.enabled ?? true),
     staleTime: staleTimeFor("societies"),
+    placeholderData: (previous, previousQuery) =>
+      keepWithinScope(scope, previous, previousQuery),
   });
 }
 export function useSocietyDetail(id: string | null | undefined) {

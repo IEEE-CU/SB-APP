@@ -295,7 +295,14 @@ test.describe("boards", () => {
     const card = page.locator("h4", { hasText: "Write the agenda" });
     await expect(card).toBeVisible();
 
+    const moved = page.waitForResponse(
+      (r) =>
+        r.request().method() === "PUT" &&
+        /\/api\/v1\/boards\/cards\//.test(new URL(r.url()).pathname) &&
+        r.ok(),
+    );
     await page.getByTitle("Move to In Progress").click();
+    await moved; // the reload below must not cancel the save
     await page.reload();
     const columns = page.locator("h4", { hasText: "Write the agenda" });
     await expect(columns).toHaveCount(1, { timeout: 20_000 });

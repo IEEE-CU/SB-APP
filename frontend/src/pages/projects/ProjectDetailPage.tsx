@@ -55,7 +55,9 @@ export default function ProjectDetailPage() {
     status: loadStatus,
     error,
     reload: loadProject,
-  } = detailView(slug, list, detail, "Failed to load project.");
+  } = detailView(slug, list, detail, "Failed to load project.", {
+    listNeeded: !cached,
+  });
   useBreadcrumbLabel(slug, project?.title, "Project");
   const remove = useWrite(
     "projects",

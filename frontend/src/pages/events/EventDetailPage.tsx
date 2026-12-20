@@ -48,7 +48,9 @@ export default function EventDetailPage() {
     status: loadStatus,
     error,
     reload: loadEvent,
-  } = detailView(slug, list, detail, "Failed to load event.");
+  } = detailView(slug, list, detail, "Failed to load event.", {
+    listNeeded: !cached,
+  });
   useBreadcrumbLabel(slug, event?.title, "Event");
   const register = useWrite("events", (id: string) =>
     eventService.registerEvent(id),

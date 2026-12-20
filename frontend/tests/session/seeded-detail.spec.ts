@@ -37,7 +37,10 @@ test("row click opens the detail from the cache without waiting for the 100-row 
   await expect(row).toBeVisible();
 
   // the 100-row list would take 5 s; the page must not depend on it
+  // watchApi keeps only the path (no query string), so count the 100-row requests here
+  let bigListRequests = 0;
   await page.route("**/api/v1/events?*limit=100*", async (route) => {
+    bigListRequests += 1;
     await new Promise((r) => setTimeout(r, 5000));
     await route.continue();
   });
@@ -61,7 +64,7 @@ test("row click opens the detail from the cache without waiting for the 100-row 
   );
   // hover warmed it; the page used that copy instead of asking a second time
   expect(detailGets.length).toBe(1);
-  expect(watch.requests.filter((r) => /limit=100/.test(r.path)).length).toBe(0);
+  expect(bigListRequests, "the 100-row list was requested").toBe(0);
 });
 
 test("a record deleted elsewhere shows not-found, not the stale list row", async ({

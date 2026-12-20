@@ -1,3 +1,4 @@
+import { showsLoadError } from "@/lib/queryErrors";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -118,8 +119,9 @@ export default function CalendarPage() {
     () => (Array.isArray(eventsQuery.data?.data) ? eventsQuery.data.data : []),
     [eventsQuery.data],
   );
-  const loading = eventsQuery.isLoading;
-  const error = eventsQuery.isError
+  // Placeholder data is the previous month: show loading, not that month's heading over it.
+  const loading = eventsQuery.isLoading || eventsQuery.isPlaceholderData;
+  const error = showsLoadError(eventsQuery)
     ? extractServerError(eventsQuery.error, "Failed to load calendar events.")
     : null;
   const fetchEvents = () => void eventsQuery.refetch();

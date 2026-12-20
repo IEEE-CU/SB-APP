@@ -1,3 +1,4 @@
+import { showsLoadError } from "@/lib/queryErrors";
 import { useNavigate } from "react-router-dom";
 import {
   CheckSquare,
@@ -47,6 +48,7 @@ function sectionFrom<T>(
     data?: { data?: T[]; meta?: { totalItems?: number } };
     isLoading: boolean;
     isError: boolean;
+    error: unknown;
   },
   allowed: boolean,
   errorMessage: string,
@@ -57,7 +59,7 @@ function sectionFrom<T>(
     items: list,
     total: query.data?.meta?.totalItems ?? list.length,
     loading: query.isLoading,
-    error: query.isError ? errorMessage : null,
+    error: showsLoadError(query) ? errorMessage : null,
   };
 }
 
@@ -138,7 +140,10 @@ export default function DashboardPage() {
     loading: taskSocietyId
       ? tasksQuery.isLoading
       : taskSociety.status === "loading",
-    error: taskSocietyId && tasksQuery.isError ? "Failed to load tasks." : null,
+    error:
+      taskSocietyId && showsLoadError(tasksQuery)
+        ? "Failed to load tasks."
+        : null,
   };
   const eventsState = sectionFrom(
     eventsQuery,

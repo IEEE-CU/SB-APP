@@ -27,6 +27,7 @@ test("a form page asks for units, societies and permissions once each", async ({
   expect(count(seen, "/me/units")).toBeLessThanOrEqual(1);
   expect(count(seen, "/user/permissions")).toBeLessThanOrEqual(1);
   expect(count(seen, "/channels")).toBeLessThanOrEqual(1);
+  expect(count(seen, "/societies")).toBeLessThanOrEqual(1);
 });
 
 test("an edit form prefills from one list read and one record read", async ({

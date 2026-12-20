@@ -87,7 +87,11 @@ export default function ChannelChatFeed({
 
     // messages sent while the connection was down are never replayed: read the channel again
     const stopRefresh = refreshOnReconnect(socket, () => {
-      void client.invalidateQueries({ queryKey: messagesKey });
+      // cancelRefetch: a read still pending from before the drop would otherwise be reused
+      void client.refetchQueries(
+        { queryKey: messagesKey, exact: true },
+        { cancelRefetch: true },
+      );
     });
 
     const handleNewMessage = (raw: unknown) => {

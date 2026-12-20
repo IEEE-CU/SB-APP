@@ -1,3 +1,4 @@
+import { showsLoadError } from "@/lib/queryErrors";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { AlertCircle, Building2, Shield, UserPlus, Users } from "lucide-react";
@@ -69,7 +70,7 @@ export default function UserManagementPage() {
 
   const queries = [userRolesQuery, rolesQuery, societiesQuery];
   const loading = queries.some((q) => q.isLoading);
-  const failed = queries.find((q) => q.isError);
+  const failed = queries.find((q) => showsLoadError(q));
   const loadError = failed
     ? extractServerError(failed.error, "Failed to load users and roles")
     : null;

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 
 // Source-level guards (hooks cannot be rendered here: no DOM test environment).
 const read = (rel) =>
@@ -83,9 +84,24 @@ test("writes go through useWrite so cached reads are refreshed even on failure",
 });
 
 // Pages that write to cached resources must do it inside useWrite, otherwise cached reads go stale.
+// Checked on the syntax tree, so generic calls (taskService.create<TaskItem>(data)), calls split
+// over several lines and calls nested in handlers are all seen.
 // Allowed outside it: auth, channels, conversations/messages (live data, never cached by queries).
-const WRITE_CALL =
-  /(api\.(post|put|patch|delete)|\b(?:event|project|report|announcement|society|user|appointment|calendar|opportunity|task|board)Service\.(create|update|delete|remove|register|retire|restore|propose|approve|end|assign|invite)\w*)\(/;
+const WRITE_VERBS =
+  /^(create|update|delete|remove|register|retire|restore|propose|approve|end|assign|invite)/;
+const WRITE_SERVICES = new Set([
+  "event",
+  "project",
+  "report",
+  "announcement",
+  "society",
+  "user",
+  "appointment",
+  "calendar",
+  "opportunity",
+  "task",
+  "board",
+]);
 const NOT_CACHED = new Set([
   "pages/auth/ChangePasswordPage.tsx",
   "pages/community/CommunityPage.tsx",
@@ -103,22 +119,92 @@ function walk(dir, base = dir) {
   return out;
 }
 
+function isWriteCall(node) {
+  const callee = node.expression;
+  if (!ts.isPropertyAccessExpression(callee)) return null;
+  const method = callee.name.text;
+  const target = callee.expression;
+  if (ts.isIdentifier(target)) {
+    if (target.text === "api" && /^(post|put|patch|delete)$/.test(method))
+      return `api.${method}`;
+    const m = /^(\w+)Service$/.exec(target.text);
+    if (m && WRITE_SERVICES.has(m[1]) && WRITE_VERBS.test(method))
+      return `${target.text}.${method}`;
+  }
+  return null;
+}
+
+/** Writes found in a file, with whether each one sits inside a callback given to useWrite. */
+function findWrites(source, fileName) {
+  const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const found = [];
+  const visit = (node) => {
+    if (ts.isCallExpression(node)) {
+      const name = isWriteCall(node);
+      if (name) {
+        let inside = false;
+        for (let p = node.parent; p; p = p.parent) {
+          if (
+            ts.isCallExpression(p) &&
+            ts.isIdentifier(p.expression) &&
+            p.expression.text === "useWrite" &&
+            // must be within an argument (the callback), not the callee
+            p.arguments.some((a) => a.pos <= node.pos && node.end <= a.end)
+          ) {
+            inside = true;
+            break;
+          }
+        }
+        const { line } = sf.getLineAndCharacterOfPosition(node.getStart());
+        found.push({ name, line: line + 1, inside });
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return found;
+}
+
+test("the write detector sees generic, multi-line and nested calls", () => {
+  const bad = `
+    function A() {
+      const go = () => taskService.create<TaskItem>(data);
+      const go2 = async () => {
+        await boardService.createCard(
+          id,
+          data,
+        );
+      };
+    }`;
+  assert.deepEqual(
+    findWrites(bad, "a.tsx").map((w) => [w.name, w.inside]),
+    [
+      ["taskService.create", false],
+      ["boardService.createCard", false],
+    ],
+  );
+  const good = `
+    function A() {
+      const w = useWrite("tasks", (d: X) => taskService.create<TaskItem>(d));
+      const v = useWrite("x", async (d) => { await api.post("/x", d); });
+    }`;
+  assert.deepEqual(
+    findWrites(good, "b.tsx").map((w) => w.inside),
+    [true, true],
+  );
+});
+
 test("no page or component writes to a cached resource outside useWrite", () => {
   const files = [...walk("../../src/pages/"), ...walk("../../src/components/")];
   assert.ok(files.length > 20, "found the page files");
+  let writes = 0;
   for (const file of files) {
     const key = file.replace("../../src/", "");
     if (NOT_CACHED.has(key)) continue;
-    const lines = read(file).split("\n");
-    lines.forEach((line, i) => {
-      if (!WRITE_CALL.test(line)) return;
-      // the call must sit inside a useWrite(...) opened within the previous 25 lines
-      const near = lines.slice(Math.max(0, i - 25), i + 1).join("\n");
-      assert.match(
-        near,
-        /useWrite\(/,
-        `${key}:${i + 1} writes outside useWrite: ${line.trim()}`,
-      );
-    });
+    for (const w of findWrites(read(file), key)) {
+      writes += 1;
+      assert.ok(w.inside, `${key}:${w.line} writes outside useWrite: ${w.name}`);
+    }
   }
+  assert.ok(writes > 5, "found the writes");
 });

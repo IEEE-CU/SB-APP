@@ -48,7 +48,9 @@ export default function ReportDetailPage() {
     status: loadStatus,
     error,
     reload: loadReport,
-  } = detailView(slug, list, detail, "Failed to load report.");
+  } = detailView(slug, list, detail, "Failed to load report.", {
+    listNeeded: !cached,
+  });
   useBreadcrumbLabel(slug, report?.title, "Report");
   const remove = useWrite(
     "reports",

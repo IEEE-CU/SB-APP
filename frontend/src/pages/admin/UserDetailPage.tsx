@@ -1,3 +1,4 @@
+import { showsLoadError } from "@/lib/queryErrors";
 import { useParams } from "react-router-dom";
 import { useUserDetail, useUserRoles } from "@/queries/lists";
 import { Badge } from "@/components/ui";
@@ -19,7 +20,7 @@ export default function UserDetailPage() {
     roleList.data?.data?.find((item) => item.id === id)?.roleKey || null;
   const classified = !id
     ? { status: "not-found" as const, message: "" }
-    : detail.isError
+    : showsLoadError(detail)
       ? classifyLoadError(detail.error, "Failed to load user details.")
       : null;
   const loadStatus = classified?.status ?? "ready";

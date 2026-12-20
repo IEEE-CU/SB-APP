@@ -1,4 +1,9 @@
-import { QueryCache, QueryClient } from "@tanstack/react-query";
+import {
+  CancelledError,
+  QueryCache,
+  QueryClient,
+  type FetchQueryOptions,
+} from "@tanstack/react-query";
 import {
   describeBackgroundFailure,
   type BackgroundFailure,
@@ -149,6 +154,25 @@ export async function invalidateAfterWrite(
   await Promise.all(
     filters.map((f) => client.invalidateQueries({ ...f, refetchType })),
   );
+}
+
+/**
+ * `fetchQuery` for a read that a write may cancel while it is running (invalidateAfterWrite
+ * cancels related reads, and a read with no on-screen observer is not restarted by that).
+ * A cancelled read is simply asked again, up to `attempts` times.
+ */
+export async function fetchQueryRetryingCancelled<T>(
+  client: QueryClient,
+  options: FetchQueryOptions<T, any, T, any>,
+  attempts = 3,
+): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await client.fetchQuery(options);
+    } catch (err) {
+      if (!(err instanceof CancelledError) || i >= attempts) throw err;
+    }
+  }
 }
 
 /** Forget everything: logout, login, society switch, and the 401/403 reset paths. */

@@ -1,3 +1,4 @@
+import { showsLoadError } from "@/lib/queryErrors";
 import { useMemo, useState } from "react";
 import {
   AlertCircle,
@@ -121,7 +122,7 @@ export default function OfficersPage() {
     [appointmentsQuery.data],
   );
   const loading = canView && appointmentsQuery.isLoading;
-  const loadError = appointmentsQuery.isError
+  const loadError = showsLoadError(appointmentsQuery)
     ? classifyLoadError(appointmentsQuery.error, "Failed to load officers.")
     : null;
   const loadStatus: "ready" | "forbidden" | "error" = loadError
@@ -140,8 +141,8 @@ export default function OfficersPage() {
     [usersQuery.data],
   );
   const roles = useMemo(() => rolesQuery.data?.data ?? [], [rolesQuery.data]);
-  const usersAllowed = !usersQuery.isError;
-  const rolesAllowed = !rolesQuery.isError;
+  const usersAllowed = !showsLoadError(usersQuery);
+  const rolesAllowed = !showsLoadError(rolesQuery);
 
   const propose = useWrite(
     "appointments",

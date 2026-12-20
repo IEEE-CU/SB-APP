@@ -1,3 +1,4 @@
+import { showsLoadError } from "@/lib/queryErrors";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, CheckSquare, Plus, Trash2, Clock } from "lucide-react";
@@ -75,7 +76,7 @@ export default function TasksPage() {
   const tasksQuery = useTasks<TaskItem>(taskSocietyId);
   const tasks = tasksQuery.data ?? [];
   const loading = taskSocietyStatus === "loading" || tasksQuery.isLoading;
-  const error = tasksQuery.isError
+  const error = showsLoadError(tasksQuery)
     ? extractServerError(tasksQuery.error, "Failed to load tasks.")
     : null;
   const fetchTasks = () => void tasksQuery.refetch();
@@ -109,6 +110,7 @@ export default function TasksPage() {
           status: task.status,
           completed: task.status === "COMPLETED",
         }),
+        { revert: true },
       );
       toast.error(extractServerError(err, "Failed to update task status"));
     }
@@ -127,6 +129,7 @@ export default function TasksPage() {
           client,
           tasksKey,
           reinsert<TaskItem>(removed, index),
+          { revert: true },
         );
       }
       toast.error(extractServerError(err, "Failed to delete task"));

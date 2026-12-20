@@ -97,9 +97,18 @@ export default function SocietyDetailPage() {
   useBreadcrumbLabel(slug, society?.name, "Society");
 
   // Related records are read from the shared list queries; a failed list just shows none.
-  const eventRows = useEventList(1, 100).data?.data;
-  const projectRows = useProjectList(1, 100).data?.data;
-  const reportRows = useReportList(1, 100).data?.data;
+  const eventsRead = useEventList(1, 100);
+  const projectsRead = useProjectList(1, 100);
+  const reportsRead = useReportList(1, 100);
+  const eventRows = eventsRead.data?.data;
+  const projectRows = projectsRead.data?.data;
+  const reportRows = reportsRead.data?.data;
+  // Until a read answers, its table shows loading and its count is not shown as zero.
+  const eventsLoading = eventsRead.isLoading;
+  const projectsLoading = projectsRead.isLoading;
+  const reportsLoading = reportsRead.isLoading;
+  const countLabel = (name: string, n: number, pending: boolean) =>
+    pending ? name : `${name} (${n})`;
   const events = useMemo(
     () =>
       society
@@ -288,9 +297,18 @@ export default function SocietyDetailPage() {
 
   const tabs: { key: TabKey; label: string }[] = [
     { key: "overview", label: "Overview" },
-    { key: "events", label: `Events (${events.length})` },
-    { key: "projects", label: `Projects (${projects.length})` },
-    { key: "reports", label: `Reports (${reports.length})` },
+    {
+      key: "events",
+      label: countLabel("Events", events.length, eventsLoading),
+    },
+    {
+      key: "projects",
+      label: countLabel("Projects", projects.length, projectsLoading),
+    },
+    {
+      key: "reports",
+      label: countLabel("Reports", reports.length, reportsLoading),
+    },
     {
       key: "bearings",
       label: `Office bearers (${society?.officeBearers?.length ?? 0})`,
@@ -412,7 +430,11 @@ export default function SocietyDetailPage() {
               />
               <StatTile
                 label="Linked activities"
-                value={events.length + projects.length + reports.length}
+                value={
+                  eventsLoading || projectsLoading || reportsLoading
+                    ? "…"
+                    : events.length + projects.length + reports.length
+                }
                 icon={<Calendar size={16} />}
               />
             </div>
@@ -456,6 +478,7 @@ export default function SocietyDetailPage() {
                 <DataTable
                   columns={eventColumns}
                   data={events}
+                  loading={eventsLoading}
                   onRowClick={(e: Event) =>
                     navigate(`/events/${e.slug || slugify(e.title)}`)
                   }
@@ -484,6 +507,7 @@ export default function SocietyDetailPage() {
                 <DataTable
                   columns={projectColumns}
                   data={projects}
+                  loading={projectsLoading}
                   onRowClick={(p: Project) =>
                     navigate(`/projects/${p.slug || slugify(p.title)}`)
                   }
@@ -512,6 +536,7 @@ export default function SocietyDetailPage() {
                 <DataTable
                   columns={reportColumns}
                   data={reports}
+                  loading={reportsLoading}
                   onRowClick={(r: Report) =>
                     navigate(`/reports/${r.slug || slugify(r.title)}`)
                   }

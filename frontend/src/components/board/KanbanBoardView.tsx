@@ -1,3 +1,4 @@
+import { showsLoadError } from "@/lib/queryErrors";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useParams } from "react-router-dom";
@@ -66,7 +67,7 @@ export default function KanbanBoardView({
   const cardsQuery = useBoardCards<BoardCardItem>(channelId);
   const cards = cardsQuery.data ?? [];
   const loading = cardsQuery.isLoading;
-  const error = cardsQuery.isError
+  const error = showsLoadError(cardsQuery)
     ? extractServerError(cardsQuery.error, "Failed to load board cards.")
     : null;
   const fetchCards = () => void cardsQuery.refetch();
@@ -99,6 +100,7 @@ export default function KanbanBoardView({
           client,
           cardsKey,
           patchById<BoardCardItem>(cardId, { status: previous }),
+          { revert: true },
         );
       }
       toast.error(extractServerError(err, "Failed to move card"));

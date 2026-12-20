@@ -4,6 +4,7 @@ import { authService } from "@/services/auth";
 import api from "@/lib/api";
 import {
   clearQueryCache,
+  fetchQueryRetryingCancelled,
   queryClient,
   queryKey,
   scopeOf,
@@ -112,7 +113,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         startedWith,
         useSocietyStore.getState().activeSocietyId,
       );
-      const body = await queryClient.fetchQuery({
+      const body = await fetchQueryRetryingCancelled(queryClient, {
         queryKey: queryKey("me", cacheScope, "permissions"),
         queryFn: ({ signal }) =>
           api.get("/user/permissions", { signal }).then((r) => r.data),

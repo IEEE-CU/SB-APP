@@ -1,5 +1,6 @@
 import api from "@/lib/api";
 import {
+  fetchQueryRetryingCancelled,
   queryClient,
   queryKey,
   scopeOf,
@@ -21,8 +22,12 @@ import { societyService } from "@/services/societies";
 export async function loadUnits({ fresh = false }: { fresh?: boolean } = {}) {
   const token = useAuthStore.getState().token;
   const staleTime = fresh ? 0 : staleTimeFor("me");
-  const body = await queryClient.fetchQuery({
-    queryKey: queryKey("me", scopeOf(token, null), "units"),
+  const unitsKey = queryKey("me", scopeOf(token, null), "units");
+  // A fresh read after a reset must not join a request still pending for the society that was
+  // just rejected: drop it so the new read is made without that society.
+  if (fresh) queryClient.removeQueries({ queryKey: unitsKey, exact: true });
+  const body = await fetchQueryRetryingCancelled(queryClient, {
+    queryKey: unitsKey,
     queryFn: ({ signal }) =>
       api.get("/me/units", { signal }).then((r) => r.data),
     staleTime,
@@ -32,7 +37,7 @@ export async function loadUnits({ fresh = false }: { fresh?: boolean } = {}) {
   let societies: unknown[] | undefined;
   if (seesAll) {
     // Same key as the societies list hook, so the Societies page gets this for free.
-    const res = await queryClient.fetchQuery({
+    const res = await fetchQueryRetryingCancelled(queryClient, {
       queryKey: queryKey("societies", currentScope(), "list", 1, 100, false),
       queryFn: ({ signal }) =>
         societyService.getSocieties(1, 100, false, signal).then((r) => r.data),

@@ -125,12 +125,19 @@ test("tasks: create, optimistic toggle that persists, a failed toggle reverts, a
   await expect(page.getByText(title)).toBeVisible();
 
   // Toggle: applies at once and survives a reload (server agrees).
+  const toggleSaved = page.waitForResponse(
+    (r) =>
+      r.request().method() === "PUT" &&
+      /\/api\/v1\/tasks\/[^/?]+$/.test(new URL(r.url()).pathname) &&
+      r.ok(),
+  );
   await page
     .getByRole("checkbox", { name: `Mark ${title} as complete` })
     .click();
   await expect(
     page.getByRole("checkbox", { name: `Mark ${title} as incomplete` }),
   ).toBeVisible();
+  await toggleSaved; // the reload below must not cancel the save
   await page.reload();
   await page.getByLabel("Select society").selectOption({ label: "ITA" });
   await expect(
@@ -152,13 +159,29 @@ test("tasks: create, optimistic toggle that persists, a failed toggle reverts, a
   await page.unroute("**/api/v1/tasks/*");
 
   // Delete.
+  const deleted = page.waitForResponse(
+    (r) =>
+      r.request().method() === "DELETE" &&
+      /\/api\/v1\/tasks\/[^/?]+$/.test(new URL(r.url()).pathname) &&
+      r.ok(),
+  );
   await page.getByRole("button", { name: `Delete ${title}` }).click();
   const confirm = page.getByRole("dialog");
   if (await confirm.count())
     await confirm.getByRole("button", { name: /delete/i }).click();
   await expect(page.getByText(title)).toHaveCount(0);
+  await deleted; // the reload below must not cancel the delete
   await page.reload();
+  // wait for the list read after the reload, so "absent" means "loaded and not there"
+  const reloaded = page.waitForResponse(
+    (r) =>
+      r.request().method() === "GET" &&
+      new URL(r.url()).pathname.endsWith("/api/v1/tasks") &&
+      r.ok(),
+  );
   await page.getByLabel("Select society").selectOption({ label: "ITA" });
+  await reloaded;
+  await expect(page.getByRole("button", { name: "New task" })).toBeVisible();
   await expect(page.getByText(title)).toHaveCount(0);
   expect(errors).toEqual([]);
 });

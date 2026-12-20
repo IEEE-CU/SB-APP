@@ -46,24 +46,29 @@ export function detailView<T>(
   list: ListLike<T & { id: string }>,
   detail: DetailLike<T>,
   errorFallback: string,
+  { listNeeded = true }: { listNeeded?: boolean } = {},
 ) {
   let status: LoadStatus = "ready";
   let error: string | null = null;
-  const failure = list.isError
+  // When a cached row already named the record the list is not read (or not needed), so its
+  // state must not decide what the page shows.
+  const listFailed = listNeeded && list.isError;
+  const listLoading = listNeeded && list.isLoading;
+  const failure = listFailed
     ? list.error
     : detail.isError
       ? detail.error
       : null;
   if (!slug) {
     status = "not-found";
-  } else if (list.isError || detail.isError) {
+  } else if (listFailed || detail.isError) {
     const classified = classifyLoadError(failure, errorFallback);
     status = classified.status;
     error = classified.message;
   }
   const item = status === "ready" ? (detail.data?.data ?? null) : null;
   // Detail query is disabled (not loading) while the list loads, so include the list.
-  const loading = !!slug && (list.isLoading || detail.isLoading);
+  const loading = !!slug && (listLoading || detail.isLoading);
   if (status === "ready" && !loading && !item && detail.data) {
     status = "not-found";
   }
@@ -73,9 +78,9 @@ export function detailView<T>(
     status,
     error,
     reload: () => {
-      void list.refetch();
+      if (listNeeded) void list.refetch();
       // A failed list leaves the detail query disabled: refetching it would request a null id.
-      if (!list.isError && !list.isLoading) void detail.refetch();
+      if (!listFailed && !listLoading) void detail.refetch();
     },
   };
 }

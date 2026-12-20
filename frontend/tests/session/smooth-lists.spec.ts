@@ -30,8 +30,11 @@ test("next page keeps the current rows on screen, dimmed, until the new page arr
   }
   await signIn(page, USERS.admin.email, TEST_PASSWORD);
   await page.goto("/events");
+  // real records, not the "Loading..." placeholder row the table shows while the read is pending
+  await expect(page.locator("tbody")).not.toContainText("Loading...");
   await expect(page.locator("tbody tr").first()).toBeVisible();
-  const before = await page.locator("tbody tr").count();
+  const pageOne = await page.locator("tbody tr").allInnerTexts();
+  const before = pageOne.length;
   expect(before).toBeGreaterThan(0);
 
   await page.route("**/api/v1/events?*page=2*", async (route) => {
@@ -41,10 +44,14 @@ test("next page keeps the current rows on screen, dimmed, until the new page arr
   await page.getByRole("button", { name: "Next page" }).first().click();
   // while page 2 is in flight the table is still there, marked busy
   await expect(page.locator('[aria-busy="true"]')).toBeVisible();
-  expect(await page.locator("tbody tr").count()).toBe(before);
-  // and it settles on the new page
+  // the rows on screen are still page 1's, not an emptied or loading table
+  expect(await page.locator("tbody tr").allInnerTexts()).toEqual(pageOne);
+  // and it settles on the new page: different rows
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0, {
     timeout: 10_000,
   });
-  expect(await page.locator("tbody tr").count()).toBeGreaterThan(0);
+  await expect(page.locator("tbody")).not.toContainText("Loading...");
+  const pageTwo = await page.locator("tbody tr").allInnerTexts();
+  expect(pageTwo.length).toBeGreaterThan(0);
+  expect(pageTwo).not.toEqual(pageOne);
 });
