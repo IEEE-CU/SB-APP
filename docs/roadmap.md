@@ -5,34 +5,39 @@ Effort: S = hours, M = about a day, L = several days. "Have" means some code exi
 ## ClickUp features worth adapting
 
 ### Do first (daily use)
-| Feature | In this app | Today | Effort |
-| --- | --- | --- | --- |
-| Hierarchy: Space > Folder > List | Unit > Event or project > Task list | Tasks are flat | M |
-| Assignees, due dates, priority | Job assignment to officers | Partial | M |
-| Notification inbox | Assigned, mentioned, due, approval needed | Backend only | M |
-| My Work | Everything due for me, across my units | My Tasks page | S |
-| List, board, calendar views of the same tasks | One task model, three views | Separate boards and tasks | M |
-| Custom statuses per list | Planned > Approval > Running > Report due | Fixed | S |
-| Task comments, attachments, activity | On every task | No | M |
-| Subtasks and checklists | Event checklists | No | S |
+
+| Feature                                       | In this app                               | Today                     | Effort |
+| --------------------------------------------- | ----------------------------------------- | ------------------------- | ------ |
+| Hierarchy: Space > Folder > List              | Unit > Event or project > Task list       | Tasks are flat            | M      |
+| Assignees, due dates, priority                | Job assignment to officers                | Partial                   | M      |
+| Notification inbox                            | Assigned, mentioned, due, approval needed | Backend only              | M      |
+| My Work                                       | Everything due for me, across my units    | My Tasks page             | S      |
+| List, board, calendar views of the same tasks | One task model, three views               | Separate boards and tasks | M      |
+| Custom statuses per list                      | Planned > Approval > Running > Report due | Fixed                     | S      |
+| Task comments, attachments, activity          | On every task                             | No                        | M      |
+| Subtasks and checklists                       | Event checklists                          | No                        | S      |
 
 ### Do next (saves the most officer time)
-| Feature | In this app | Effort |
-| --- | --- | --- |
-| Templates | "New technical talk" creates the checklist, roles and due dates | M |
-| Recurring tasks | Monthly report, MoM, vTools reporting | S |
-| Automations | Event marked done > assign report to secretary, due in 7 days | M |
-| Forms | Event proposal and registration forms that create records | M |
-| Dashboards | Events held, reports pending, budget used, per society | M |
-| Docs | Minutes and NFA drafts linked to events | L |
-| Search everywhere (Ctrl+K) | Events, tasks, people, documents | S |
+
+| Feature                    | In this app                                                     | Effort |
+| -------------------------- | --------------------------------------------------------------- | ------ |
+| Templates                  | "New technical talk" creates the checklist, roles and due dates | M      |
+| Recurring tasks            | Monthly report, MoM, vTools reporting                           | S      |
+| Automations                | Event marked done > assign report to secretary, due in 7 days   | M      |
+| Forms                      | Event proposal and registration forms that create records       | M      |
+| Dashboards                 | Events held, reports pending, budget used, per society          | M      |
+| Docs                       | Minutes and NFA drafts linked to events                         | L      |
+| Search everywhere (Ctrl+K) | Events, tasks, people, documents                                | S      |
 
 ### Later
+
 Timeline (Gantt), workload view, goals for the annual plan, time estimates, dependencies, guest access.
 Skip: time tracking, billing, sprints (unused sprint code should be removed).
 
 ## Improvements beyond ClickUp
+
 **Security (before real data)**
+
 - Forced password change on first login; no shared seeded passwords in production.
 - Email invitations and password reset (needs the branch email account).
 - Two-step verification for super admin and advisors.
@@ -40,12 +45,14 @@ Skip: time tracking, billing, sprints (unused sprint code should be removed).
 - Upgrade to Mongoose 9 to clear the remaining critical advisories.
 
 **Reliability**
+
 - Hosted database with daily backups and a tested restore.
 - Production setup script that never deletes data.
 - Run integration and browser tests in GitHub Actions on every pull request.
 - Error logging on the deployed server.
 
 **IEEE specific**
+
 - Officer handover at term end: new term, old access ends, open tasks move over.
 - Event pipeline: proposal > advisor approval > run > attendance > report > vTools.
 - Attendance by QR code; certificates issued from the attendance list.
@@ -53,8 +60,20 @@ Skip: time tracking, billing, sprints (unused sprint code should be removed).
 - Membership list with IEEE member numbers and expiry reminders.
 
 ## Suggested order
+
 1. Security items.
 2. Task hierarchy, assignments, notification inbox, My Work.
 3. Templates, recurring tasks, automations.
 4. Storage, database, Google Calendar, deploy, pull request.
 5. AI documents, vTools drafts, certificates (after you send the documents and skill).
+
+## Rules for every feature
+
+- Unit tests for who is allowed and denied.
+- Frontend typecheck and build pass.
+- Checked in the browser at desktop width and 390px.
+
+## Task templates to ship first
+
+- Technical talk
+- Monthly report

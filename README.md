@@ -4,11 +4,11 @@ Management app for an IEEE Student Branch and its societies: events, projects, t
 
 npm-workspaces monorepo:
 
-| Part | Stack | Docs |
-| --- | --- | --- |
-| `backend/` | Node 24, Express 4, MongoDB (Mongoose 9), Socket.IO, JWT | [`backend/README.md`](backend/README.md), [`docs/api-contract-v1.md`](docs/api-contract-v1.md) |
-| `frontend/` | React 19, TypeScript, Vite 6, Tailwind, Zustand | [`frontend/README.md`](frontend/README.md) |
-| `docker/` | Dev MongoDB + Garage (S3-compatible storage) | [`docker/README.md`](docker/README.md) |
+| Part        | Stack                                                    | Docs                                                                                           |
+| ----------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `backend/`  | Node 24, Express 4, MongoDB (Mongoose 9), Socket.IO, JWT | [`backend/README.md`](backend/README.md), [`docs/api-contract-v1.md`](docs/api-contract-v1.md) |
+| `frontend/` | React 19, TypeScript, Vite 6, Tailwind, Zustand          | [`frontend/README.md`](frontend/README.md)                                                     |
+| `docker/`   | Dev MongoDB + Garage (S3-compatible storage)             | [`docker/README.md`](docker/README.md)                                                         |
 
 ## Quick start (5 minutes)
 
@@ -26,15 +26,15 @@ The first run downloads a MongoDB test binary (about 60 MB) and caches it.
 
 Run from the repo root.
 
-| Command | What it does |
-| --- | --- |
-| `npm run dev` | Everything: in-memory DB + seed + API + frontend |
-| `npm run dev:backend` / `dev:frontend` | One side only (the backend uses an in-memory DB; see `backend/.env.example` to use a real one) |
-| `npm run lint` / `typecheck` / `test` | Across both workspaces (`test` = unit tests) |
-| `npm run build` | Production build of the frontend |
-| `npm run start` | Start the backend for real (needs `backend/.env`) |
-| `npm run seed` / `backup` / `restore` | Database scripts; they refuse production and Atlas targets (`dbSafety`) |
-| `docker compose up -d` then `npm run storage:init` | Dev MongoDB + Garage S3 storage |
+| Command                                            | What it does                                                                                   |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `npm run dev`                                      | Everything: in-memory DB + seed + API + frontend                                               |
+| `npm run dev:backend` / `dev:frontend`             | One side only (the backend uses an in-memory DB; see `backend/.env.example` to use a real one) |
+| `npm run lint` / `typecheck` / `test`              | Across both workspaces (`test` = unit tests)                                                   |
+| `npm run build`                                    | Production build of the frontend                                                               |
+| `npm run start`                                    | Start the backend for real (needs `backend/.env`)                                              |
+| `npm run seed` / `backup` / `restore`              | Database scripts; they refuse production and Atlas targets (`dbSafety`)                        |
+| `docker compose up -d` then `npm run storage:init` | Dev MongoDB + Garage S3 storage                                                                |
 
 ## How it fits together
 
@@ -63,29 +63,29 @@ Three layers decide what a user can see and do. The backend enforces all of them
 
 Copy `backend/.env.example` to `backend/.env` for anything other than `npm run dev`. The ones that matter:
 
-| Variable | Notes |
-| --- | --- |
-| `MONGODB_URI` | Required outside dev. Use the same DB name everywhere (default `ieee_finance`) |
-| `JWT_SECRET` | Required. Long and random; never reuse the example value |
-| `FRONTEND_URL` | Required in production (CORS origin) |
-| `TRUST_PROXY` | Required in production behind a reverse proxy; `true` and `*` are rejected |
-| `STORAGE_PROVIDER` | `local` or `s3`, plus `S3_*` values for `s3` |
-| `GEMINI_API_KEY` | Optional, for AI insights |
-| `ENABLE_CLUSTER` | Leave unset. Cluster mode is not supported and the server refuses to start with it on |
+| Variable           | Notes                                                                                 |
+| ------------------ | ------------------------------------------------------------------------------------- |
+| `MONGODB_URI`      | Required outside dev. Use the same DB name everywhere (default `ieee_finance`)        |
+| `JWT_SECRET`       | Required. Long and random; never reuse the example value                              |
+| `FRONTEND_URL`     | Required in production (CORS origin)                                                  |
+| `TRUST_PROXY`      | Required in production behind a reverse proxy; `true` and `*` are rejected            |
+| `STORAGE_PROVIDER` | `local` or `s3`, plus `S3_*` values for `s3`                                          |
+| `GEMINI_API_KEY`   | Optional, for AI insights                                                             |
+| `ENABLE_CLUSTER`   | Leave unset. Cluster mode is not supported and the server refuses to start with it on |
 
 Passwords must be at least 15 characters. Frontend config is just `VITE_API_BASE_URL` (`frontend/.env.example`).
 
 ## Testing
 
-| Suite | Command | Needs |
-| --- | --- | --- |
-| Backend unit | `npm run test:unit -w backend` | nothing |
-| Frontend unit | `npm run test:unit -w frontend` | Node 24 |
-| Backend integration (44 files) | `cd backend && node scripts/run-integration-tests.js` | nothing (in-memory DB) |
-| API contract | `cd backend && npm run test:contract` | a running test server (`npm run start:test-server`) |
-| RBAC matrix vs seed | `cd backend && node scripts/verify-rbac-seed.js` | nothing (throwaway in-memory Mongo) |
-| S3 provider | set `S3_TEST_*` (see `docker/README.md`), then the backend unit suite | Garage running |
-| Browser (Playwright) | `cd frontend && node scripts/run-session-tests.cjs` | self-contained (own DB + servers); needs `npx playwright install chromium` once |
+| Suite                          | Command                                                               | Needs                                                                           |
+| ------------------------------ | --------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Backend unit                   | `npm run test:unit -w backend`                                        | nothing                                                                         |
+| Frontend unit                  | `npm run test:unit -w frontend`                                       | Node 24                                                                         |
+| Backend integration (44 files) | `cd backend && node scripts/run-integration-tests.js`                 | nothing (in-memory DB)                                                          |
+| API contract                   | `cd backend && npm run test:contract`                                 | a running test server (`npm run start:test-server`)                             |
+| RBAC matrix vs seed            | `cd backend && node scripts/verify-rbac-seed.js`                      | nothing (throwaway in-memory Mongo)                                             |
+| S3 provider                    | set `S3_TEST_*` (see `docker/README.md`), then the backend unit suite | Garage running                                                                  |
+| Browser (Playwright)           | `cd frontend && node scripts/run-session-tests.cjs`                   | self-contained (own DB + servers); needs `npx playwright install chromium` once |
 
 CI (`.github/workflows/pr-checks.yml`) runs three jobs on every PR: `verify` (lint, typecheck, unit, contract, RBAC, integration), `browser` (Playwright) and `security` (dependency and secret checks). Path filters decide which parts run; changing `package.json`, the lockfile or `.nvmrc` runs everything.
 
@@ -112,7 +112,7 @@ Before launch you need: a bootstrap admin flow, `TRUST_PROXY`, `FRONTEND_URL`, a
 ## More docs
 
 - `docs/api-contract-v1.md`: API contract. `docs/rbac-matrix.json`: access matrix.
-- `docs/roadmap.md`, `docs/tasks-spec.md`, `docs/ui-brief.md`: product plans.
+- `docs/roadmap.md`: product plans.
 
 ## License
 
