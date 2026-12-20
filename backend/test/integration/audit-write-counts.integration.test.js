@@ -19,6 +19,7 @@ const assert = require("node:assert/strict");
 
 const { requireHarnessTarget, withDatabase } = require("./helpers/target");
 const { createSession } = require("./helpers/session");
+const { ensurePermission } = require("./helpers/db");
 
 const target = requireHarnessTarget();
 const session = createSession(target);
@@ -26,29 +27,43 @@ const { users, societies } = target.ready.fixtures;
 const A = societies.A.id;
 
 const RUN = Date.now();
-const rows = () => withDatabase(target, (db) => db.collection("auditlogs").find({}).sort({ createdAt: 1, _id: 1 }).toArray());
+const rows = () =>
+  withDatabase(target, (prisma) =>
+    prisma.auditLog.findMany({
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    }),
+  );
 
 /** Audit rows written by one request. */
 async function written(key, method, route, body) {
   const before = (await rows()).length;
-  const res = await session.request(key, method, route, body === undefined ? {} : { body });
+  const res = await session.request(
+    key,
+    method,
+    route,
+    body === undefined ? {} : { body },
+  );
   const after = await rows();
   return { res, rows: after.slice(before) };
 }
-const summary = (list) => list.map((r) => `${r.action}/${r.module}/${r.details && r.details.result}`);
+const summary = (list) =>
+  list.map((r) => `${r.action}/${r.module}/${r.details && r.details.result}`);
 
 before(async () => {
-  await withDatabase(target, async (db) => {
+  await withDatabase(target, async (prisma) => {
     for (const key of ["roles_access:view", "roles_access:create"]) {
-      const [module, action] = key.split(":");
-      await db.collection("permissions").updateOne({ key }, { $setOnInsert: { key, module, action, description: key } }, { upsert: true });
+      await ensurePermission(prisma, key);
     }
   });
 });
 
 describe("permission checks write one row per request", () => {
   test("an allowed request writes exactly one access_check row, attributed to the caller", async () => {
-    const { res, rows: written1 } = await written("chairA", "GET", `/societies/${A}/notes`);
+    const { res, rows: written1 } = await written(
+      "chairA",
+      "GET",
+      `/societies/${A}/notes`,
+    );
 
     assert.equal(res.status, 200);
     assert.deepEqual(summary(written1), ["access_check/community_hub/allowed"]);
@@ -57,7 +72,12 @@ describe("permission checks write one row per request", () => {
   });
 
   test("a denied request writes exactly one denied row", async () => {
-    const { res, rows: written1 } = await written("memberA", "PUT", `/societies/${A}/notes/64b7f8f2a1b2c3d4e5f6ffff`, { title: "x" });
+    const { res, rows: written1 } = await written(
+      "memberA",
+      "PUT",
+      `/societies/${A}/notes/00000000-0000-4000-8000-00000000ffff`,
+      { title: "x" },
+    );
 
     assert.equal(res.status, 403);
     assert.deepEqual(summary(written1), ["access_check/community_hub/denied"]);
@@ -72,7 +92,11 @@ describe("permission checks write one row per request", () => {
   });
 
   test("an unauthenticated request writes nothing", async () => {
-    const { res, rows: written1 } = await written(null, "GET", `/societies/${A}/notes`);
+    const { res, rows: written1 } = await written(
+      null,
+      "GET",
+      `/societies/${A}/notes`,
+    );
 
     assert.equal(res.status, 401);
     assert.deepEqual(written1, []);
@@ -84,7 +108,7 @@ describe("permission checks write one row per request", () => {
 
     assert.equal(first.rows.length, 1);
     assert.equal(second.rows.length, 1);
-    assert.notEqual(String(first.rows[0]._id), String(second.rows[0]._id));
+    assert.notEqual(first.rows[0].id, second.rows[0].id);
   });
 });
 
@@ -98,7 +122,10 @@ describe("actions that log their own event", () => {
     });
 
     assert.equal(res.status, 201, res.text.slice(0, 160));
-    assert.deepEqual(summary(written1), ["access_check/roles_access/allowed", "role_created/roles_access/allowed"]);
+    assert.deepEqual(summary(written1), [
+      "access_check/roles_access/allowed",
+      "role_created/roles_access/allowed",
+    ]);
     assert.equal(written1[1].details.metadata.roleName, `audit_count_${RUN}`);
     assert.equal(String(written1[1].userId), users.admin.id);
   });
@@ -116,11 +143,16 @@ describe("actions that log their own event", () => {
   });
 
   test("a programmatic access check writes one row naming the target in its metadata", async () => {
-    const { res, rows: written1 } = await written("chairA", "POST", "/access/check", {
-      userId: users.chairA.id,
-      module: "events",
-      action: "view",
-    });
+    const { res, rows: written1 } = await written(
+      "chairA",
+      "POST",
+      "/access/check",
+      {
+        userId: users.chairA.id,
+        module: "events",
+        action: "view",
+      },
+    );
 
     assert.equal(res.status, 200);
     assert.equal(written1.length, 1);
@@ -130,7 +162,11 @@ describe("actions that log their own event", () => {
   });
 
   test("reading the audit log through the API writes one row for that read", async () => {
-    const { res, rows: written1 } = await written("admin", "GET", "/audit-logs");
+    const { res, rows: written1 } = await written(
+      "admin",
+      "GET",
+      "/audit-logs",
+    );
 
     assert.equal(res.status, 200);
     assert.deepEqual(summary(written1), ["access_check/roles_access/allowed"]);
@@ -142,28 +178,38 @@ describe("event registration", () => {
   before(async () => {
     // No index set-up here: the server itself makes the unique (event, user) index ready
     // before it accepts a registration (routes/events.js).
-    eventId = await withDatabase(target, async (db, ObjectId) => {
-      const now = new Date();
-      const inserted = await db.collection("events").insertOne({
-        societyId: new ObjectId(A),
-        title: `audit-count-${RUN}`,
-        date: new Date("2026-06-01T10:00:00Z"),
-        eventType: "Workshop",
-        participants: 10,
-        description: "Integration event",
-        createdAt: now,
-        updatedAt: now,
+    eventId = await withDatabase(target, async (prisma) => {
+      const created = await prisma.event.create({
+        data: {
+          societyId: A,
+          title: `audit-count-${RUN}`,
+          date: new Date("2026-06-01T10:00:00Z"),
+          eventType: "Workshop",
+          participants: 10,
+          description: "Integration event",
+        },
       });
-      return String(inserted.insertedId);
+      return created.id;
     });
   });
 
   test("one registration writes one EVENT_REGISTER row; a repeated attempt writes none", async () => {
-    const first = await written("memberA", "POST", `/events/${eventId}/register`);
-    const repeat = await written("memberA", "POST", `/events/${eventId}/register`);
+    const first = await written(
+      "memberA",
+      "POST",
+      `/events/${eventId}/register`,
+    );
+    const repeat = await written(
+      "memberA",
+      "POST",
+      `/events/${eventId}/register`,
+    );
 
     assert.equal(first.res.status, 201, first.res.text.slice(0, 160));
-    assert.deepEqual(first.rows.map((r) => r.action), ["EVENT_REGISTER"]);
+    assert.deepEqual(
+      first.rows.map((r) => r.action),
+      ["EVENT_REGISTER"],
+    );
     assert.equal(String(first.rows[0].userId), users.memberA.id);
     assert.equal(first.rows[0].details.eventId, eventId);
     assert.equal(repeat.res.status, 400);

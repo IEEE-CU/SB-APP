@@ -56,11 +56,10 @@ async function raw(method, route, { token, body } = {}) {
   return { status: res.status, json, text };
 }
 const usersWithEmail = (email) =>
-  withDatabase(target, (db) =>
-    db.collection("users").find({ email: email.toLowerCase() }).toArray(),
+  withDatabase(target, (prisma) =>
+    prisma.user.findMany({ where: { email: email.toLowerCase() } }),
   );
-const userCount = () =>
-  withDatabase(target, (db) => db.collection("users").countDocuments({}));
+const userCount = () => withDatabase(target, (prisma) => prisma.user.count());
 const hasToken = (res) => /"token"|eyJ[A-Za-z0-9_-]{10,}\./.test(res.text);
 
 describe("who can create an account", () => {
@@ -178,8 +177,8 @@ describe("the new account's privileges are fixed by the server", () => {
     ]) {
       assert.equal(field in stored, false, `${field} was stored`);
     }
-    const roleAssignments = await withDatabase(target, (db) =>
-      db.collection("appointments").countDocuments({ user: stored._id }),
+    const roleAssignments = await withDatabase(target, (prisma) =>
+      prisma.appointment.count({ where: { userId: stored.id } }),
     );
     assert.equal(roleAssignments, 0, "an appointment was assigned");
   });

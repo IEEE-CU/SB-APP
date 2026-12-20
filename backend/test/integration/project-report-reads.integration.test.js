@@ -34,27 +34,29 @@ const session = createSession(target);
 const { societies, reports: fixtureReports } = target.ready.fixtures;
 
 const RUN = Date.now();
-const MISSING = "64b7f8f2a1b2c3d4e5f6ffff";
+const MISSING = "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5f5f";
 const REPORT_PATHS = ["/project-reports", "/reports"]; // the same router mounted twice
 
 let projects; // { A, B }
 let seeded; // { aProject, bProject, legacy } report ids
 
 const get = (userKey, route) => session.request(userKey, "GET", route);
-const post = (userKey, body) => session.request(userKey, "POST", "/project-reports", { body });
+const post = (userKey, body) =>
+  session.request(userKey, "POST", "/project-reports", { body });
 
-const reportsCollection = (filter = {}) =>
-  withDatabase(target, (db) => db.collection("projectreports").find(filter).toArray());
+const reportsCollection = (where = {}) =>
+  withDatabase(target, (prisma) => prisma.projectReport.findMany({ where }));
 const totalReports = () =>
-  withDatabase(target, (db) => db.collection("projectreports").countDocuments({}));
+  withDatabase(target, (prisma) => prisma.projectReport.count());
 const reportsOf = (societyId) =>
-  withDatabase(target, (db, ObjectId) =>
-    db.collection("projectreports").countDocuments({ societyId: new ObjectId(societyId) }),
+  withDatabase(target, (prisma) =>
+    prisma.projectReport.count({ where: { societyId } }),
   );
 const byTitle = (title) => reportsCollection({ title });
 
 const idsOf = (res) => res.body.data.map((r) => r.id);
-const societyOfEntry = (entry) => String(entry.societyId?.id ?? entry.societyId?._id ?? entry.societyId);
+const societyOfEntry = (entry) =>
+  String(entry.societyId?.id ?? entry.societyId?._id ?? entry.societyId);
 
 const newReport = (title, extra = {}) => ({
   title,
@@ -64,10 +66,10 @@ const newReport = (title, extra = {}) => ({
 });
 
 before(async () => {
-  await withDatabase(target, async (db, ObjectId) => {
+  await withDatabase(target, async (prisma) => {
     const now = new Date();
     const project = (societyId, title) => ({
-      societyId: new ObjectId(societyId),
+      societyId,
       title,
       category: "TECHNICAL_PROJECT",
       sanctioningBody: "Integration",
@@ -75,37 +77,41 @@ before(async () => {
       startDate: now,
       status: "ONGOING",
       description: "Integration project",
-      createdAt: now,
-      updatedAt: now,
     });
-    const a = await db.collection("projects").insertOne(project(societies.A.id, `Project A ${RUN}`));
-    const b = await db.collection("projects").insertOne(project(societies.B.id, `Project B ${RUN}`));
-    projects = { A: String(a.insertedId), B: String(b.insertedId) };
+    const a = await prisma.project.create({
+      data: project(societies.A.id, `Project A ${RUN}`),
+    });
+    const b = await prisma.project.create({
+      data: project(societies.B.id, `Project B ${RUN}`),
+    });
+    projects = { A: a.id, B: b.id };
 
     const report = (societyId, projectId, title) => ({
-      societyId: new ObjectId(societyId),
-      projectId: new ObjectId(projectId),
+      societyId,
+      projectId,
       title,
       description: "Seeded report",
       type: "general",
       status: "SUBMITTED",
-      createdAt: now,
-      updatedAt: now,
     });
-    const aProject = await db
-      .collection("projectreports")
-      .insertOne(report(societies.A.id, projects.A, `A report on project A ${RUN}`));
-    const bProject = await db
-      .collection("projectreports")
-      .insertOne(report(societies.B.id, projects.B, `B report on project B ${RUN}`));
+    const aProject = await prisma.projectReport.create({
+      data: report(societies.A.id, projects.A, `A report on project A ${RUN}`),
+    });
+    const bProject = await prisma.projectReport.create({
+      data: report(societies.B.id, projects.B, `B report on project B ${RUN}`),
+    });
     // Legacy inconsistent data: society B's report attached to society A's project.
-    const legacy = await db
-      .collection("projectreports")
-      .insertOne(report(societies.B.id, projects.A, `LEGACY B report on project A ${RUN}`));
+    const legacy = await prisma.projectReport.create({
+      data: report(
+        societies.B.id,
+        projects.A,
+        `LEGACY B report on project A ${RUN}`,
+      ),
+    });
     seeded = {
-      aProject: String(aProject.insertedId),
-      bProject: String(bProject.insertedId),
-      legacy: String(legacy.insertedId),
+      aProject: aProject.id,
+      bProject: bProject.id,
+      legacy: legacy.id,
     };
   });
 });
@@ -116,9 +122,17 @@ describe("list", () => {
 
     assert.equal(res.status, 200, res.text.slice(0, 200));
     assert.equal(res.body.success, true);
-    assert.deepEqual(Object.keys(res.body).sort(), ["count", "data", "meta", "success"]);
+    assert.deepEqual(Object.keys(res.body).sort(), [
+      "count",
+      "data",
+      "meta",
+      "success",
+    ]);
     assert.ok(res.body.data.length >= 2);
-    assert.ok(res.body.data.every((r) => societyOfEntry(r) === societies.A.id), "a foreign report was listed");
+    assert.ok(
+      res.body.data.every((r) => societyOfEntry(r) === societies.A.id),
+      "a foreign report was listed",
+    );
     assert.ok(idsOf(res).includes(fixtureReports.A.id));
     assert.ok(!idsOf(res).includes(fixtureReports.B.id));
     const expected = await reportsOf(societies.A.id);
@@ -163,13 +177,25 @@ describe("list", () => {
     const total = await reportsOf(societies.A.id);
     const first = await get("chairA", "/project-reports?limit=1&page=1");
     const last = await get("chairA", `/project-reports?limit=1&page=${total}`);
-    const beyond = await get("chairA", `/project-reports?limit=1&page=${total + 1}`);
+    const beyond = await get(
+      "chairA",
+      `/project-reports?limit=1&page=${total + 1}`,
+    );
 
     assert.equal(first.body.count, 1);
-    assert.deepEqual(first.body.meta, { page: 1, limit: 1, totalItems: total, totalPages: total });
+    assert.deepEqual(first.body.meta, {
+      page: 1,
+      limit: 1,
+      totalItems: total,
+      totalPages: total,
+    });
     assert.equal(last.body.count, 1);
     assert.notEqual(idsOf(first)[0], idsOf(last)[0]);
-    assert.ok([first, last].every((r) => societyOfEntry(r.body.data[0]) === societies.A.id));
+    assert.ok(
+      [first, last].every(
+        (r) => societyOfEntry(r.body.data[0]) === societies.A.id,
+      ),
+    );
     assert.deepEqual(beyond.body.data, []);
     assert.equal(beyond.body.meta.totalItems, total);
   });
@@ -178,11 +204,18 @@ describe("list", () => {
     const res = await get("chairA", "/project-reports?limit=100");
 
     const times = res.body.data.map((r) => new Date(r.createdAt).getTime());
-    assert.deepEqual(times, [...times].sort((a, b) => b - a));
+    assert.deepEqual(
+      times,
+      [...times].sort((a, b) => b - a),
+    );
   });
 
   test("a caller without a society is 403, whatever the query says", async () => {
-    for (const query of ["", `?societyId=${societies.A.id}`, `?projectId=${projects.A}`]) {
+    for (const query of [
+      "",
+      `?societyId=${societies.A.id}`,
+      `?projectId=${projects.A}`,
+    ]) {
       const res = await get("loner", `/project-reports${query}`);
 
       assert.equal(res.status, 403, query);
@@ -193,12 +226,20 @@ describe("list", () => {
 
   test("an administrator sees every society and can filter by one", async () => {
     const all = await get("admin", "/project-reports?limit=100");
-    const onlyB = await get("admin", `/project-reports?limit=100&societyId=${societies.B.id}`);
+    const onlyB = await get(
+      "admin",
+      `/project-reports?limit=100&societyId=${societies.B.id}`,
+    );
 
     assert.equal(all.status, 200, all.text.slice(0, 200));
     assert.equal(all.body.meta.totalItems, await totalReports());
-    assert.ok(idsOf(all).includes(fixtureReports.A.id) && idsOf(all).includes(fixtureReports.B.id));
-    assert.ok(onlyB.body.data.every((r) => societyOfEntry(r) === societies.B.id));
+    assert.ok(
+      idsOf(all).includes(fixtureReports.A.id) &&
+        idsOf(all).includes(fixtureReports.B.id),
+    );
+    assert.ok(
+      onlyB.body.data.every((r) => societyOfEntry(r) === societies.B.id),
+    );
     assert.equal(onlyB.body.meta.totalItems, await reportsOf(societies.B.id));
   });
 
@@ -242,14 +283,20 @@ describe("detail", () => {
   test("a foreign report is 404, identical to a nonexistent one, and leaks nothing", async () => {
     for (const base of REPORT_PATHS) {
       const foreign = await get("chairA", `${base}/${fixtureReports.B.id}`);
-      const foreignWithProject = await get("chairA", `${base}/${seeded.bProject}`);
+      const foreignWithProject = await get(
+        "chairA",
+        `${base}/${seeded.bProject}`,
+      );
       const missing = await get("chairA", `${base}/${MISSING}`);
 
       assert.equal(foreign.status, 404);
       assert.equal(foreign.body.message, "Report not found");
       assert.deepEqual(foreign.body, missing.body);
       assert.deepEqual(foreignWithProject.body, missing.body);
-      assert.doesNotMatch(foreign.text + foreignWithProject.text, /Society B integration report|Project B/);
+      assert.doesNotMatch(
+        foreign.text + foreignWithProject.text,
+        /Society B integration report|Project B/,
+      );
     }
   });
 
@@ -279,7 +326,11 @@ describe("detail", () => {
   });
 
   test("anonymous is 401", async () => {
-    const res = await session.request(null, "GET", `/project-reports/${fixtureReports.A.id}`);
+    const res = await session.request(
+      null,
+      "GET",
+      `/project-reports/${fixtureReports.A.id}`,
+    );
 
     assert.equal(res.status, 401);
   });
@@ -290,13 +341,23 @@ describe("reports by project", () => {
     const res = await get("chairA", `/project-reports/project/${projects.A}`);
 
     assert.equal(res.status, 200, res.text.slice(0, 200));
-    assert.deepEqual(Object.keys(res.body).sort(), ["count", "data", "success"]);
+    assert.deepEqual(Object.keys(res.body).sort(), [
+      "count",
+      "data",
+      "success",
+    ]);
     assert.deepEqual(idsOf(res), [seeded.aProject]);
-    assert.ok(!idsOf(res).includes(seeded.legacy), "a legacy foreign report leaked through its project");
+    assert.ok(
+      !idsOf(res).includes(seeded.legacy),
+      "a legacy foreign report leaked through its project",
+    );
   });
 
   test("a foreign project is 404, identical to a nonexistent one", async () => {
-    const foreign = await get("chairA", `/project-reports/project/${projects.B}`);
+    const foreign = await get(
+      "chairA",
+      `/project-reports/project/${projects.B}`,
+    );
     const missing = await get("chairA", `/project-reports/project/${MISSING}`);
 
     assert.equal(foreign.status, 404);
@@ -308,14 +369,20 @@ describe("reports by project", () => {
 
   test("the other society's chair reads only their own project", async () => {
     const own = await get("chairB", `/project-reports/project/${projects.B}`);
-    const foreign = await get("chairB", `/project-reports/project/${projects.A}`);
+    const foreign = await get(
+      "chairB",
+      `/project-reports/project/${projects.A}`,
+    );
 
     assert.deepEqual(idsOf(own), [seeded.bProject]);
     assert.equal(foreign.status, 404);
   });
 
   test("a malformed project id is a clean 400 for a non-admin", async () => {
-    const res = await get("chairA", "/project-reports/project/not-an-object-id");
+    const res = await get(
+      "chairA",
+      "/project-reports/project/not-an-object-id",
+    );
 
     assert.equal(res.status, 400);
     assert.equal(res.body.message, "Invalid ID format.");
@@ -341,19 +408,27 @@ describe("reports by project", () => {
   });
 
   test("anonymous is 401", async () => {
-    const res = await session.request(null, "GET", `/project-reports/project/${projects.A}`);
+    const res = await session.request(
+      null,
+      "GET",
+      `/project-reports/project/${projects.A}`,
+    );
 
     assert.equal(res.status, 401);
   });
 });
 
 describe("create: project and society must agree", () => {
-  const assertNoReport = async (title) => assert.equal((await byTitle(title)).length, 0, "a report was created");
+  const assertNoReport = async (title) =>
+    assert.equal((await byTitle(title)).length, 0, "a report was created");
 
   test("a valid own-society report for an own-society project is created", async () => {
     const title = `valid-create-${RUN}`;
 
-    const res = await post("chairA", newReport(title, { societyId: societies.A.id, projectId: projects.A }));
+    const res = await post(
+      "chairA",
+      newReport(title, { societyId: societies.A.id, projectId: projects.A }),
+    );
 
     assert.equal(res.status, 201, res.text.slice(0, 300));
     assert.equal(res.body.success, true);
@@ -367,12 +442,18 @@ describe("create: project and society must agree", () => {
     const withProject = `default-society-${RUN}`;
     const withoutProject = `no-project-${RUN}`;
 
-    const a = await post("chairA", newReport(withProject, { projectId: projects.A }));
+    const a = await post(
+      "chairA",
+      newReport(withProject, { projectId: projects.A }),
+    );
     const b = await post("chairA", newReport(withoutProject));
 
     assert.equal(a.status, 201, a.text.slice(0, 300));
     assert.equal(b.status, 201, b.text.slice(0, 300));
-    assert.equal(String((await byTitle(withProject))[0].societyId), societies.A.id);
+    assert.equal(
+      String((await byTitle(withProject))[0].societyId),
+      societies.A.id,
+    );
     assert.equal((await byTitle(withoutProject))[0].projectId, null);
   });
 
@@ -380,7 +461,10 @@ describe("create: project and society must agree", () => {
     const title = `foreign-project-${RUN}`;
     const before = await totalReports();
 
-    const res = await post("chairA", newReport(title, { societyId: societies.A.id, projectId: projects.B }));
+    const res = await post(
+      "chairA",
+      newReport(title, { societyId: societies.A.id, projectId: projects.B }),
+    );
 
     assert.equal(res.status, 400, res.text.slice(0, 300));
     assert.match(res.body.message, /Project does not belong/);
@@ -393,8 +477,14 @@ describe("create: project and society must agree", () => {
     const aOnB = `admin-a-on-b-${RUN}`;
     const bOnA = `admin-b-on-a-${RUN}`;
 
-    const first = await post("admin", newReport(aOnB, { societyId: societies.A.id, projectId: projects.B }));
-    const second = await post("admin", newReport(bOnA, { societyId: societies.B.id, projectId: projects.A }));
+    const first = await post(
+      "admin",
+      newReport(aOnB, { societyId: societies.A.id, projectId: projects.B }),
+    );
+    const second = await post(
+      "admin",
+      newReport(bOnA, { societyId: societies.B.id, projectId: projects.A }),
+    );
 
     assert.equal(first.status, 400, first.text.slice(0, 300));
     assert.equal(second.status, 400, second.text.slice(0, 300));
@@ -406,7 +496,10 @@ describe("create: project and society must agree", () => {
   test("an administrator can still create a matching report in any society", async () => {
     const title = `admin-matching-${RUN}`;
 
-    const res = await post("admin", newReport(title, { societyId: societies.B.id, projectId: projects.B }));
+    const res = await post(
+      "admin",
+      newReport(title, { societyId: societies.B.id, projectId: projects.B }),
+    );
 
     assert.equal(res.status, 201, res.text.slice(0, 300));
     assert.equal(String((await byTitle(title))[0].societyId), societies.B.id);
@@ -415,8 +508,20 @@ describe("create: project and society must agree", () => {
   test("a nonexistent project is 404 and a malformed project id is 400, with nothing created", async () => {
     const before = await totalReports();
 
-    const missing = await post("chairA", newReport(`missing-project-${RUN}`, { societyId: societies.A.id, projectId: MISSING }));
-    const malformed = await post("chairA", newReport(`malformed-project-${RUN}`, { societyId: societies.A.id, projectId: "not-an-object-id" }));
+    const missing = await post(
+      "chairA",
+      newReport(`missing-project-${RUN}`, {
+        societyId: societies.A.id,
+        projectId: MISSING,
+      }),
+    );
+    const malformed = await post(
+      "chairA",
+      newReport(`malformed-project-${RUN}`, {
+        societyId: societies.A.id,
+        projectId: "not-an-object-id",
+      }),
+    );
 
     assert.equal(missing.status, 404);
     assert.equal(missing.body.message, "Project not found");
@@ -440,7 +545,10 @@ describe("create: project and society must agree", () => {
     );
     const otherSociety = await post(
       "chairA",
-      newReport(foreignSociety, { societyId: societies.B.id, projectId: projects.B }),
+      newReport(foreignSociety, {
+        societyId: societies.B.id,
+        projectId: projects.B,
+      }),
     );
 
     assert.equal(claimsOwnership.status, 400);
@@ -454,9 +562,15 @@ describe("create: project and society must agree", () => {
     const before = await totalReports();
     const title = `denied-create-${RUN}`;
 
-    const noRole = await post("loner", newReport(title, { societyId: societies.A.id, projectId: projects.A }));
+    const noRole = await post(
+      "loner",
+      newReport(title, { societyId: societies.A.id, projectId: projects.A }),
+    );
     const anonymous = await session.request(null, "POST", "/project-reports", {
-      body: newReport(title, { societyId: societies.A.id, projectId: projects.A }),
+      body: newReport(title, {
+        societyId: societies.A.id,
+        projectId: projects.A,
+      }),
     });
 
     assert.equal(noRole.status, 403);

@@ -33,7 +33,11 @@ async function createReport(userKey, title) {
   const res = await request(userKey, "POST", "/project-reports", {
     body: { title, description: "Disposable report", type: "general" },
   });
-  assert.equal(res.status, 201, `report creation failed: ${res.text.slice(0, 200)}`);
+  assert.equal(
+    res.status,
+    201,
+    `report creation failed: ${res.text.slice(0, 200)}`,
+  );
   return res.body.data._id || res.body.data.id;
 }
 
@@ -41,9 +45,14 @@ describe("AUD-021: office bearer of A against society B's report", () => {
   test("PATCH is denied and the stored report is unchanged", async () => {
     const before = await report(reports.B.id);
 
-    const res = await request("chairA", "PATCH", `/project-reports/${reports.B.id}`, {
-      body: { title: "Hijacked title", status: "APPROVED" },
-    });
+    const res = await request(
+      "chairA",
+      "PATCH",
+      `/project-reports/${reports.B.id}`,
+      {
+        body: { title: "Hijacked title", status: "APPROVED" },
+      },
+    );
 
     assert.equal(res.status, 403);
     assert.equal(res.body.success, false);
@@ -51,11 +60,19 @@ describe("AUD-021: office bearer of A against society B's report", () => {
     const after = await report(reports.B.id);
     assert.equal(after.title, before.title, "title was changed");
     assert.equal(after.status, before.status, "status was changed");
-    assert.deepEqual(after.updatedAt, before.updatedAt, "the report was written to");
+    assert.deepEqual(
+      after.updatedAt,
+      before.updatedAt,
+      "the report was written to",
+    );
   });
 
   test("DELETE is denied and the report still exists", async () => {
-    const res = await request("chairA", "DELETE", `/project-reports/${reports.B.id}`);
+    const res = await request(
+      "chairA",
+      "DELETE",
+      `/project-reports/${reports.B.id}`,
+    );
 
     assert.equal(res.status, 403);
     assert.equal(res.body.message, DENIED_MESSAGE);
@@ -78,10 +95,19 @@ describe("AUD-021: office bearer of A against society B's report", () => {
   });
 
   test("an unauthenticated caller is rejected with 401", async () => {
-    const patch = await request(null, "PATCH", `/project-reports/${reports.B.id}`, {
-      body: { title: "anon" },
-    });
-    const del = await request(null, "DELETE", `/project-reports/${reports.B.id}`);
+    const patch = await request(
+      null,
+      "PATCH",
+      `/project-reports/${reports.B.id}`,
+      {
+        body: { title: "anon" },
+      },
+    );
+    const del = await request(
+      null,
+      "DELETE",
+      `/project-reports/${reports.B.id}`,
+    );
 
     assert.equal(patch.status, 401);
     assert.equal(del.status, 401);
@@ -90,9 +116,14 @@ describe("AUD-021: office bearer of A against society B's report", () => {
 
 describe("AUD-021: office bearer of A against A's own reports", () => {
   test("PATCH succeeds and persists", async () => {
-    const res = await request("chairA", "PATCH", `/project-reports/${reports.A.id}`, {
-      body: { title: "Updated by A", description: "Edited in scope" },
-    });
+    const res = await request(
+      "chairA",
+      "PATCH",
+      `/project-reports/${reports.A.id}`,
+      {
+        body: { title: "Updated by A", description: "Edited in scope" },
+      },
+    );
 
     assert.equal(res.status, 200);
     assert.equal(res.body.success, true);
@@ -132,13 +163,22 @@ describe("AUD-021: administrator", () => {
 
 describe("AUD-021: missing and malformed report identifiers", () => {
   test("an unknown report id returns 404 and nothing is created or removed", async () => {
-    const unknown = "64b7f8f2a1b2c3d4e5f6ffff";
+    const unknown = "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5f5f";
     const before = await countDocuments(target, "projectreports");
 
-    const patch = await request("chairA", "PATCH", `/project-reports/${unknown}`, {
-      body: { title: "ghost" },
-    });
-    const del = await request("chairA", "DELETE", `/project-reports/${unknown}`);
+    const patch = await request(
+      "chairA",
+      "PATCH",
+      `/project-reports/${unknown}`,
+      {
+        body: { title: "ghost" },
+      },
+    );
+    const del = await request(
+      "chairA",
+      "DELETE",
+      `/project-reports/${unknown}`,
+    );
 
     assert.equal(patch.status, 404);
     assert.equal(patch.body.message, "Report not found");
@@ -150,10 +190,19 @@ describe("AUD-021: missing and malformed report identifiers", () => {
   test("a malformed id is a clean 400 (not a 500) and changes nothing", async () => {
     const before = await countDocuments(target, "projectreports");
 
-    const patch = await request("chairA", "PATCH", "/project-reports/not-an-object-id", {
-      body: { title: "bad id" },
-    });
-    const del = await request("chairA", "DELETE", "/project-reports/not-an-object-id");
+    const patch = await request(
+      "chairA",
+      "PATCH",
+      "/project-reports/not-an-object-id",
+      {
+        body: { title: "bad id" },
+      },
+    );
+    const del = await request(
+      "chairA",
+      "DELETE",
+      "/project-reports/not-an-object-id",
+    );
 
     assert.equal(patch.status, 400);
     assert.equal(patch.body.message, "Invalid ID format.");

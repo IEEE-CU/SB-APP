@@ -1,6 +1,11 @@
 const express = require("express");
 const bcrypt = require("bcryptjs");
-const User = require("../models/User");
+const { prisma } = require("../config/prisma");
+const {
+  createUser,
+  setPassword,
+  verifyPassword,
+} = require("../services/users");
 const { authenticate, adminOnly } = require("../middleware/auth");
 const { signAuthToken } = require("../utils/authTokens");
 const { disconnectUserSockets } = require("../services/presenceService");
@@ -49,9 +54,9 @@ router.post("/login", authLimiter, async (req, res, next) => {
       });
     }
 
-    const user = await User.findOne({ email: email.trim().toLowerCase() })
-      .select("+password")
-      .populate("societyId");
+    const user = await prisma.user.findUnique({
+      where: { email: email.trim().toLowerCase() },
+    });
 
     if (!user) {
       await bcrypt.compare(password, await timingHash);
@@ -61,7 +66,7 @@ router.post("/login", authLimiter, async (req, res, next) => {
       });
     }
 
-    const isMatch = await user.comparePassword(password);
+    const isMatch = await verifyPassword(password, user.password);
     if (!isMatch) {
       return res.status(401).json({
         success: false,
@@ -77,12 +82,10 @@ router.post("/login", authLimiter, async (req, res, next) => {
       data: {
         token,
         user: {
-          id: user._id,
+          id: user.id,
           email: user.email,
           name: user.name,
-          societyId: user.societyId
-            ? user.societyId._id || user.societyId
-            : undefined,
+          societyId: user.societyId || undefined,
         },
       },
     });
@@ -132,7 +135,10 @@ router.post(
         });
       }
 
-      const existingUser = await User.findOne({ email: email.toLowerCase() });
+      const existingUser = await prisma.user.findUnique({
+        where: { email: email.trim().toLowerCase() },
+        select: { id: true },
+      });
       if (existingUser) {
         return res.status(409).json({
           success: false,
@@ -140,11 +146,19 @@ router.post(
         });
       }
 
-      const user = await User.create({
-        name,
-        email: email.toLowerCase(),
-        password,
-      });
+      let user;
+      try {
+        user = await createUser({ name, email, password });
+      } catch (error) {
+        // Two registrations racing past the check above: the unique index decides.
+        if (error.code === "P2002") {
+          return res.status(409).json({
+            success: false,
+            message: "An account with this email already exists",
+          });
+        }
+        throw error;
+      }
 
       const token = signAuthToken(user);
 
@@ -153,7 +167,7 @@ router.post(
         data: {
           token,
           user: {
-            id: user._id,
+            id: user.id,
             email: user.email,
             name: user.name,
           },
@@ -171,9 +185,10 @@ router.post(
  * @access  Private
  */
 router.get("/me", authenticate, async (req, res) => {
+  const { passwordChangedAt, ...user } = req.user; // the revocation stamp is internal
   res.json({
     success: true,
-    user: req.user,
+    user,
   });
 });
 
@@ -210,10 +225,14 @@ router.post(
       }
 
       // Get user with password
-      const user = await User.findById(req.user._id).select("+password");
+      const current = await prisma.user.findUnique({
+        where: { id: req.user.id },
+      });
 
       // Verify current password
-      const isMatch = await user.comparePassword(currentPassword);
+      const isMatch = current
+        ? await verifyPassword(currentPassword, current.password)
+        : false;
       if (!isMatch) {
         return res.status(401).json({
           success: false,
@@ -223,8 +242,7 @@ router.post(
 
       // Update password. The save also stamps passwordChangedAt, which ends every session
       // issued before now - including the one making this request.
-      user.password = newPassword;
-      await user.save();
+      const user = await setPassword(req.user.id, newPassword);
 
       // Close the user's live sockets on every device; they reconnect with the new token.
       try {
@@ -232,7 +250,7 @@ router.post(
           req.app && typeof req.app.get === "function"
             ? req.app.get("io")
             : null;
-        if (io) disconnectUserSockets(io, user._id);
+        if (io) disconnectUserSockets(io, user.id);
       } catch (socketError) {
         console.error(
           "Could not close the user's sockets after a password change:",

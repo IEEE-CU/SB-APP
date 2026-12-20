@@ -1,6 +1,8 @@
 const express = require("express");
-const Society = require("../models/Society");
-const Transaction = require("../models/Transaction");
+const { prisma } = require("../config/prisma");
+const { isValidId } = require("../db/ids");
+const { parseMoney } = require("../db/money");
+const { toApi } = require("../db/serialize");
 const {
   authenticate,
   adminOnly,
@@ -9,9 +11,15 @@ const {
 const { parseLimit } = require("../utils/pagination");
 const { requirePermission, isGrantingLevel } = require("../middleware/rbac");
 const { resolvePermissions } = require("../services/resolvePermissions");
-// Loaded at start-up (not inside the handlers) so Mongoose starts building the model's
-// indexes with the application, not on the first term request (NEW-11).
-const SocietyTerm = require("../models/SocietyTerm");
+const {
+  CHILD_ORDER,
+  SOCIETY_INCLUDE,
+  childToApi,
+  societyToApi,
+  balanceFrom,
+  approvedTotals,
+  calculateBalance,
+} = require("../services/societies");
 
 // Every society-guarded route in this router declares the target society as
 // `:id`. The shared `societyAccess` guard only reads `:societyId` and falls
@@ -26,48 +34,19 @@ const router = express.Router();
 // All routes require authentication
 router.use(authenticate);
 
-/**
- * Helper: Calculate society balance from transactions. Only APPROVED
- * transactions count (AUD-005): pending and rejected ones never affect a balance.
- */
-const calculateBalance = async (societyId, budget) => {
-  const result = await Transaction.aggregate([
-    { $match: { societyId: societyId, approvalStatus: "APPROVED" } },
-    {
-      $group: {
-        _id: "$type",
-        total: { $sum: "$amount" },
-      },
-    },
-  ]);
+const invalidId = (res) =>
+  res.status(400).json({ success: false, message: "Invalid ID format." });
+const societyNotFound = (res) =>
+  res.status(404).json({ success: false, message: "Society not found" });
 
-  let income = 0,
-    expense = 0;
-  result.forEach((r) => {
-    if (r._id === "INCOME") income = r.total;
-    if (r._id === "EXPENSE") expense = r.total;
-  });
-
-  return budget + income - expense;
-};
-
-/**
- * Normalizes a society reference (id, ObjectId, or populated document) to a
- * comparable string. Returns null when no usable identifier is present.
- */
-const societyKey = (ref) => {
-  if (ref === null || ref === undefined) return null;
-  const value = ref._id !== undefined && ref._id !== null ? ref._id : ref;
-  // A plain object without an identifier has no meaningful string form.
-  if (
-    typeof value === "object" &&
-    value.toString === Object.prototype.toString
-  ) {
-    return null;
-  }
-  const key = String(value);
-  return key === "" ? null : key;
-};
+/** The society with its office bearers and members, or null (also for a malformed id). */
+const loadSociety = (id) =>
+  isValidId(id)
+    ? prisma.society.findUnique({
+        where: { id },
+        include: SOCIETY_INCLUDE,
+      })
+    : null;
 
 /**
  * Member rosters and office-bearer phone numbers are visible only to the
@@ -76,25 +55,25 @@ const societyKey = (ref) => {
  */
 const canSeeSocietyPii = (user, societyId) => {
   if (user && user.isSuperAdmin) return true;
-  const own = user ? societyKey(user.societyId) : null;
-  return own !== null && own === societyKey(societyId);
+  const own = user && user.societyId ? String(user.societyId) : null;
+  return own !== null && own === (societyId ? String(societyId) : null);
 };
 
 /** Office bearers without their phone numbers (names, positions, emails stay). */
 const withoutPhones = (officeBearers) =>
   officeBearers.map((ob) => {
-    const plain = typeof ob.toObject === "function" ? ob.toObject() : { ...ob };
+    const plain = { ...ob };
     delete plain.phone;
     return plain;
   });
 
 /**
- * Returns the society as the caller may see it. Authorized callers get the
- * object unchanged; others get a copy without `members` and without
- * office-bearer phone numbers. The input is never mutated.
+ * Returns the society (already in API shape) as the caller may see it.
+ * Authorized callers get the object unchanged; others get a copy without
+ * `members` and without office-bearer phone numbers. The input is never mutated.
  */
 const redactSociety = (society, user) => {
-  if (canSeeSocietyPii(user, society._id)) return society;
+  if (canSeeSocietyPii(user, society.id)) return society;
 
   const redacted = { ...society };
   delete redacted.members;
@@ -115,32 +94,42 @@ router.get("/", async (req, res, next) => {
     const { limit = 100, page = 1 } = req.query;
 
     const parsedLimit = parseLimit(limit);
-    const parsedPage = parseInt(page, 10) || 1;
+    const parsedPage = Math.max(parseInt(page, 10) || 1, 1);
     const skip = (parsedPage - 1) * parsedLimit;
 
     const includeInactive =
       req.query.includeInactive === "true" && req.user && req.user.isSuperAdmin;
-    const filter = includeInactive ? {} : { isActive: { $ne: false } };
+    const where = includeInactive ? {} : { isActive: true };
 
-    const [societies, totalItems] = await Promise.all([
-      Society.find(filter)
-        .sort({ name: 1 })
-        .skip(skip)
-        .limit(parsedLimit)
-        .lean(),
-      Society.countDocuments(filter),
+    const [rows, totalItems] = await Promise.all([
+      prisma.society.findMany({
+        where,
+        include: SOCIETY_INCLUDE,
+        orderBy: { name: "asc" },
+        skip,
+        take: parsedLimit,
+      }),
+      prisma.society.count({ where }),
     ]);
 
-    // Calculate balances for all societies
+    // One query for every society's approved totals (no per-society round trip).
+    const totals = await approvedTotals(rows.map((s) => s.id));
+
     const societiesWithBalances = await Promise.all(
-      societies.map(async (society) => ({
-        ...redactSociety(society, req.user),
-        id: society._id,
+      rows.map(async (row) => {
+        const society = societyToApi(row);
+        const redacted = redactSociety(society, req.user);
         // Money is shown only to those who may see this society.
-        ...((await canSeeSociety(req.user, society._id))
-          ? { balance: await calculateBalance(society._id, society.budget) }
-          : { budget: undefined }),
-      })),
+        if (await canSeeSociety(req.user, row.id)) {
+          const t = totals.get(row.id);
+          return {
+            ...redacted,
+            balance: balanceFrom(row.budget, t && t.income, t && t.expense),
+          };
+        }
+        const { budget: _hidden, ...withoutBudget } = redacted; // eslint-disable-line no-unused-vars
+        return withoutBudget;
+      }),
     );
 
     res.json({
@@ -166,19 +155,14 @@ router.get("/", async (req, res, next) => {
  */
 router.get("/:id", async (req, res, next) => {
   try {
-    const society = await Society.findById(req.params.id).lean();
+    if (!isValidId(req.params.id)) return invalidId(res);
+    const row = await loadSociety(req.params.id);
 
-    if (!society) {
-      return res.status(404).json({
-        success: false,
-        message: "Society not found",
-      });
-    }
+    if (!row) return societyNotFound(res);
 
-    const data = redactSociety(society, req.user);
-    data.id = society._id;
-    if (await canSeeSociety(req.user, society._id)) {
-      data.balance = await calculateBalance(society._id, society.budget);
+    const data = { ...redactSociety(societyToApi(row), req.user) };
+    if (await canSeeSociety(req.user, row.id)) {
+      data.balance = await calculateBalance(row.id, row.budget);
     } else {
       delete data.budget;
     }
@@ -192,42 +176,42 @@ router.get("/:id", async (req, res, next) => {
   }
 });
 
+/** Updates a society and answers with it (404 when it does not exist). */
+async function updateSociety(req, res, next, data) {
+  try {
+    if (!isValidId(req.params.id)) return invalidId(res);
+    const exists = await prisma.society.findUnique({
+      where: { id: req.params.id },
+      select: { id: true },
+    });
+    if (!exists) return societyNotFound(res);
+
+    const row = await prisma.society.update({
+      where: { id: req.params.id },
+      data,
+      include: SOCIETY_INCLUDE,
+    });
+    res.json({ success: true, data: societyToApi(row) });
+  } catch (error) {
+    if (error.code === "P2025") return societyNotFound(res);
+    next(error);
+  }
+}
+
 /**
  * @route   PATCH /api/societies/:id/budget
  * @desc    Update society budget
  * @access  Admin only
  */
 router.patch("/:id/budget", adminOnly, async (req, res, next) => {
-  try {
-    const { budget } = req.body;
-
-    if (budget === undefined || budget < 0) {
-      return res.status(400).json({
-        success: false,
-        message: "Valid budget amount required",
-      });
-    }
-
-    const society = await Society.findByIdAndUpdate(
-      req.params.id,
-      { budget },
-      { new: true, runValidators: true },
-    );
-
-    if (!society) {
-      return res.status(404).json({
-        success: false,
-        message: "Society not found",
-      });
-    }
-
-    res.json({
-      success: true,
-      data: society,
+  const budget = parseMoney(req.body && req.body.budget);
+  if (budget === null) {
+    return res.status(400).json({
+      success: false,
+      message: "Valid budget amount required",
     });
-  } catch (error) {
-    next(error);
   }
+  return updateSociety(req, res, next, { budget });
 });
 
 /**
@@ -239,31 +223,8 @@ router.patch(
   "/:id/logo",
   societyAccess,
   adminOrPermission("settings", "edit"),
-  async (req, res, next) => {
-    try {
-      const { logoUrl } = req.body;
-
-      const society = await Society.findByIdAndUpdate(
-        req.params.id,
-        { logoUrl },
-        { new: true, runValidators: true },
-      );
-
-      if (!society) {
-        return res.status(404).json({
-          success: false,
-          message: "Society not found",
-        });
-      }
-
-      res.json({
-        success: true,
-        data: society,
-      });
-    } catch (error) {
-      next(error);
-    }
-  },
+  (req, res, next) =>
+    updateSociety(req, res, next, { logoUrl: (req.body || {}).logoUrl }),
 );
 
 /**
@@ -275,34 +236,79 @@ router.patch(
   "/:id/signature",
   societyAccess,
   adminOrPermission("settings", "edit"),
-  async (req, res, next) => {
-    try {
-      const { advisorSignatureUrl } = req.body;
-
-      const society = await Society.findByIdAndUpdate(
-        req.params.id,
-        { advisorSignatureUrl },
-        { new: true, runValidators: true },
-      );
-
-      if (!society) {
-        return res.status(404).json({
-          success: false,
-          message: "Society not found",
-        });
-      }
-
-      res.json({
-        success: true,
-        data: society,
-      });
-    } catch (error) {
-      next(error);
-    }
-  },
+  (req, res, next) =>
+    updateSociety(req, res, next, {
+      advisorSignatureUrl: (req.body || {}).advisorSignatureUrl,
+    }),
 );
 
 // ============== OFFICE BEARERS ==============
+
+const OB_FIELDS = ["name", "position", "email", "phone", "termYear"];
+
+/** Office bearer input reduced to its known fields (a body can never inject an id). */
+const officeBearerInput = (src, index) => {
+  const out = {};
+  for (const field of OB_FIELDS) {
+    if (src && src[field] !== undefined) out[field] = src[field];
+  }
+  out.phone = out.phone || "";
+  out.termYear = out.termYear || new Date().getFullYear();
+  out.sortOrder = index;
+  return out;
+};
+
+const MEMBER_FIELDS = ["ieeeId", "name", "email", "contactNumber", "grade"];
+const memberInput = (src, index) => {
+  const out = {};
+  for (const field of MEMBER_FIELDS) {
+    if (src && src[field] !== undefined) out[field] = src[field];
+  }
+  out.contactNumber = out.contactNumber || "";
+  out.sortOrder = index;
+  return out;
+};
+
+const listOfficeBearers = async (societyId) =>
+  (
+    await prisma.officeBearer.findMany({
+      where: { societyId },
+      orderBy: CHILD_ORDER,
+    })
+  ).map(childToApi);
+
+const listMembers = async (societyId) =>
+  (
+    await prisma.societyMember.findMany({
+      where: { societyId },
+      orderBy: CHILD_ORDER,
+    })
+  ).map(childToApi);
+
+const nextSortOrder = async (model, societyId) => {
+  const { _max } = await prisma[model].aggregate({
+    where: { societyId },
+    _max: { sortOrder: true },
+  });
+  return (_max.sortOrder ?? -1) + 1;
+};
+
+/** The society id when the society exists, else null. Sends the error itself. */
+async function requireSociety(req, res) {
+  if (!isValidId(req.params.id)) {
+    invalidId(res);
+    return null;
+  }
+  const society = await prisma.society.findUnique({
+    where: { id: req.params.id },
+    select: { id: true, name: true },
+  });
+  if (!society) {
+    societyNotFound(res);
+    return null;
+  }
+  return society;
+}
 
 /**
  * @route   GET /api/societies/:id/office-bearers
@@ -311,27 +317,20 @@ router.patch(
  */
 router.get("/:id/office-bearers", async (req, res, next) => {
   try {
-    const society = await Society.findById(req.params.id).select(
-      "officeBearers name",
-    );
-
-    if (!society) {
-      return res.status(404).json({
-        success: false,
-        message: "Society not found",
-      });
-    }
+    const society = await requireSociety(req, res);
+    if (!society) return undefined;
 
     // Names, positions and emails are visible to all authenticated users;
     // phone numbers only to the society's own users and administrators.
-    res.json({
+    const officeBearers = await listOfficeBearers(society.id);
+    return res.json({
       success: true,
-      data: canSeeSocietyPii(req.user, society._id)
-        ? society.officeBearers
-        : withoutPhones(society.officeBearers || []),
+      data: canSeeSocietyPii(req.user, society.id)
+        ? officeBearers
+        : withoutPhones(officeBearers),
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 });
 
@@ -346,32 +345,25 @@ router.post(
   adminOrPermission("members", "create"),
   async (req, res, next) => {
     try {
-      const { name, position, email, phone, termYear } = req.body;
+      const society = await requireSociety(req, res);
+      if (!society) return undefined;
 
-      const society = await Society.findById(req.params.id);
-      if (!society) {
-        return res.status(404).json({
-          success: false,
-          message: "Society not found",
-        });
-      }
-
-      society.officeBearers.push({
-        name,
-        position,
-        email,
-        phone: phone || "",
-        termYear: termYear || new Date().getFullYear(),
+      await prisma.officeBearer.create({
+        data: {
+          ...officeBearerInput(
+            req.body,
+            await nextSortOrder("officeBearer", society.id),
+          ),
+          societyId: society.id,
+        },
       });
 
-      await society.save();
-
-      res.status(201).json({
+      return res.status(201).json({
         success: true,
-        data: society.officeBearers,
+        data: await listOfficeBearers(society.id),
       });
     } catch (error) {
-      next(error);
+      return next(error);
     }
   },
 );
@@ -387,16 +379,16 @@ router.put(
   adminOrPermission("members", "edit"),
   async (req, res, next) => {
     try {
-      const society = await Society.findById(req.params.id);
-      if (!society) {
-        return res.status(404).json({
-          success: false,
-          message: "Society not found",
-        });
-      }
+      const society = await requireSociety(req, res);
+      if (!society) return undefined;
 
-      const ob = society.officeBearers.id(req.params.obId);
-      if (!ob) {
+      const existing = isValidId(req.params.obId)
+        ? await prisma.officeBearer.findFirst({
+            where: { id: req.params.obId, societyId: society.id },
+            select: { id: true },
+          })
+        : null;
+      if (!existing) {
         return res.status(404).json({
           success: false,
           message: "Office bearer not found",
@@ -404,27 +396,24 @@ router.put(
       }
 
       // Whitelist updatable fields so a caller can't inject unexpected
-      // keys (e.g. _id) via the request body.
-      const updatableFields = [
-        "name",
-        "position",
-        "email",
-        "phone",
-        "termYear",
-      ];
-      updatableFields.forEach((field) => {
-        if (req.body[field] !== undefined) {
-          ob[field] = req.body[field];
+      // keys (e.g. id) via the request body.
+      const data = {};
+      for (const field of OB_FIELDS) {
+        if (req.body && req.body[field] !== undefined) {
+          data[field] = req.body[field];
         }
+      }
+      const ob = await prisma.officeBearer.update({
+        where: { id: existing.id },
+        data,
       });
-      await society.save();
 
-      res.json({
+      return res.json({
         success: true,
-        data: ob,
+        data: childToApi(ob),
       });
     } catch (error) {
-      next(error);
+      return next(error);
     }
   },
 );
@@ -440,23 +429,21 @@ router.delete(
   adminOrPermission("members", "delete"),
   async (req, res, next) => {
     try {
-      const society = await Society.findById(req.params.id);
-      if (!society) {
-        return res.status(404).json({
-          success: false,
-          message: "Society not found",
+      const society = await requireSociety(req, res);
+      if (!society) return undefined;
+
+      if (isValidId(req.params.obId)) {
+        await prisma.officeBearer.deleteMany({
+          where: { id: req.params.obId, societyId: society.id },
         });
       }
 
-      society.officeBearers.pull({ _id: req.params.obId });
-      await society.save();
-
-      res.json({
+      return res.json({
         success: true,
         message: "Office bearer removed",
       });
     } catch (error) {
-      next(error);
+      return next(error);
     }
   },
 );
@@ -470,32 +457,24 @@ router.delete(
  */
 router.get("/:id/members", async (req, res, next) => {
   try {
-    const society = await Society.findById(req.params.id).select(
-      "members name",
-    );
-
-    if (!society) {
-      return res.status(404).json({
-        success: false,
-        message: "Society not found",
-      });
-    }
+    const society = await requireSociety(req, res);
+    if (!society) return undefined;
 
     // Member rosters are restricted to the society's own users and
     // administrators.
-    if (!canSeeSocietyPii(req.user, society._id)) {
+    if (!canSeeSocietyPii(req.user, society.id)) {
       return res.status(403).json({
         success: false,
         message: "Access restricted to your own society",
       });
     }
 
-    res.json({
+    return res.json({
       success: true,
-      data: society.members,
+      data: await listMembers(society.id),
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 });
 
@@ -510,41 +489,36 @@ router.post(
   adminOrPermission("members", "create"),
   async (req, res, next) => {
     try {
-      const { ieeeId, name, email, contactNumber, grade } = req.body;
+      const society = await requireSociety(req, res);
+      if (!society) return undefined;
 
-      const society = await Society.findById(req.params.id);
-      if (!society) {
-        return res.status(404).json({
-          success: false,
-          message: "Society not found",
+      try {
+        await prisma.societyMember.create({
+          data: {
+            ...memberInput(
+              req.body,
+              await nextSortOrder("societyMember", society.id),
+            ),
+            societyId: society.id,
+          },
         });
+      } catch (error) {
+        // The unique (society, ieeeId) index is what makes this safe under concurrency.
+        if (error.code === "P2002") {
+          return res.status(400).json({
+            success: false,
+            message: "Member with this IEEE ID already exists",
+          });
+        }
+        throw error;
       }
 
-      // Check for duplicate IEEE ID
-      const exists = society.members.some((m) => m.ieeeId === ieeeId);
-      if (exists) {
-        return res.status(400).json({
-          success: false,
-          message: "Member with this IEEE ID already exists",
-        });
-      }
-
-      society.members.push({
-        ieeeId,
-        name,
-        email,
-        contactNumber: contactNumber || "",
-        grade,
-      });
-
-      await society.save();
-
-      res.status(201).json({
+      return res.status(201).json({
         success: true,
-        data: society.members,
+        data: await listMembers(society.id),
       });
     } catch (error) {
-      next(error);
+      return next(error);
     }
   },
 );
@@ -560,23 +534,21 @@ router.delete(
   adminOrPermission("members", "delete"),
   async (req, res, next) => {
     try {
-      const society = await Society.findById(req.params.id);
-      if (!society) {
-        return res.status(404).json({
-          success: false,
-          message: "Society not found",
+      const society = await requireSociety(req, res);
+      if (!society) return undefined;
+
+      if (isValidId(req.params.memberId)) {
+        await prisma.societyMember.deleteMany({
+          where: { id: req.params.memberId, societyId: society.id },
         });
       }
 
-      society.members.pull({ _id: req.params.memberId });
-      await society.save();
-
-      res.json({
+      return res.json({
         success: true,
         message: "Member removed",
       });
     } catch (error) {
-      next(error);
+      return next(error);
     }
   },
 );
@@ -592,25 +564,33 @@ router.put(
   adminOrPermission("members", "edit"),
   async (req, res, next) => {
     try {
-      const { officeBearers } = req.body;
+      const society = await requireSociety(req, res);
+      if (!society) return undefined;
 
-      const society = await Society.findById(req.params.id);
-      if (!society) {
-        return res.status(404).json({
+      const { officeBearers } = req.body || {};
+      if (officeBearers !== undefined && !Array.isArray(officeBearers)) {
+        return res.status(400).json({
           success: false,
-          message: "Society not found",
+          message: "officeBearers must be a list",
         });
       }
 
-      society.officeBearers = officeBearers || [];
-      await society.save();
+      // Delete-all and insert-all are one transaction: a bad row leaves the old list intact.
+      await prisma.$transaction(async (tx) => {
+        await tx.officeBearer.deleteMany({ where: { societyId: society.id } });
+        const rows = (officeBearers || []).map((ob, i) => ({
+          ...officeBearerInput(ob, i),
+          societyId: society.id,
+        }));
+        if (rows.length) await tx.officeBearer.createMany({ data: rows });
+      });
 
-      res.json({
+      return res.json({
         success: true,
-        data: society.officeBearers,
+        data: await listOfficeBearers(society.id),
       });
     } catch (error) {
-      next(error);
+      return next(error);
     }
   },
 );
@@ -626,25 +606,44 @@ router.put(
   adminOrPermission("members", "edit"),
   async (req, res, next) => {
     try {
-      const { members } = req.body;
+      const society = await requireSociety(req, res);
+      if (!society) return undefined;
 
-      const society = await Society.findById(req.params.id);
-      if (!society) {
-        return res.status(404).json({
+      const { members } = req.body || {};
+      if (members !== undefined && !Array.isArray(members)) {
+        return res.status(400).json({
           success: false,
-          message: "Society not found",
+          message: "members must be a list",
         });
       }
 
-      society.members = members || [];
-      await society.save();
+      try {
+        await prisma.$transaction(async (tx) => {
+          await tx.societyMember.deleteMany({
+            where: { societyId: society.id },
+          });
+          const rows = (members || []).map((m, i) => ({
+            ...memberInput(m, i),
+            societyId: society.id,
+          }));
+          if (rows.length) await tx.societyMember.createMany({ data: rows });
+        });
+      } catch (error) {
+        if (error.code === "P2002") {
+          return res.status(400).json({
+            success: false,
+            message: "Member with this IEEE ID already exists",
+          });
+        }
+        throw error;
+      }
 
-      res.json({
+      return res.json({
         success: true,
-        data: society.members,
+        data: await listMembers(society.id),
       });
     } catch (error) {
-      next(error);
+      return next(error);
     }
   },
 );
@@ -656,7 +655,7 @@ router.put(
  */
 router.post("/", adminOnly, async (req, res, next) => {
   try {
-    const { name, description, type, budget } = req.body;
+    const { name, description, type } = req.body || {};
 
     if (!name) {
       return res.status(400).json({
@@ -664,48 +663,81 @@ router.post("/", adminOnly, async (req, res, next) => {
         message: "Name is required",
       });
     }
+    if (typeof name !== "string") {
+      return res.status(400).json({
+        success: false,
+        message: "Name must be text",
+      });
+    }
+    const budget = parseMoney(
+      req.body.budget === undefined ? 0 : req.body.budget || 0,
+    );
+    if (budget === null) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid budget amount required",
+      });
+    }
 
     // Generate unique shortName from name
-    let shortName =
-      req.body.shortName ||
+    let base =
+      (typeof req.body.shortName === "string" && req.body.shortName) ||
       name
         .split(" ")
         .map((word) => word[0])
         .join("")
         .toUpperCase();
 
-    shortName = shortName.replace(/[^A-Z0-9]/g, "");
-    if (!shortName) {
-      shortName = "SOC";
+    base = base.replace(/[^A-Z0-9]/g, "");
+    if (!base) {
+      base = "SOC";
     }
 
-    let exists = await Society.findOne({ shortName });
-    let counter = 1;
-    while (exists) {
-      const nextShortName = `${shortName}${counter}`;
-      const existsNext = await Society.findOne({ shortName: nextShortName });
-      if (!existsNext) {
-        shortName = nextShortName;
-        break;
+    // First free of base, base1, base2, ... The unique index decides a race: on a clash the
+    // next candidate is tried.
+    let society;
+    for (let attempt = 0; attempt < 25 && !society; attempt += 1) {
+      const taken = new Set(
+        (
+          await prisma.society.findMany({
+            where: { shortName: { startsWith: base } },
+            select: { shortName: true },
+          })
+        ).map((s) => s.shortName),
+      );
+      let candidate = base;
+      for (let counter = 1; taken.has(candidate); counter += 1) {
+        candidate = `${base}${counter}`;
       }
-      counter++;
+      try {
+        society = await prisma.society.create({
+          data: {
+            name,
+            description: description || "",
+            shortName: candidate,
+            type: type || "SOCIETY",
+            budget,
+            isActive: true,
+          },
+          include: SOCIETY_INCLUDE,
+        });
+      } catch (error) {
+        if (error.code !== "P2002") throw error;
+      }
+    }
+    if (!society) {
+      return res.status(409).json({
+        success: false,
+        message: "Could not allocate a unique short name",
+      });
     }
 
-    const society = await Society.create({
-      name,
-      description: description || "",
-      shortName,
-      type: type || "SOCIETY",
-      budget: budget || 0,
-      isActive: true,
-    });
-
-    res.status(201).json({
+    return res.status(201).json({
       success: true,
-      data: society,
+      data: societyToApi(society),
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 });
 
@@ -714,64 +746,18 @@ router.post("/", adminOnly, async (req, res, next) => {
  * @desc    Soft-retire a society (sets isActive = false, never deletes records)
  * @access  Admin Only
  */
-router.patch("/:id/retire", adminOnly, async (req, res, next) => {
-  try {
-    if (!OBJECT_ID_PATTERN.test(req.params.id)) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Invalid ID format." });
-    }
-    const society = await Society.findByIdAndUpdate(
-      req.params.id,
-      { isActive: false },
-      { new: true },
-    );
-    if (!society) {
-      return res.status(404).json({
-        success: false,
-        message: "Society not found",
-      });
-    }
-    res.json({
-      success: true,
-      data: society,
-    });
-  } catch (error) {
-    next(error);
-  }
-});
+router.patch("/:id/retire", adminOnly, (req, res, next) =>
+  updateSociety(req, res, next, { isActive: false }),
+);
 
 /**
  * @route   PATCH /api/societies/:id/restore
  * @desc    Restore a retired society (sets isActive = true)
  * @access  Admin Only
  */
-router.patch("/:id/restore", adminOnly, async (req, res, next) => {
-  try {
-    if (!OBJECT_ID_PATTERN.test(req.params.id)) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Invalid ID format." });
-    }
-    const society = await Society.findByIdAndUpdate(
-      req.params.id,
-      { isActive: true },
-      { new: true },
-    );
-    if (!society) {
-      return res.status(404).json({
-        success: false,
-        message: "Society not found",
-      });
-    }
-    res.json({
-      success: true,
-      data: society,
-    });
-  } catch (error) {
-    next(error);
-  }
-});
+router.patch("/:id/restore", adminOnly, (req, res, next) =>
+  updateSociety(req, res, next, { isActive: true }),
+);
 
 /**
  * @route   PATCH /api/societies/:id
@@ -786,64 +772,41 @@ router.patch(
   societyAccess,
   requirePermission("settings", "edit"),
   async (req, res, next) => {
-    try {
-      const { name, description, type, budget } = req.body;
-
-      const society = await Society.findById(req.params.id);
-      if (!society) {
-        return res.status(404).json({
+    const { name, description, type, budget } = req.body || {};
+    const data = {};
+    if (name !== undefined) data.name = name;
+    if (description !== undefined) data.description = description;
+    if (type !== undefined) data.type = type;
+    // AUD-026: budget stays an administrator-only change, as on PATCH /:id/budget.
+    // Everyone else's budget value is ignored here.
+    if (budget !== undefined && req.user.isSuperAdmin) {
+      const parsed = parseMoney(budget);
+      if (parsed === null) {
+        return res.status(400).json({
           success: false,
-          message: "Society not found",
+          message: "Valid budget amount required",
         });
       }
-
-      if (name !== undefined) society.name = name;
-      if (description !== undefined) society.description = description;
-      if (type !== undefined) society.type = type;
-      // AUD-026: budget stays an administrator-only change, as on PATCH /:id/budget.
-      // Everyone else's budget value is ignored here (as it always effectively was,
-      // because nothing was ever saved); widening that is a separate decision.
-      if (budget !== undefined && req.user.isSuperAdmin)
-        society.budget = budget;
-
-      // AUD-026: the handler assigned the fields but never saved them, so the
-      // response looked successful while nothing was stored. The editable paths
-      // are validated explicitly (including values that cannot be cast, which
-      // would otherwise be dropped silently) and the rest of the document - for
-      // example a legacy roster entry - is not re-validated, so it cannot block
-      // an unrelated rename.
-      await society.validate(["name", "description", "type", "budget"]);
-      await society.save({ validateBeforeSave: false });
-
-      res.json({
-        success: true,
-        data: society,
-      });
-    } catch (error) {
-      next(error);
+      data.budget = parsed;
     }
+    return updateSociety(req, res, next, data);
   },
 );
 
-const TERM_BUDGET_FIELDS = [
-  "allocatedBudget",
-  "openingBalance",
-  "closingBalance",
-];
-const OBJECT_ID_PATTERN = /^[0-9a-fA-F]{24}$/;
+// ============== TERMS ==============
 
 /**
  * What the caller may see of a society's terms (NEW-07 / AUD-035). The caller is already
  * known to be an administrator or a user of that society.
  *  - budgets: allocated budget and opening/closing balances need the existing finance:view
  *    permission, the one the finance routes use, held for this society (a society-scoped
- *    grant counts only for the society it is scoped to). The legacy User.role grants none.
+ *    grant counts only for the society it is scoped to).
  *  - emails: chair and treasurer e-mail addresses are account data. The only established
  *    authorization for them is the administrator-only user directory (GET /users), so only
  *    administrators get them. No new permission is introduced.
  */
 const termViewerFor = async (user, societyId) => {
-  const resolved = await resolvePermissions(user._id);
+  const resolved = await resolvePermissions(user.id);
   const scope = resolved.scope || {};
   const inFinanceScope =
     scope.type !== "society" ||
@@ -858,18 +821,57 @@ const termViewerFor = async (user, societyId) => {
   };
 };
 
-/** The term as the viewer may see it. The input document is never mutated. */
-const shapeTerm = (term, viewer) => {
-  const plain = typeof term.toJSON === "function" ? term.toJSON() : { ...term };
+const TERM_PEOPLE = (viewer) => ({
+  select: viewer.emails
+    ? { id: true, name: true, email: true }
+    : { id: true, name: true },
+});
+
+/**
+ * The term as the API has always shown it: the handover flags nested under
+ * `handoverChecklist`, `society` as an id, chair/treasurer as the loaded person
+ * (list) or their id (create/handover), money as numbers.
+ */
+const termToApi = (row, viewer) => {
+  const {
+    societyId,
+    chairId,
+    treasurerId,
+    chair,
+    treasurer,
+    reportsSubmitted,
+    balanceReconciled,
+    assetsTransferred,
+    handoverNotes,
+    ...rest
+  } = row;
+  const out = {
+    ...toApi(rest),
+    society: societyId,
+    chair: chair !== undefined ? chair : chairId,
+    treasurer: treasurer !== undefined ? treasurer : treasurerId,
+    handoverChecklist: {
+      reportsSubmitted,
+      balanceReconciled,
+      assetsTransferred,
+      notes: handoverNotes,
+    },
+  };
   if (!viewer.budgets) {
-    for (const field of TERM_BUDGET_FIELDS) delete plain[field];
+    for (const field of [
+      "allocatedBudget",
+      "openingBalance",
+      "closingBalance",
+    ]) {
+      delete out[field];
+    }
   }
   if (!viewer.emails) {
-    for (const person of [plain.chair, plain.treasurer]) {
+    for (const person of [out.chair, out.treasurer]) {
       if (person && typeof person === "object") delete person.email;
     }
   }
-  return plain;
+  return out;
 };
 
 /**
@@ -880,11 +882,7 @@ const shapeTerm = (term, viewer) => {
  */
 router.get("/:id/terms", async (req, res, next) => {
   try {
-    if (!OBJECT_ID_PATTERN.test(req.params.id)) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Invalid ID format." });
-    }
+    if (!isValidId(req.params.id)) return invalidId(res);
     // Same scope rule as the member roster: own society or administrator, fail closed.
     if (!canSeeSocietyPii(req.user, req.params.id)) {
       return res.status(403).json({
@@ -894,18 +892,19 @@ router.get("/:id/terms", async (req, res, next) => {
     }
 
     const viewer = await termViewerFor(req.user, req.params.id);
-    const people = viewer.emails ? "name email" : "name";
-    const terms = await SocietyTerm.find({ society: req.params.id })
-      .populate("chair", people)
-      .populate("treasurer", people)
-      .sort({ academicYear: -1 });
+    const people = TERM_PEOPLE(viewer);
+    const terms = await prisma.societyTerm.findMany({
+      where: { societyId: req.params.id },
+      include: { chair: people, treasurer: people },
+      orderBy: { academicYear: "desc" },
+    });
 
-    res.json({
+    return res.json({
       success: true,
-      data: terms.map((term) => shapeTerm(term, viewer)),
+      data: terms.map((term) => termToApi(term, viewer)),
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 });
 
@@ -916,76 +915,80 @@ router.get("/:id/terms", async (req, res, next) => {
  */
 router.post("/:id/terms", adminOnly, async (req, res, next) => {
   try {
-    const AuditLog = require("../models/AuditLog");
     const {
       academicYear,
       allocatedBudget,
       openingBalance,
       chairId,
       treasurerId,
-    } = req.body;
+    } = req.body || {};
 
-    // D-21: a term belongs to an existing society. Checked before the index wait so a request
-    // for a malformed or nonexistent society neither waits for nor depends on the index.
-    if (!OBJECT_ID_PATTERN.test(req.params.id)) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Invalid ID format." });
-    }
-    if (!(await Society.exists({ _id: req.params.id }))) {
+    // D-21: a term belongs to an existing society.
+    if (!isValidId(req.params.id)) return invalidId(res);
+    const society = await prisma.society.findUnique({
+      where: { id: req.params.id },
+      select: { id: true },
+    });
+    if (!society) {
       return res
         .status(404)
         .json({ success: false, message: "Society not found" });
     }
 
-    // The unique (society, academicYear) index is what makes two concurrent creations safe,
-    // so nothing is written until it exists. init() resolves once the collection and indexes
-    // are ready (additive: it never drops or rebuilds an index) and rejects if the index
-    // cannot be built (for example duplicate legacy rows); creation then stays closed.
-    try {
-      await SocietyTerm.init();
-    } catch (indexError) {
-      console.error(
-        "Society terms are unavailable: their unique index is not ready:",
-        indexError.message,
-      );
-      return res.status(503).json({
+    const allocated = parseMoney(allocatedBudget || 0);
+    const opening = parseMoney(openingBalance || 0, { allowNegative: true });
+    if (allocated === null || opening === null) {
+      return res.status(400).json({
         success: false,
-        message:
-          "Creating terms is temporarily unavailable. Please try again later.",
+        message: "Valid budget amounts required",
       });
     }
+    for (const person of [chairId, treasurerId]) {
+      if (person && !isValidId(person)) return invalidId(res);
+    }
 
-    const term = await SocietyTerm.create({
-      society: req.params.id,
-      academicYear,
-      allocatedBudget: allocatedBudget || 0,
-      openingBalance: openingBalance || 0,
-      chair: chairId || null,
-      treasurer: treasurerId || null,
-      status: "OPEN",
+    // The unique (society, academicYear) index makes two concurrent creations safe; the term
+    // and its audit row are one transaction.
+    const term = await prisma.$transaction(async (tx) => {
+      const created = await tx.societyTerm.create({
+        data: {
+          societyId: society.id,
+          academicYear,
+          allocatedBudget: allocated,
+          openingBalance: opening,
+          chairId: chairId || null,
+          treasurerId: treasurerId || null,
+          status: "OPEN",
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId: req.user.id,
+          action: "CREATE_SOCIETY_TERM",
+          module: "societies",
+          details: {
+            societyId: society.id,
+            academicYear,
+            termId: created.id,
+          },
+        },
+      });
+      return created;
     });
 
-    await AuditLog.create({
-      userId: req.user._id,
-      action: "CREATE_SOCIETY_TERM",
-      module: "societies",
-      details: { societyId: req.params.id, academicYear, termId: term._id },
-    });
-
-    res.status(201).json({
+    // The creator is an administrator: everything is visible.
+    return res.status(201).json({
       success: true,
-      data: term,
+      data: termToApi(term, { budgets: true, emails: true }),
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 });
 
 /**
- * D-23: administrators (legacy User.role ADMIN) pass; everyone else needs the existing RBAC
- * permission. Used after the society-scope guard, which has already limited a non-administrator
- * to their own society.
+ * D-23: administrators pass; everyone else needs the existing RBAC permission. Used after the
+ * society-scope guard, which has already limited a non-administrator to their own society.
  */
 function adminOrPermission(module, action) {
   const permission = requirePermission(module, action);
@@ -997,10 +1000,9 @@ function adminOrPermission(module, action) {
  * @route   PATCH /api/societies/:id/terms/:termId/handover
  * @desc    Update term handover checklist and status
  * @access  Society scope (admin, or a user of this society) AND, for non-administrators, the
- *          existing RBAC permission settings:edit - the same rule as PATCH /societies/:id,
- *          granted by the matrix to sb_branch_counselor, society_faculty_advisor, society_chair
- *          and sb_chair. Ordinary members and other societies' users are refused. The term is
- *          looked up within the society in the URL, so a term id cannot cross societies.
+ *          existing RBAC permission settings:edit - the same rule as PATCH /societies/:id.
+ *          The term is looked up within the society in the URL, so a term id cannot cross
+ *          societies.
  */
 router.patch(
   "/:id/terms/:termId/handover",
@@ -1008,54 +1010,65 @@ router.patch(
   adminOrPermission("settings", "edit"),
   async (req, res, next) => {
     try {
-      const AuditLog = require("../models/AuditLog");
       const {
         reportsSubmitted,
         balanceReconciled,
         assetsTransferred,
         notes,
         status,
-      } = req.body;
+      } = req.body || {};
 
-      const term = await SocietyTerm.findOne({
-        _id: req.params.termId,
-        society: req.params.id,
+      if (!isValidId(req.params.id) || !isValidId(req.params.termId)) {
+        return invalidId(res);
+      }
+      const existing = await prisma.societyTerm.findFirst({
+        where: { id: req.params.termId, societyId: req.params.id },
+        select: { id: true },
       });
-      if (!term) {
+      if (!existing) {
         return res
           .status(404)
           .json({ success: false, message: "Term not found" });
       }
 
+      const data = {};
       if (reportsSubmitted !== undefined)
-        term.handoverChecklist.reportsSubmitted = reportsSubmitted;
+        data.reportsSubmitted = reportsSubmitted;
       if (balanceReconciled !== undefined)
-        term.handoverChecklist.balanceReconciled = balanceReconciled;
+        data.balanceReconciled = balanceReconciled;
       if (assetsTransferred !== undefined)
-        term.handoverChecklist.assetsTransferred = assetsTransferred;
-      if (notes !== undefined) term.handoverChecklist.notes = notes;
-      if (status !== undefined) term.status = status;
+        data.assetsTransferred = assetsTransferred;
+      if (notes !== undefined) data.handoverNotes = notes;
+      if (status !== undefined) data.status = status;
 
-      await term.save();
-
-      await AuditLog.create({
-        userId: req.user._id,
-        action: "UPDATE_TERM_HANDOVER",
-        module: "societies",
-        details: {
-          societyId: req.params.id,
-          termId: term._id,
-          status: term.status,
-        },
+      // The change and its audit row are one transaction.
+      const term = await prisma.$transaction(async (tx) => {
+        const updated = await tx.societyTerm.update({
+          where: { id: existing.id },
+          data,
+        });
+        await tx.auditLog.create({
+          data: {
+            userId: req.user.id,
+            action: "UPDATE_TERM_HANDOVER",
+            module: "societies",
+            details: {
+              societyId: req.params.id,
+              termId: updated.id,
+              status: updated.status,
+            },
+          },
+        });
+        return updated;
       });
 
       const viewer = await termViewerFor(req.user, req.params.id);
-      res.json({
+      return res.json({
         success: true,
-        data: shapeTerm(term, viewer),
+        data: termToApi(term, viewer),
       });
     } catch (error) {
-      next(error);
+      return next(error);
     }
   },
 );

@@ -24,7 +24,12 @@
 const { test, describe, before } = require("node:test");
 const assert = require("node:assert/strict");
 
-const { requireHarnessTarget, withDatabase } = require("./helpers/target");
+const {
+  requireHarnessTarget,
+  withDatabase,
+  plain,
+} = require("./helpers/target");
+const { grant } = require("./helpers/db");
 const { createSession } = require("./helpers/session");
 
 const target = requireHarnessTarget();
@@ -33,7 +38,7 @@ const { societies } = target.ready.fixtures;
 const { A, B } = societies;
 
 const RUN = Date.now();
-const NOBODY = "64b7f8f2a1b2c3d4e5f6ffff";
+const NOBODY = "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5f5f";
 let termA;
 let termB;
 let legacyAdmin;
@@ -55,30 +60,41 @@ const handoverAs = (token, societyId, termId, body) =>
       headers: { Authorization: `Bearer ${token}` },
     },
   );
+// The stored term in the shape these tests have always compared (handover flags nested).
 const storedTerm = (id) =>
-  withDatabase(target, (db, ObjectId) =>
-    db.collection("societyterms").findOne({ _id: new ObjectId(id) }),
-  );
+  withDatabase(target, async (prisma) => {
+    const row = plain(await prisma.societyTerm.findUnique({ where: { id } }));
+    return {
+      ...row,
+      society: row.societyId,
+      handoverChecklist: {
+        reportsSubmitted: row.reportsSubmitted,
+        balanceReconciled: row.balanceReconciled,
+        assetsTransferred: row.assetsTransferred,
+        notes: row.handoverNotes,
+      },
+    };
+  });
 const handoverAudits = (termId) =>
-  withDatabase(target, (db) =>
-    db.collection("auditlogs").countDocuments({
-      action: "UPDATE_TERM_HANDOVER",
-      "details.termId": {
-        $in: [termId, new (require("mongodb").ObjectId)(termId)],
+  withDatabase(target, (prisma) =>
+    prisma.auditLog.count({
+      where: {
+        action: "UPDATE_TERM_HANDOVER",
+        details: { path: ["termId"], equals: termId },
       },
     }),
   );
 const termRows = (societyId) =>
-  withDatabase(target, (db, ObjectId) =>
-    db
-      .collection("societyterms")
-      .countDocuments({ society: new ObjectId(societyId) }),
+  withDatabase(target, (prisma) =>
+    prisma.societyTerm.count({ where: { societyId } }),
   );
 const creationAudits = (societyId) =>
-  withDatabase(target, (db) =>
-    db.collection("auditlogs").countDocuments({
-      action: "CREATE_SOCIETY_TERM",
-      "details.societyId": societyId,
+  withDatabase(target, (prisma) =>
+    prisma.auditLog.count({
+      where: {
+        action: "CREATE_SOCIETY_TERM",
+        details: { path: ["societyId"], equals: societyId },
+      },
     }),
   );
 
@@ -86,33 +102,9 @@ before(async () => {
   for (const key of ["admin", "chairA", "memberA", "chairB", "loner"])
     await session.tokenFor(key);
 
-  await withDatabase(target, async (db) => {
-    await db.collection("permissions").updateOne(
-      { key: "settings:edit" },
-      {
-        $setOnInsert: {
-          key: "settings:edit",
-          module: "settings",
-          action: "edit",
-          description: "Allows edit actions in settings module",
-        },
-      },
-      { upsert: true },
-    );
-    const permission = await db
-      .collection("permissions")
-      .findOne({ key: "settings:edit" });
-    const chairRole = await db
-      .collection("roles")
-      .findOne({ name: "society_chair" });
-    await db
-      .collection("rolepermissions")
-      .updateOne(
-        { role: chairRole._id, permission: permission._id },
-        { $set: { accessLevel: "limited_own_scope" } },
-        { upsert: true },
-      );
-  });
+  await withDatabase(target, (prisma) =>
+    grant(prisma, "society_chair", "settings:edit"),
+  );
 
   // The terms are created through the real route (also exercising the existing-society path).
   const a = await session.request("admin", "POST", `/societies/${A.id}/terms`, {
@@ -123,8 +115,8 @@ before(async () => {
   });
   assert.equal(a.status, 201, a.text.slice(0, 200));
   assert.equal(b.status, 201, b.text.slice(0, 200));
-  termA = String(a.body.data.id || a.body.data._id);
-  termB = String(b.body.data.id || b.body.data._id);
+  termA = String(a.body.data.id);
+  termB = String(b.body.data.id);
 
   // A legacy administrator with NO RBAC role at all.
   const email = `terms-legacy-admin-${RUN}@integration.test`;
@@ -135,14 +127,8 @@ before(async () => {
   });
   const body = await created.json();
   assert.equal(created.status, 201, JSON.stringify(body).slice(0, 160));
-  await withDatabase(target, (db, ObjectId) =>
-    db
-      .collection("users")
-      .updateOne(
-        { _id: new ObjectId(body.data.user.id) },
-        { $set: { role: "ADMIN" } },
-      ),
-  );
+  // (The old test also stamped a legacy `role: "ADMIN"` field on this account to prove it
+  // grants nothing. The users table has no such column; the account simply has no role.)
   legacyAdmin = body.data.token;
 });
 

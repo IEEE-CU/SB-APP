@@ -1,9 +1,8 @@
 const express = require("express");
-const Transaction = require("../models/Transaction");
-const Society = require("../models/Society");
-const Event = require("../models/Event");
-const Project = require("../models/Project");
-const CalendarEvent = require("../models/CalendarEvent");
+const { Prisma } = require("@prisma/client");
+const { prisma } = require("../config/prisma");
+const { toApi } = require("../db/serialize");
+const { isValidId } = require("../db/ids");
 const {
   authenticate,
   societyAccess,
@@ -11,11 +10,54 @@ const {
 } = require("../middleware/auth");
 const { isGrantingLevel } = require("../middleware/rbac");
 const { resolvePermissions } = require("../services/resolvePermissions");
+const {
+  SOCIETY_INCLUDE,
+  societyToApi,
+  balanceFrom,
+} = require("../services/societies");
+const {
+  transactionToApi,
+  TRANSACTION_INCLUDE,
+} = require("../services/finance");
+const { EVENT_INCLUDE, eventToApi } = require("../services/events");
+const { PROJECT_INCLUDE, projectToApi } = require("../services/projects");
 
 const router = express.Router();
 
 // All routes require authentication
 router.use(authenticate);
+
+const SOCIETY_SELECT = { select: { id: true, name: true, shortName: true } };
+
+/** A calendar row with its society, as the calendar route returns it. */
+function calendarToApi(row) {
+  const { society, societyId, ...rest } = row;
+  return { ...toApi(rest), societyId: society || societyId };
+}
+
+const upcomingWhere = (extra = {}) => ({
+  ...extra,
+  date: { gte: new Date() },
+  status: { not: "CANCELLED" },
+});
+
+/** Approved income / expense totals and counts, optionally for one society. */
+async function approvedStats(societyId) {
+  const rows = await prisma.transaction.groupBy({
+    by: ["type"],
+    where: { approvalStatus: "APPROVED", ...(societyId ? { societyId } : {}) },
+    _sum: { amount: true },
+    _count: { _all: true },
+  });
+  const pick = (type) => {
+    const row = rows.find((r) => r.type === type);
+    return {
+      total: new Prisma.Decimal(row?._sum.amount || 0),
+      count: row ? row._count._all : 0,
+    };
+  };
+  return { income: pick("INCOME"), expense: pick("EXPENSE") };
+}
 
 /**
  * @route   GET /api/dashboard
@@ -24,79 +66,59 @@ router.use(authenticate);
  */
 router.get("/", adminOnly, async (req, res, next) => {
   try {
-    // Get all societies with balances
-    const societies = await Society.find().lean();
-
-    // Calculate total budget and balances
-    const totalBudget = societies.reduce((sum, s) => sum + s.budget, 0);
-
-    // Get transaction stats (AUD-005: only APPROVED transactions count)
-    const transactionStats = await Transaction.aggregate([
-      { $match: { approvalStatus: "APPROVED" } },
-      {
-        $group: {
-          _id: "$type",
-          total: { $sum: "$amount" },
-          count: { $sum: 1 },
-        },
-      },
+    const [
+      budgetSum,
+      societyCount,
+      stats,
+      recentTransactions,
+      eventCount,
+      upcomingEvents,
+      projectGroups,
+    ] = await Promise.all([
+      prisma.society.aggregate({ _sum: { budget: true } }),
+      prisma.society.count(),
+      // AUD-005: only APPROVED transactions count
+      approvedStats(),
+      prisma.transaction.findMany({
+        include: { society: SOCIETY_SELECT },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 5,
+      }),
+      prisma.event.count(),
+      prisma.calendarEvent.findMany({
+        where: upcomingWhere(),
+        include: { society: SOCIETY_SELECT },
+        orderBy: [{ date: "asc" }, { id: "asc" }],
+        take: 5,
+      }),
+      prisma.project.groupBy({ by: ["status"], _count: { _all: true } }),
     ]);
 
-    let totalIncome = 0,
-      totalExpense = 0,
-      incomeCount = 0,
-      expenseCount = 0;
-    transactionStats.forEach((stat) => {
-      if (stat._id === "INCOME") {
-        totalIncome = stat.total;
-        incomeCount = stat.count;
-      } else {
-        totalExpense = stat.total;
-        expenseCount = stat.count;
-      }
-    });
-
-    // Get recent activity
-    const recentTransactions = await Transaction.find()
-      .populate("societyId", "name shortName")
-      .sort({ createdAt: -1 })
-      .limit(5);
-
-    // Get event stats
-    const eventCount = await Event.countDocuments();
-    const upcomingEvents = await CalendarEvent.find({
-      date: { $gte: new Date() },
-      status: { $ne: "CANCELLED" },
-    })
-      .sort({ date: 1 })
-      .limit(5)
-      .populate("societyId", "name shortName");
-
-    // Get project stats
-    const projectStats = await Project.aggregate([
-      {
-        $group: {
-          _id: "$status",
-          count: { $sum: 1 },
-        },
-      },
-    ]);
+    const budget = new Prisma.Decimal(budgetSum._sum.budget || 0);
+    const totalIncome = stats.income.total;
+    const totalExpense = stats.expense.total;
 
     res.json({
       success: true,
       data: {
         summary: {
-          totalBudget,
-          totalBalance: totalBudget + totalIncome - totalExpense,
-          totalIncome,
-          totalExpense,
-          transactionCount: incomeCount + expenseCount,
-          societyCount: societies.length,
+          totalBudget: budget.toNumber(),
+          totalBalance: balanceFrom(budget, totalIncome, totalExpense),
+          totalIncome: totalIncome.toNumber(),
+          totalExpense: totalExpense.toNumber(),
+          transactionCount: stats.income.count + stats.expense.count,
+          societyCount,
           eventCount,
         },
-        projectStats,
-        recentTransactions,
-        upcomingEvents,
+        projectStats: projectGroups.map((g) => ({
+          _id: g.status,
+          count: g._count._all,
+        })),
+        recentTransactions: recentTransactions.map((t) => {
+          const { society, societyId, ...rest } = t;
+          return { ...toApi(rest), societyId: society || societyId };
+        }),
+        upcomingEvents: upcomingEvents.map(calendarToApi),
       },
     });
   } catch (error) {
@@ -112,9 +134,17 @@ router.get("/", adminOnly, async (req, res, next) => {
 router.get("/society/:societyId", societyAccess, async (req, res, next) => {
   try {
     const { societyId } = req.params;
+    if (!isValidId(societyId)) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid ID format." });
+    }
+    const id = societyId.toLowerCase();
 
-    // Get society
-    const society = await Society.findById(societyId).lean();
+    const society = await prisma.society.findUnique({
+      where: { id },
+      include: SOCIETY_INCLUDE,
+    });
     if (!society) {
       return res.status(404).json({
         success: false,
@@ -122,71 +152,59 @@ router.get("/society/:societyId", societyAccess, async (req, res, next) => {
       });
     }
 
-    // Get transaction stats for this society (AUD-005: only APPROVED transactions count)
-    const transactionStats = await Transaction.aggregate([
-      { $match: { societyId: society._id, approvalStatus: "APPROVED" } },
-      {
-        $group: {
-          _id: "$type",
-          total: { $sum: "$amount" },
-          count: { $sum: 1 },
-        },
-      },
-    ]);
+    const [stats, recentTransactions, events, upcomingEvents, projects] =
+      await Promise.all([
+        approvedStats(id),
+        prisma.transaction.findMany({
+          where: { societyId: id },
+          include: TRANSACTION_INCLUDE,
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          take: 10,
+        }),
+        prisma.event.findMany({
+          where: { societyId: id },
+          include: EVENT_INCLUDE,
+          orderBy: [{ date: "desc" }, { id: "desc" }],
+          take: 5,
+        }),
+        prisma.calendarEvent.findMany({
+          where: upcomingWhere({ societyId: id }),
+          orderBy: [{ date: "asc" }, { id: "asc" }],
+          take: 5,
+        }),
+        prisma.project.findMany({
+          where: { societyId: id },
+          include: PROJECT_INCLUDE,
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          take: 5,
+        }),
+      ]);
 
-    let totalIncome = 0,
-      totalExpense = 0;
-    transactionStats.forEach((stat) => {
-      if (stat._id === "INCOME") totalIncome = stat.total;
-      else totalExpense = stat.total;
-    });
-
-    // Get recent transactions
-    const recentTransactions = await Transaction.find({ societyId })
-      .sort({ createdAt: -1 })
-      .limit(10);
-
-    // Get events for this society
-    const events = await Event.find({ societyId }).sort({ date: -1 }).limit(5);
-
-    // Get upcoming calendar events
-    const upcomingEvents = await CalendarEvent.find({
-      societyId,
-      date: { $gte: new Date() },
-      status: { $ne: "CANCELLED" },
-    })
-      .sort({ date: 1 })
-      .limit(5);
-
-    // Get projects
-    const projects = await Project.find({ societyId })
-      .sort({ createdAt: -1 })
-      .limit(5);
+    const totalIncome = stats.income.total;
+    const totalExpense = stats.expense.total;
+    const budget = toApi(society.budget);
+    const balance = balanceFrom(society.budget, totalIncome, totalExpense);
 
     const canViewFinance =
       Boolean(req.user.isSuperAdmin) ||
       isGrantingLevel(
-        (await resolvePermissions(req.user._id)).permissions["finance:view"],
+        (await resolvePermissions(req.user.id)).permissions["finance:view"],
       );
 
     const data = {
-      society: {
-        ...society,
-        id: society._id,
-        balance: society.budget + totalIncome - totalExpense,
-      },
+      society: { ...societyToApi(society), balance },
       summary: {
-        budget: society.budget,
-        balance: society.budget + totalIncome - totalExpense,
-        totalIncome,
-        totalExpense,
-        memberCount: society.members?.length || 0,
-        officeBearerCount: society.officeBearers?.length || 0,
+        budget,
+        balance,
+        totalIncome: totalIncome.toNumber(),
+        totalExpense: totalExpense.toNumber(),
+        memberCount: society.members.length,
+        officeBearerCount: society.officeBearers.length,
       },
-      recentTransactions,
-      events,
-      upcomingEvents,
-      projects,
+      recentTransactions: recentTransactions.map(transactionToApi),
+      events: events.map(eventToApi),
+      upcomingEvents: upcomingEvents.map((e) => toApi(e)),
+      projects: projects.map(projectToApi),
     };
 
     if (!canViewFinance) {
