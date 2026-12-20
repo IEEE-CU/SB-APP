@@ -39,11 +39,10 @@ const title = (label) => `create-${label}-${RUN}-${++counter}`;
 
 const create = (userKey, body) =>
   session.request(userKey, "POST", "/tasks", { body });
-const taskCount = () =>
-  withDatabase(target, (db) => db.collection("tasks").countDocuments({}));
+const taskCount = () => withDatabase(target, (prisma) => prisma.task.count());
 const tasksTitled = (t) =>
-  withDatabase(target, (db) =>
-    db.collection("tasks").find({ title: t }).toArray(),
+  withDatabase(target, (prisma) =>
+    prisma.task.findMany({ where: { title: t } }),
   );
 const listIds = async (userKey) => {
   const res = await session.request(userKey, "GET", "/tasks");

@@ -42,9 +42,7 @@ const titleOf = (name) => `note-${RUN}-${name}`;
 const nameOf = (title) => Object.keys(seeded).find((n) => titleOf(n) === title);
 
 before(async () => {
-  await withDatabase(target, async (db, ObjectId) => {
-    const now = new Date();
-    const oid = (id) => new ObjectId(id);
+  await withDatabase(target, async (prisma) => {
     const defs = {
       publicByMember: {
         societyId: A,
@@ -61,36 +59,36 @@ before(async () => {
         authorId: users.chairA.id,
         isPublic: false,
       },
-      legacyMissing: { societyId: A, authorId: users.memberA.id }, // no isPublic field
-      legacyNull: { societyId: A, authorId: users.memberA.id, isPublic: null },
       publicB: { societyId: B, authorId: users.chairB.id, isPublic: true },
       privateB: { societyId: B, authorId: users.chairB.id, isPublic: false },
     };
     for (const [name, def] of Object.entries(defs)) {
-      const result = await db.collection("notes").insertOne({
-        title: titleOf(name),
-        content: `SECRET-${RUN}-${name}`,
-        societyId: oid(def.societyId),
-        channelId: null,
-        authorId: oid(def.authorId),
-        ...(def.isPublic !== undefined ? { isPublic: def.isPublic } : {}),
-        createdAt: now,
-        updatedAt: now,
+      const row = await prisma.note.create({
+        data: {
+          title: titleOf(name),
+          content: `SECRET-${RUN}-${name}`,
+          societyId: def.societyId,
+          channelId: null,
+          authorId: def.authorId,
+          isPublic: def.isPublic,
+        },
       });
-      seeded[name] = String(result.insertedId);
+      seeded[name] = row.id;
     }
   });
 });
 
 after(async () => {
-  await withDatabase(target, (db) =>
-    db.collection("notes").deleteMany({ title: new RegExp(`^note-${RUN}-`) }),
+  await withDatabase(target, (prisma) =>
+    prisma.note.deleteMany({
+      where: { title: { startsWith: `note-${RUN}-` } },
+    }),
   );
 });
 
 const rawNote = (name) =>
-  withDatabase(target, (db, ObjectId) =>
-    db.collection("notes").findOne({ _id: new ObjectId(seeded[name]) }),
+  withDatabase(target, (prisma) =>
+    prisma.note.findUnique({ where: { id: seeded[name] } }),
   );
 
 async function listed(key, societyId) {
@@ -114,16 +112,11 @@ async function readable(key, societyId) {
 const sorted = (set) => [...set].sort();
 
 describe("who can read which note", () => {
-  const SOCIETY_A_PUBLIC = ["legacyMissing", "publicByMember"];
+  const SOCIETY_A_PUBLIC = ["publicByMember"];
   const EXPECTED = {
-    memberA: [...SOCIETY_A_PUBLIC, "privateByMember", "legacyNull"], // their own, incl. the null legacy one
+    memberA: [...SOCIETY_A_PUBLIC, "privateByMember"], // their own
     chairA: [...SOCIETY_A_PUBLIC, "privateByChair"],
-    admin: [
-      ...SOCIETY_A_PUBLIC,
-      "privateByMember",
-      "privateByChair",
-      "legacyNull",
-    ],
+    admin: [...SOCIETY_A_PUBLIC, "privateByMember", "privateByChair"],
   };
 
   for (const [key, expected] of Object.entries(EXPECTED)) {
@@ -307,7 +300,7 @@ describe("mutations", () => {
       authorId: users.chairB.id,
     });
     assert.equal(res.status, 201, res.text.slice(0, 160));
-    seeded.created = res.body.data._id;
+    seeded.created = res.body.data.id;
 
     const stored = await rawNote("created");
     assert.equal(String(stored.authorId), users.chairA.id);

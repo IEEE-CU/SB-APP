@@ -51,9 +51,17 @@ async function createTask(userKey, extra = {}) {
 
 const put = (userKey, taskId, body) =>
   session.request(userKey, "PUT", `/tasks/${taskId}`, { body });
-const stored = (taskId) => readDocument(target, "tasks", taskId);
-const taskCount = () =>
-  withDatabase(target, (db) => db.collection("tasks").countDocuments({}));
+const stored = (taskId) =>
+  withDatabase(target, async (prisma) => {
+    if (!/^[0-9a-f-]{36}$/i.test(String(taskId))) return null;
+    const row = await prisma.task.findUnique({
+      where: { id: String(taskId) },
+      include: { blockedBy: { select: { blockerId: true } } },
+    });
+    if (!row) return null;
+    return { ...row, blockedBy: row.blockedBy.map((b) => b.blockerId) };
+  });
+const taskCount = () => withDatabase(target, (prisma) => prisma.task.count());
 const listIds = async (userKey) => {
   const res = await session.request(userKey, "GET", "/tasks");
   assert.equal(res.status, 200);
@@ -62,7 +70,7 @@ const listIds = async (userKey) => {
 
 /** The fields a caller must never be able to change. */
 const protectedFields = (doc) => ({
-  _id: String(doc._id),
+  id: String(doc.id),
   userId: String(doc.userId),
   societyId: String(doc.societyId),
   createdAt: doc.createdAt.toISOString(),
