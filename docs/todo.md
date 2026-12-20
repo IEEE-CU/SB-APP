@@ -26,7 +26,7 @@ Placeholders that exist in the code on purpose, plus follow-ups from the audits.
 
 Done: with `REDIS_URL` set, rate-limit counters, the Socket.IO adapter, permission-cache invalidation and the nightly scrape lock are shared between instances. Without it the app runs as before on one process.
 
-Done: the frontend reads through TanStack Query (`frontend/src/queries`, `lib/queryClient.ts`). Cache keys include the login token and society, writes go through `useWrite` and invalidate related reads, and `lib/apiCache.ts` is gone. Channels, messages, notifications, presence and community stay on sockets/REST with no query caching. Edit-form prefill reads, the society switcher and the permissions fetch stay plain requests on purpose.
+Done: the frontend reads through TanStack Query (`frontend/src/queries`, `lib/queryClient.ts`). Cache keys include the login token and society, writes go through `useWrite` and invalidate related reads, and `lib/apiCache.ts` is gone. Edit-form prefill, societies and permissions also read through the cache. Detail pages open from the cached list row and rows warm the record on hover. Lists keep the previous rows (dimmed) while the next page loads, never across a society or login change. Refresh failures, offline, forbidden and ended-session messages come from one place (`lib/queryErrors.ts`); any 401 except a password check ends the session. Channels and chat messages are cached and socket events patch the cache (`queries/messageCache.ts`). Still outside the cache: community page messages, presence, and notifications (the server emits `notification:new` but no frontend code listens).
 
 | Item | Notes |
 | --- | --- |
