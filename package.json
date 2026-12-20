@@ -31,7 +31,7 @@
   },
   "devDependencies": {
     "husky": "^9.0.0",
-    "lint-staged": "^15.0.0",
+    "lint-staged": "^17.7.0",
     "prettier": "^3.9.8"
   },
   "lint-staged": {
