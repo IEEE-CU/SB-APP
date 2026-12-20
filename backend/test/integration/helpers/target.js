@@ -234,8 +234,16 @@ function readDocument(target, table, id) {
   });
 }
 
+/** Row count for a table (old collection name), optionally filtered with a Prisma `where`. */
+function countDocuments(target, table, where = {}) {
+  return withDatabase(target, (prisma) =>
+    prisma[MODEL_OF[table]].count({ where }),
+  );
+}
+
 module.exports = {
   requireHarnessTarget,
+  countDocuments,
   deleteDisposableUser,
   withDatabase,
   readDocument,

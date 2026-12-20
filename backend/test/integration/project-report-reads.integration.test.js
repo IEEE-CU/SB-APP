@@ -44,19 +44,13 @@ const get = (userKey, route) => session.request(userKey, "GET", route);
 const post = (userKey, body) =>
   session.request(userKey, "POST", "/project-reports", { body });
 
-const reportsCollection = (filter = {}) =>
-  withDatabase(target, (db) =>
-    db.collection("projectreports").find(filter).toArray(),
-  );
+const reportsCollection = (where = {}) =>
+  withDatabase(target, (prisma) => prisma.projectReport.findMany({ where }));
 const totalReports = () =>
-  withDatabase(target, (db) =>
-    db.collection("projectreports").countDocuments({}),
-  );
+  withDatabase(target, (prisma) => prisma.projectReport.count());
 const reportsOf = (societyId) =>
-  withDatabase(target, (db, ObjectId) =>
-    db
-      .collection("projectreports")
-      .countDocuments({ societyId: new ObjectId(societyId) }),
+  withDatabase(target, (prisma) =>
+    prisma.projectReport.count({ where: { societyId } }),
   );
 const byTitle = (title) => reportsCollection({ title });
 
@@ -72,10 +66,10 @@ const newReport = (title, extra = {}) => ({
 });
 
 before(async () => {
-  await withDatabase(target, async (db, ObjectId) => {
+  await withDatabase(target, async (prisma) => {
     const now = new Date();
     const project = (societyId, title) => ({
-      societyId: new ObjectId(societyId),
+      societyId,
       title,
       category: "TECHNICAL_PROJECT",
       sanctioningBody: "Integration",
@@ -83,51 +77,41 @@ before(async () => {
       startDate: now,
       status: "ONGOING",
       description: "Integration project",
-      createdAt: now,
-      updatedAt: now,
     });
-    const a = await db
-      .collection("projects")
-      .insertOne(project(societies.A.id, `Project A ${RUN}`));
-    const b = await db
-      .collection("projects")
-      .insertOne(project(societies.B.id, `Project B ${RUN}`));
-    projects = { A: String(a.insertedId), B: String(b.insertedId) };
+    const a = await prisma.project.create({
+      data: project(societies.A.id, `Project A ${RUN}`),
+    });
+    const b = await prisma.project.create({
+      data: project(societies.B.id, `Project B ${RUN}`),
+    });
+    projects = { A: a.id, B: b.id };
 
     const report = (societyId, projectId, title) => ({
-      societyId: new ObjectId(societyId),
-      projectId: new ObjectId(projectId),
+      societyId,
+      projectId,
       title,
       description: "Seeded report",
       type: "general",
       status: "SUBMITTED",
-      createdAt: now,
-      updatedAt: now,
     });
-    const aProject = await db
-      .collection("projectreports")
-      .insertOne(
-        report(societies.A.id, projects.A, `A report on project A ${RUN}`),
-      );
-    const bProject = await db
-      .collection("projectreports")
-      .insertOne(
-        report(societies.B.id, projects.B, `B report on project B ${RUN}`),
-      );
+    const aProject = await prisma.projectReport.create({
+      data: report(societies.A.id, projects.A, `A report on project A ${RUN}`),
+    });
+    const bProject = await prisma.projectReport.create({
+      data: report(societies.B.id, projects.B, `B report on project B ${RUN}`),
+    });
     // Legacy inconsistent data: society B's report attached to society A's project.
-    const legacy = await db
-      .collection("projectreports")
-      .insertOne(
-        report(
-          societies.B.id,
-          projects.A,
-          `LEGACY B report on project A ${RUN}`,
-        ),
-      );
+    const legacy = await prisma.projectReport.create({
+      data: report(
+        societies.B.id,
+        projects.A,
+        `LEGACY B report on project A ${RUN}`,
+      ),
+    });
     seeded = {
-      aProject: String(aProject.insertedId),
-      bProject: String(bProject.insertedId),
-      legacy: String(legacy.insertedId),
+      aProject: aProject.id,
+      bProject: bProject.id,
+      legacy: legacy.id,
     };
   });
 });
