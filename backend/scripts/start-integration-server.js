@@ -5,7 +5,7 @@
  * Isolated integration-test harness for SB-APP.
  *
  * Starts the real Express + Socket.IO application against a disposable
- * in-memory MongoDB, on 127.0.0.1:5057 only, with every background job and
+ * PostgreSQL database cloned from a migrated template, on 127.0.0.1:5057 only, with every background job and
  * outbound HTTP path neutralized. Nothing here touches a persistent database,
  * a public website or any external service, and no application source is
  * modified: the isolation is done from outside, before `src/server.js` loads.
@@ -22,11 +22,13 @@
  *             performs the isolation and runs the application.
  *
  * Environment handling
- *   - The launcher REFUSES to start if MONGODB_URI exists at all (even empty).
- *     It never substitutes a supplied value.
+ *   - The launcher REFUSES to start if DATABASE_URL exists at all (even empty).
+ *     It never substitutes a supplied value. The only database setting it
+ *     reads is TEST_DATABASE_ADMIN_URL (loopback only, see scripts/lib/test-db.js),
+ *     used to create and drop the run's own throw-away database.
  *   - The child receives only an allowlist of OS variables (PATH, TEMP,
  *     USERPROFILE, ...). Everything else is dropped, notably:
- *       MONGODB_URI, JWT_*, ENABLE_CLUSTER, SCHEDULER_LEADER, WEB_CONCURRENCY,
+ *       DATABASE_URL, JWT_*, ENABLE_CLUSTER, SCHEDULER_LEADER, WEB_CONCURRENCY,
  *       FRONTEND_URL, GEMINI_*, EMAIL_*, SMTP_*, PDF_*, BACKUP_*,
  *       UPLOAD*, DB_*, TEST_*, NODE_OPTIONS, NODE_TLS_REJECT_UNAUTHORIZED
  *     so clustering, schedulers, external-service credentials, a custom TLS
@@ -44,13 +46,13 @@ const path = require("path");
 const crypto = require("crypto");
 const { spawn } = require("child_process");
 
+const { createTestDatabase, dropTestDatabase } = require("./lib/test-db");
+
 const BACKEND_ROOT = path.resolve(__dirname, "..");
 const SRC_ROOT = path.join(BACKEND_ROOT, "src");
 const {
   HARNESS_HOST,
   HARNESS_PORT,
-  HARNESS_DB_NAME,
-  MONGOD_VERSION,
   TEST_JWT_SECRET,
   createFixtures,
 } = require("../test/integration/helpers/fixtures");
@@ -105,30 +107,6 @@ function refuse(message) {
   process.exit(64);
 }
 
-function findCachedBinary() {
-  const dir = path.join(os.homedir(), ".cache", "mongodb-binaries");
-  let entries;
-  try {
-    entries = fs.readdirSync(dir);
-  } catch {
-    return null;
-  }
-  const match = entries.find(
-    (name) =>
-      name.startsWith("mongod-") &&
-      name.includes(`-${MONGOD_VERSION}`) &&
-      !/\.(downloading|lock|md5)$/i.test(name),
-  );
-  if (!match) return null;
-  const full = path.join(dir, match);
-  try {
-    if (fs.statSync(full).size < 1024 * 1024) return null; // not a real binary
-  } catch {
-    return null;
-  }
-  return full;
-}
-
 function checkPortFree(port, host) {
   return new Promise((resolve) => {
     const probe = net.createServer();
@@ -138,12 +116,14 @@ function checkPortFree(port, host) {
 }
 
 async function runLauncher() {
-  // 1. Inherited MONGODB_URI is never accepted or replaced.
-  if (Object.keys(process.env).some((k) => k.toUpperCase() === "MONGODB_URI")) {
+  // 1. Inherited DATABASE_URL is never accepted or replaced.
+  if (
+    Object.keys(process.env).some((k) => k.toUpperCase() === "DATABASE_URL")
+  ) {
     refuse(
-      "MONGODB_URI is present in the environment. The harness always creates its own " +
+      "DATABASE_URL is present in the environment. The harness always creates its own " +
         "disposable database and will not silently replace a supplied value. " +
-        "Start it from an environment that does not define MONGODB_URI.",
+        "Start it from an environment that does not define DATABASE_URL.",
     );
   }
 
@@ -154,13 +134,11 @@ async function runLauncher() {
     }
   }
 
-  // 3. The cached binary must exist; the harness never downloads.
-  const binary = findCachedBinary();
-  if (!binary) {
-    refuse(
-      `cached MongoDB ${MONGOD_VERSION} binary not found in ~/.cache/mongodb-binaries. ` +
-        "This harness never downloads binaries.",
-    );
+  // 3. The Postgres admin target must be a loopback address (checked again in the child).
+  try {
+    require("./lib/test-db").adminUrl();
+  } catch (error) {
+    refuse(error.message);
   }
 
   // 4. Port 5057 must be free; another port is never chosen.
@@ -201,13 +179,13 @@ async function runLauncher() {
     }
   }
   childEnv.SBAPP_IT_READY_FILE = resolvedReady;
-  childEnv.SBAPP_IT_MONGOD_BINARY = binary;
+  childEnv.SBAPP_IT_ADMIN_URL = process.env.TEST_DATABASE_ADMIN_URL || "";
   childEnv.SBAPP_IT_MAX_SECONDS = arg("max-seconds") || "900";
 
   const dropped = Object.keys(process.env)
     .filter((k) => !CHILD_ENV_ALLOWLIST.includes(k.toUpperCase()))
     .filter((k) =>
-      /^(MONGO|JWT|ENABLE_CLUSTER|SCHEDULER|WEB_CONCURRENCY|FRONTEND_URL|GEMINI|EMAIL|SMTP|PDF|BACKUP|UPLOAD|DB_|TEST_|NODE_OPTIONS|NODE_TLS|PORT|NODE_ENV)/i.test(
+      /^(DATABASE|JWT|ENABLE_CLUSTER|SCHEDULER|WEB_CONCURRENCY|FRONTEND_URL|GEMINI|EMAIL|SMTP|PDF|BACKUP|UPLOAD|DB_|TEST_|NODE_OPTIONS|NODE_TLS|PORT|NODE_ENV)/i.test(
         k,
       ),
     );
@@ -259,9 +237,7 @@ async function runLauncher() {
 
   child.on("exit", async (code, signal) => {
     // Remove only what this run created: the ready-file and the scratch
-    // directory (which also holds the disposable database files). mongod may
-    // still be releasing those files for a moment after the child exits, so
-    // retry for a while.
+    // directory. A short retry covers a file still being released.
     try {
       fs.rmSync(resolvedReady, { force: true });
     } catch {
@@ -290,14 +266,12 @@ async function runLauncher() {
 
 async function runChild() {
   const readyFile = process.env.SBAPP_IT_READY_FILE;
-  const binaryPath = process.env.SBAPP_IT_MONGOD_BINARY;
   const maxSeconds = Number(process.env.SBAPP_IT_MAX_SECONDS) || 900;
 
   const state = {
-    mongod: null,
+    testDb: null,
     server: null,
     io: null,
-    mongoose: null,
     stopping: null,
     maxTimer: null,
     counters: { blockedHttpRequests: 0, cronSchedules: [] },
@@ -330,11 +304,11 @@ async function runChild() {
         state.server.closeAllConnections();
       }
     });
-    await step("mongoose", async () => {
-      if (state.mongoose) await state.mongoose.disconnect();
+    await step("prisma", async () => {
+      await require(path.join(SRC_ROOT, "config", "prisma")).disconnectDB();
     });
-    await step("mongodb-memory-server", async () => {
-      if (state.mongod) await state.mongod.stop();
+    await step("test database", async () => {
+      if (state.testDb) await dropTestDatabase(state.testDb.name);
     });
     await step("ready-file", async () => {
       if (readyFile) fs.rmSync(readyFile, { force: true });
@@ -381,15 +355,18 @@ async function runChild() {
 
   try {
     // ---- re-validate preconditions inside the child ---------------------
-    if (!readyFile || !binaryPath) {
+    if (!readyFile) {
       return await fail(
         "missing launcher parameters (run through the launcher)",
       );
     }
     if (
-      Object.keys(process.env).some((k) => k.toUpperCase() === "MONGODB_URI")
+      Object.keys(process.env).some((k) => k.toUpperCase() === "DATABASE_URL")
     ) {
-      return await fail("MONGODB_URI leaked into the isolated environment");
+      return await fail("DATABASE_URL leaked into the isolated environment");
+    }
+    if (process.env.SBAPP_IT_ADMIN_URL) {
+      process.env.TEST_DATABASE_ADMIN_URL = process.env.SBAPP_IT_ADMIN_URL;
     }
     if (fs.existsSync(path.join(process.cwd(), ".env"))) {
       return await fail("a .env file exists in the working directory");
@@ -408,58 +385,47 @@ async function runChild() {
     // ---- 2. loopback-only listener, Socket.IO instance capture ----------
     installLoopbackListener(state);
 
-    // ---- 3. disposable MongoDB from the cached binary only --------------
-    const { MongoMemoryServer } = require("mongodb-memory-server");
-    // The database files live inside the launcher-owned scratch directory
-    // (this process's working directory), so the launcher removes them with
-    // it even if this process is killed.
-    const dbPath = path.join(process.cwd(), "mongod-data");
-    fs.mkdirSync(dbPath);
-    state.mongod = await MongoMemoryServer.create({
-      binary: { version: MONGOD_VERSION, systemBinary: binaryPath },
-      instance: { ip: HARNESS_HOST, dbName: HARNESS_DB_NAME, dbPath },
-    });
-    const uri = state.mongod.getUri(HARNESS_DB_NAME);
+    // ---- 3. disposable PostgreSQL database cloned from the migrated template ----
+    state.testDb = await createTestDatabase();
+    const uri = state.testDb.url;
     const parsed = new URL(uri);
-    const dbName = decodeURIComponent(parsed.pathname.replace(/^\//, ""));
-    if (
-      parsed.hostname !== HARNESS_HOST ||
-      !parsed.port ||
-      dbName !== HARNESS_DB_NAME
-    ) {
+    const dbName = state.testDb.name;
+    if (!["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname)) {
       return await fail(
-        "the disposable database is not bound to the expected loopback target",
+        "the disposable database is not bound to a loopback address",
       );
     }
-    log(`disposable database on ${parsed.hostname}:${parsed.port}/${dbName}`);
+    log(
+      `disposable database ${dbName} on ${parsed.hostname}:${parsed.port || 5432}`,
+    );
 
     // Verify the existing safeguard accepts exactly this ephemeral target.
     const dbSafety = require(path.join(SRC_ROOT, "utils", "dbSafety"));
     dbSafety.registerEphemeralTarget(uri);
     const verdict = dbSafety.assertDestructiveTargetAllowed({
       operation: "integration-harness",
-      env: { MONGODB_URI: uri, NODE_ENV: "test" },
+      env: { DATABASE_URL: uri, NODE_ENV: "test" },
     });
     if (!verdict.ephemeral) {
       return await fail("dbSafety did not classify the target as ephemeral");
     }
 
     // ---- 4. load the application (starts connecting and listening) ------
-    process.env.MONGODB_URI = uri;
+    process.env.DATABASE_URL = uri;
     require(path.join(SRC_ROOT, "server.js"));
     // server.js installs its own SIGINT/SIGTERM handlers that call
     // process.exit() after closing only the HTTP server; the harness needs an
-    // ordered shutdown (HTTP + Socket.IO, then MongoDB, then mongod).
+    // ordered shutdown (HTTP + Socket.IO, then the database, then the drop).
     process.removeAllListeners("SIGINT");
     process.removeAllListeners("SIGTERM");
     process.on("SIGINT", () => shutdown("SIGINT", 0));
     process.on("SIGTERM", () => shutdown("SIGTERM", 0));
 
-    state.mongoose = require("mongoose");
+    const prismaModule = require(path.join(SRC_ROOT, "config", "prisma"));
 
     // ---- 5. wait for database + listener --------------------------------
-    await waitFor(
-      () => state.mongoose.connection.readyState === 1,
+    await waitForAsync(
+      () => prismaModule.isDbReady(),
       30_000,
       "database connection",
     );
@@ -485,26 +451,9 @@ async function runChild() {
         "Socket.IO is not attached to the loopback HTTP server",
       );
     }
-    if (state.mongoose.connection.name !== HARNESS_DB_NAME) {
-      return await fail("the application connected to an unexpected database");
-    }
-    if (state.mongoose.connection.host !== HARNESS_HOST) {
-      return await fail("the application connected to a non-loopback host");
-    }
 
     // ---- 6. fixtures ----------------------------------------------------
-    const model = (name) => require(path.join(SRC_ROOT, "models", name));
-    const fixtures = await createFixtures({
-      User: model("User"),
-      Society: model("Society"),
-      Role: model("Role"),
-      Permission: model("Permission"),
-      RolePermission: model("RolePermission"),
-      Appointment: model("Appointment"),
-      Channel: model("Channel"),
-      Conversation: model("Conversation"),
-      ProjectReport: model("ProjectReport"),
-    });
+    const fixtures = await createFixtures(prismaModule.prisma);
 
     // Let the startup scrape (blocked by the stub) settle so the evidence in
     // the ready-file is final.
@@ -527,7 +476,7 @@ async function runChild() {
       baseUrl: `http://${HARNESS_HOST}:${HARNESS_PORT}`,
       database: {
         host: parsed.hostname,
-        port: Number(parsed.port),
+        port: Number(parsed.port || 5432),
         name: dbName,
       },
       startedAt: new Date().toISOString(),
@@ -671,6 +620,15 @@ function installLoopbackListener(state) {
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function waitForAsync(predicate, timeoutMs, what) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await predicate()) return;
+    await sleep(100);
+  }
+  throw new Error(`timed out waiting for ${what}`);
 }
 
 async function waitFor(predicate, timeoutMs, what) {

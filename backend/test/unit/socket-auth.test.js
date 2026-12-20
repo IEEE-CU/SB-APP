@@ -10,13 +10,29 @@ const { test, beforeEach, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
 const jwt = require("jsonwebtoken");
 
-const User = require("../../src/models/User");
+const prismaModule = require("../../src/config/prisma");
 
 const SECRET = "unit-test-secret-not-used-anywhere-else";
-const USER_ID = "64b7f8f2a1b2c3d4e5f60aaa";
+const USER_ID = "6a1f0c52-1b2c-4d4e-8f60-0123456789ab";
 
 let savedSecret;
-let realFindById;
+let realExports;
+const prismaPath = require.resolve("../../src/config/prisma");
+realExports = require.cache[prismaPath].exports;
+// Installed before socketAuth is loaded: it captures `prisma` when required.
+require.cache[prismaPath].exports = {
+  ...realExports,
+  prisma: {
+    user: {
+      findUnique: async ({ where }) => {
+        if (lookupError) throw lookupError;
+        return existingUsers.has(String(where.id))
+          ? { id: where.id, passwordChangedAt: null }
+          : null;
+      },
+    },
+  },
+};
 let existingUsers;
 let lookupError;
 
@@ -25,21 +41,9 @@ beforeEach(() => {
   process.env.JWT_SECRET = SECRET;
   existingUsers = new Set([USER_ID]);
   lookupError = null;
-  realFindById = User.findById;
-  User.findById = (id) => {
-    const query = {
-      select: () => query,
-      lean: async () => {
-        if (lookupError) throw lookupError;
-        return existingUsers.has(String(id)) ? { _id: id } : null;
-      },
-    };
-    return query;
-  };
 });
 
 afterEach(() => {
-  User.findById = realFindById;
   if (savedSecret === undefined) delete process.env.JWT_SECRET;
   else process.env.JWT_SECRET = savedSecret;
 });
@@ -70,7 +74,9 @@ const sign = (payload, options = {}) =>
   jwt.sign(payload, SECRET, { expiresIn: "1h", ...options });
 
 test("a valid token for an existing user is accepted and attached to the socket", async () => {
-  const { socket, error } = await handshake(sign({ id: USER_ID, role: "ADMIN" }));
+  const { socket, error } = await handshake(
+    sign({ id: USER_ID, role: "ADMIN" }),
+  );
 
   assert.equal(error, null);
   assert.equal(socket.user.id, USER_ID);
@@ -109,7 +115,9 @@ test("an expired token is rejected", async () => {
 test("AUD-024: a valid token whose user no longer exists is rejected", async () => {
   existingUsers.clear();
 
-  const { error, socket } = await handshake(sign({ id: USER_ID, role: "OFFICE_BEARER" }));
+  const { error, socket } = await handshake(
+    sign({ id: USER_ID, role: "OFFICE_BEARER" }),
+  );
 
   assert.equal(error.message, "Authentication error: Invalid token");
   assert.equal(socket.user, undefined);

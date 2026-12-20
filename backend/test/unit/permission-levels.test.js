@@ -63,7 +63,7 @@ const resolvedWith = (level, extra = {}) => ({
   ...extra,
 });
 
-async function runRequirePermission(resolved, { user = { _id: "u1" } } = {}) {
+async function runRequirePermission(resolved, { user = { id: "u1" } } = {}) {
   installStubs(resolved);
   const { requirePermission } = freshLoad("../../src/middleware/rbac.js");
   const req = {
@@ -232,9 +232,9 @@ async function runCheckAccess(level) {
   );
   // A self-check: these tests are about level reporting, not cross-user
   // authorization (see access-check-authorization.test.js).
-  const selfId = "64b7f8f2a1b2c3d4e5f6a001";
+  const selfId = "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5fa001";
   const req = {
-    user: { _id: selfId },
+    user: { id: selfId },
     body: { userId: selfId, module: "events", action: "edit" },
     method: "POST",
     originalUrl: "/api/v1/access/check",

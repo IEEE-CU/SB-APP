@@ -25,7 +25,14 @@ const http = require("node:http");
 
 // axios honours proxy environment variables; the fixtures must be reached directly.
 const savedProxyEnv = {};
-for (const name of ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY", "all_proxy"]) {
+for (const name of [
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "http_proxy",
+  "https_proxy",
+  "ALL_PROXY",
+  "all_proxy",
+]) {
   savedProxyEnv[name] = process.env[name];
   delete process.env[name];
 }
@@ -35,14 +42,39 @@ after(() => {
   }
 });
 
-const { scrapeSociety, scrapeAllSocieties } = require("../../src/services/opportunityScraper");
-const { createSafeFetchOptions, isBlockedAddress } = require("../../src/utils/urlSafety");
-const Opportunity = require("../../src/models/Opportunity");
+// The scraper writes through the shared prisma client; here it records the calls instead.
+let persisted;
+const prismaPath = require.resolve("../../src/config/prisma");
+const realPrismaModule = require(prismaPath);
+const fakePrisma = {
+  opportunity: {
+    upsert: async (args) => {
+      persisted.upserts.push(args);
+      return args.create;
+    },
+    deleteMany: async (args) => {
+      persisted.deletes.push(args);
+      return { count: 0 };
+    },
+  },
+};
+require.cache[prismaPath].exports = { ...realPrismaModule, prisma: fakePrisma };
+
+const {
+  scrapeSociety,
+  scrapeAllSocieties,
+} = require("../../src/services/opportunityScraper");
+const {
+  createSafeFetchOptions,
+  isBlockedAddress,
+} = require("../../src/utils/urlSafety");
 const sources = require("../../src/config/opportunitySources");
 
 // Allows exactly 127.0.0.1 (the fixture page) and keeps every other internal range blocked.
-const allowFixtureLoopback = (address) => address !== "127.0.0.1" && isBlockedAddress(address);
-const fixtureFetch = (extra = {}) => createSafeFetchOptions({ isBlocked: allowFixtureLoopback, ...extra });
+const allowFixtureLoopback = (address) =>
+  address !== "127.0.0.1" && isBlockedAddress(address);
+const fixtureFetch = (extra = {}) =>
+  createSafeFetchOptions({ isBlocked: allowFixtureLoopback, ...extra });
 
 const servers = [];
 function listen(handler) {
@@ -103,7 +135,10 @@ const linksOf = (result) => result.items.map((item) => item.link);
 test("only plain http(s) links are kept from a hostile page", async () => {
   const page = await counting(html(HOSTILE_PAGE));
 
-  const result = await scrapeSociety({ society: "CS", url: `${page.base}/page` }, { safeFetch: fixtureFetch() });
+  const result = await scrapeSociety(
+    { society: "CS", url: `${page.base}/page` },
+    { safeFetch: fixtureFetch() },
+  );
 
   assert.equal(result.ok, true, result.error);
   assert.deepEqual(linksOf(result), [
@@ -118,19 +153,32 @@ test("only plain http(s) links are kept from a hostile page", async () => {
 test("titles and the response shape of a successful scrape are unchanged", async () => {
   const page = await counting(html(HOSTILE_PAGE));
 
-  const result = await scrapeSociety({ society: "CS", url: `${page.base}/page` }, { safeFetch: fixtureFetch() });
+  const result = await scrapeSociety(
+    { society: "CS", url: `${page.base}/page` },
+    { safeFetch: fixtureFetch() },
+  );
 
-  assert.deepEqual(Object.keys(result).sort(), ["items", "ok", "society", "sourceUrl"]);
+  assert.deepEqual(Object.keys(result).sort(), [
+    "items",
+    "ok",
+    "society",
+    "sourceUrl",
+  ]);
   assert.equal(result.society, "CS");
   assert.equal(result.items[0].title, "Student Award Scholarship (https)");
 });
 
 test("a page whose every link is unsafe yields no items", async () => {
   const page = await counting(
-    html(`<a href="javascript:1">Award Scholarship one</a><a href="data:text/html,x">Award Scholarship two</a>`),
+    html(
+      `<a href="javascript:1">Award Scholarship one</a><a href="data:text/html,x">Award Scholarship two</a>`,
+    ),
   );
 
-  const result = await scrapeSociety({ society: "CS", url: `${page.base}/page` }, { safeFetch: fixtureFetch() });
+  const result = await scrapeSociety(
+    { society: "CS", url: `${page.base}/page` },
+    { safeFetch: fixtureFetch() },
+  );
 
   assert.equal(result.ok, true);
   assert.deepEqual(result.items, []);
@@ -139,7 +187,9 @@ test("a page whose every link is unsafe yields no items", async () => {
 // ---- the first URL --------------------------------------------------------------------------
 
 test("the production policy refuses internal first URLs and sends NO request", async () => {
-  const internal = await counting(html(`<a href="https://example.test/a">Award Scholarship listing</a>`));
+  const internal = await counting(
+    html(`<a href="https://example.test/a">Award Scholarship listing</a>`),
+  );
   const targets = [
     `${internal.base}/`, // loopback literal
     `http://localhost:${internal.port}/`,
@@ -166,16 +216,33 @@ test("the production policy refuses internal first URLs and sends NO request", a
     assert.match(result.error, /Blocked URL/, url);
     assert.deepEqual(result.items, []);
   }
-  assert.equal(internal.hits, 0, "a blocked URL still reached the internal service");
+  assert.equal(
+    internal.hits,
+    0,
+    "a blocked URL still reached the internal service",
+  );
 });
 
 test("a name that resolves to an internal address is refused when connecting, and sends NO request", async () => {
-  const internal = await counting(html(`<a href="https://example.test/a">Award Scholarship listing</a>`));
+  const internal = await counting(
+    html(`<a href="https://example.test/a">Award Scholarship listing</a>`),
+  );
   const resolve = (hostname, options, callback) =>
-    callback(null, [{ address: hostname === "evil.test" ? "127.0.0.1" : "169.254.169.254", family: 4 }]);
+    callback(null, [
+      {
+        address: hostname === "evil.test" ? "127.0.0.1" : "169.254.169.254",
+        family: 4,
+      },
+    ]);
 
-  for (const url of [`http://evil.test:${internal.port}/`, `http://metadata.test:${internal.port}/`]) {
-    const result = await scrapeSociety({ society: "CS", url }, { safeFetch: createSafeFetchOptions({ resolve }) });
+  for (const url of [
+    `http://evil.test:${internal.port}/`,
+    `http://metadata.test:${internal.port}/`,
+  ]) {
+    const result = await scrapeSociety(
+      { society: "CS", url },
+      { safeFetch: createSafeFetchOptions({ resolve }) },
+    );
 
     assert.equal(result.ok, false, url);
     assert.match(result.error, /internal address/, url);
@@ -186,10 +253,17 @@ test("a name that resolves to an internal address is refused when connecting, an
 // ---- redirects --------------------------------------------------------------------------------
 
 test("positive control: a redirect to an allowed destination is followed", async () => {
-  const target = await counting(html(`<a href="https://example.test/moved">Award Scholarship moved listing</a>`));
+  const target = await counting(
+    html(
+      `<a href="https://example.test/moved">Award Scholarship moved listing</a>`,
+    ),
+  );
   const page = await counting(redirectTo(`${target.base}/new-location`));
 
-  const result = await scrapeSociety({ society: "CS", url: `${page.base}/old` }, { safeFetch: fixtureFetch() });
+  const result = await scrapeSociety(
+    { society: "CS", url: `${page.base}/old` },
+    { safeFetch: fixtureFetch() },
+  );
 
   assert.equal(result.ok, true, result.error);
   assert.equal(target.hits, 1);
@@ -197,9 +271,18 @@ test("positive control: a redirect to an allowed destination is followed", async
 });
 
 test("a redirect to an internal destination is blocked and the internal service receives NO request", async () => {
-  const internal = await counting(html(`<a href="https://example.test/secret">Award Scholarship secret listing</a>`));
+  const internal = await counting(
+    html(
+      `<a href="https://example.test/secret">Award Scholarship secret listing</a>`,
+    ),
+  );
   const fakeDns = (hostname, options, callback) =>
-    callback(null, [{ address: hostname === "metadata.test" ? "169.254.169.254" : "10.0.0.7", family: 4 }]);
+    callback(null, [
+      {
+        address: hostname === "metadata.test" ? "169.254.169.254" : "10.0.0.7",
+        family: 4,
+      },
+    ]);
 
   for (const location of [
     `http://127.0.0.2:${internal.port}/secret`, // another loopback address: not allowed by the fixture policy
@@ -222,14 +305,26 @@ test("a redirect to an internal destination is blocked and the internal service 
     assert.match(result.error, /Blocked URL/, `${location}: ${result.error}`);
     assert.deepEqual(result.items, []);
   }
-  assert.equal(internal.hits, 0, "a blocked redirect still reached the internal service");
+  assert.equal(
+    internal.hits,
+    0,
+    "a blocked redirect still reached the internal service",
+  );
 });
 
 test("a redirect to a non-web scheme yields nothing", async () => {
-  for (const location of ["file:///etc/passwd", "ftp://example.test/x", "javascript:alert(1)", "data:text/html,x"]) {
+  for (const location of [
+    "file:///etc/passwd",
+    "ftp://example.test/x",
+    "javascript:alert(1)",
+    "data:text/html,x",
+  ]) {
     const page = await counting(redirectTo(location));
 
-    const result = await scrapeSociety({ society: "CS", url: `${page.base}/start` }, { safeFetch: fixtureFetch() });
+    const result = await scrapeSociety(
+      { society: "CS", url: `${page.base}/start` },
+      { safeFetch: fixtureFetch() },
+    );
 
     assert.equal(result.ok, false, location);
     assert.deepEqual(result.items, []);
@@ -237,9 +332,14 @@ test("a redirect to a non-web scheme yields nothing", async () => {
 });
 
 test("redirect chains are bounded", async () => {
-  const page = await counting((req, res) => redirectTo(`${page.base}/next${page.hits}`)(req, res));
+  const page = await counting((req, res) =>
+    redirectTo(`${page.base}/next${page.hits}`)(req, res),
+  );
 
-  const result = await scrapeSociety({ society: "CS", url: `${page.base}/start` }, { safeFetch: fixtureFetch() });
+  const result = await scrapeSociety(
+    { society: "CS", url: `${page.base}/start` },
+    { safeFetch: fixtureFetch() },
+  );
 
   assert.equal(result.ok, false);
   assert.ok(page.hits <= 5, `followed ${page.hits} hops`);
@@ -262,23 +362,11 @@ test("an oversized response is refused", async () => {
 
 // ---- persistence ------------------------------------------------------------------------------
 
-const realUpsert = Opportunity.findOneAndUpdate;
-const realDeleteMany = Opportunity.deleteMany;
-let persisted;
 beforeEach(() => {
   persisted = { upserts: [], deletes: [] };
-  Opportunity.findOneAndUpdate = async (filter, doc, options) => {
-    persisted.upserts.push({ filter, doc, options });
-    return doc;
-  };
-  Opportunity.deleteMany = async (filter) => {
-    persisted.deletes.push(filter);
-    return { deletedCount: 0 };
-  };
 });
 after(() => {
-  Opportunity.findOneAndUpdate = realUpsert;
-  Opportunity.deleteMany = realDeleteMany;
+  require.cache[prismaPath].exports = realPrismaModule;
 });
 
 /** Runs scrapeAllSocieties against local fixture sources only (never the real list). */
@@ -292,27 +380,41 @@ async function scrapeLocal(localSources, options) {
   }
 }
 
-test("only safe links reach the database, and the writes are validated", async () => {
+test("only safe links reach the database", async () => {
   const page = await counting(html(HOSTILE_PAGE));
 
-  const results = await scrapeLocal([{ society: "CS", label: "x", url: `${page.base}/page` }], { safeFetch: fixtureFetch() });
+  const results = await scrapeLocal(
+    [{ society: "CS", label: "x", url: `${page.base}/page` }],
+    { safeFetch: fixtureFetch() },
+  );
 
   assert.equal(results[0].ok, true, results[0].error);
   assert.equal(persisted.upserts.length, 4);
-  for (const { doc, options } of persisted.upserts) {
-    assert.match(doc.link, /^https?:\/\//);
-    assert.doesNotMatch(doc.link, /^(javascript|data|file|vbscript|ftp):/i);
-    assert.equal(options.runValidators, true);
+  for (const { create } of persisted.upserts) {
+    assert.match(create.link, /^https?:\/\//);
+    assert.doesNotMatch(create.link, /^(javascript|data|file|vbscript|ftp):/i);
   }
-  assert.deepEqual(persisted.deletes[0].link.$nin, persisted.upserts.map((u) => u.doc.link));
+  assert.deepEqual(
+    persisted.deletes[0].where.link.notIn,
+    persisted.upserts.map((u) => u.create.link),
+  );
 });
 
 test("a failed or blocked scrape persists nothing and removes nothing", async () => {
-  const internal = await counting(html(`<a href="https://example.test/a">Award Scholarship listing</a>`));
-  const unsafeOnly = await counting(html(`<a href="javascript:1">Award Scholarship one</a>`));
+  const internal = await counting(
+    html(`<a href="https://example.test/a">Award Scholarship listing</a>`),
+  );
+  const unsafeOnly = await counting(
+    html(`<a href="javascript:1">Award Scholarship one</a>`),
+  );
 
-  const blocked = await scrapeLocal([{ society: "CS", label: "x", url: `${internal.base}/` }]); // production policy
-  const unsafe = await scrapeLocal([{ society: "WIE", label: "y", url: `${unsafeOnly.base}/` }], { safeFetch: fixtureFetch() });
+  const blocked = await scrapeLocal([
+    { society: "CS", label: "x", url: `${internal.base}/` },
+  ]); // production policy
+  const unsafe = await scrapeLocal(
+    [{ society: "WIE", label: "y", url: `${unsafeOnly.base}/` }],
+    { safeFetch: fixtureFetch() },
+  );
 
   assert.equal(blocked[0].ok, false);
   assert.equal(unsafe[0].ok, true);
@@ -320,16 +422,46 @@ test("a failed or blocked scrape persists nothing and removes nothing", async ()
   assert.equal(internal.hits, 0);
 });
 
-// ---- the model ---------------------------------------------------------------------------------
+// ---- the write rules ----------------------------------------------------------------------------
 
-test("the Opportunity model rejects unsafe links and source URLs", () => {
-  const base = { society: "CS", title: "Student Award", link: "https://example.org/award", sourceUrl: "https://example.org/awards" };
-  assert.equal(new Opportunity(base).validateSync(), undefined);
+test("the Opportunity write rules reject unsafe links and source URLs", () => {
+  const {
+    normalizeWrite,
+    ValidationError,
+  } = require("../../src/db/validation");
+  const base = {
+    society: "CS",
+    title: "Student Award",
+    link: "https://example.org/award",
+    sourceUrl: "https://example.org/awards",
+  };
+  assert.doesNotThrow(() =>
+    normalizeWrite("Opportunity", { ...base }, { isCreate: true }),
+  );
 
-  for (const link of ["javascript:alert(1)", "data:text/html,x", "file:///etc/passwd", "ftp://example.org/x", "https://u:p@example.org/", "not a url", "   "]) {
-    const error = new Opportunity({ ...base, link }).validateSync();
-    assert.ok(error && error.errors.link, `link ${link} was accepted`);
+  for (const link of [
+    "javascript:alert(1)",
+    "data:text/html,x",
+    "file:///etc/passwd",
+    "ftp://example.org/x",
+    "https://u:p@example.org/",
+    "not a url",
+    "   ",
+  ]) {
+    assert.throws(
+      () =>
+        normalizeWrite("Opportunity", { ...base, link }, { isCreate: true }),
+      ValidationError,
+      `link ${link} was accepted`,
+    );
   }
-  const badSource = new Opportunity({ ...base, sourceUrl: "javascript:1" }).validateSync();
-  assert.ok(badSource && badSource.errors.sourceUrl);
+  assert.throws(
+    () =>
+      normalizeWrite(
+        "Opportunity",
+        { ...base, sourceUrl: "javascript:1" },
+        { isCreate: true },
+      ),
+    ValidationError,
+  );
 });
