@@ -5,7 +5,7 @@ const projectRoot = __dirname;
 console.log(" Starting IEEE SB-APP Backend and Frontend servers...\n");
 
 // Spawn Backend Server with In-Memory DB & automatic seeding
-const backend = spawn("npm", ["run", "dev:memory", "-w", "backend"], {
+const backend = spawn("npm", ["run", "dev:temp", "-w", "backend"], {
   cwd: projectRoot,
   shell: true,
   stdio: "inherit",

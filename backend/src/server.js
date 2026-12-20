@@ -78,7 +78,7 @@ function startServer() {
   connectDB().then(async (conn) => {
     if (!conn) return;
 
-    // In dev (esp. the in-memory DB used by `npm run dev:memory`) the
+    // In dev (esp. the disposable DB used by `npm run dev:temp`) the
     // Opportunity collection starts empty every boot, and the daily cron
     // wouldn't fill it until 3am. Seed it once on startup if empty so the
     // Awards & Scholarships page has data immediately.

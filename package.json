@@ -14,7 +14,7 @@
   "scripts": {
     "prepare": "husky",
     "dev": "node start.js",
-    "dev:backend": "npm run dev:memory -w backend",
+    "dev:backend": "npm run dev:temp -w backend",
     "dev:frontend": "npm run dev -w frontend",
     "start": "npm run start -w backend",
     "build": "npm run build -w frontend",
@@ -25,8 +25,8 @@
     "backup": "npm run backup -w backend",
     "restore": "npm run restore -w backend",
     "test:db": "npm run test:db -w backend",
-    "test:memory": "npm run test:memory -w backend",
-    "seed:memory": "npm run seed:memory -w backend",
+    "test:temp": "npm run test:temp -w backend",
+    "seed:temp": "npm run seed:temp -w backend",
     "storage:init": "bash docker/garage/init.sh"
   },
   "devDependencies": {
