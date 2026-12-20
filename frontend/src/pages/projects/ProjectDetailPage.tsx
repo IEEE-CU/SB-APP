@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   Building2,
@@ -10,11 +10,13 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { projectService } from "@/services/projects";
+import { useProjectList, useProjectDetail } from "@/queries/lists";
+import { detailView, resolveTargetId } from "@/queries/detailView";
+import { useCachedRow } from "@/queries/useSeed";
+import { useWrite } from "@/queries/useWrite";
+import type { Project } from "@/types/models";
 import { Badge, Button, ConfirmModal } from "@/components/ui";
-import {
-  DetailPageLayout,
-  classifyLoadError,
-} from "@/components/layout/PageLayouts";
+import { DetailPageLayout } from "@/components/layout/PageLayouts";
 import PermissionGate from "@/components/PermissionGate";
 import { useBreadcrumbLabel } from "@/store/breadcrumbStore";
 import { slugify } from "@/utils/slug";
@@ -26,64 +28,48 @@ import {
   statusBadgeVariant,
 } from "@/lib/format";
 import { safeExternalUrl } from "@/lib/safeUrl";
-import type { Project } from "@/types/models";
 
 export default function ProjectDetailPage() {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
 
-  const [project, setProject] = useState<Project | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadStatus, setLoadStatus] = useState<
-    "ready" | "not-found" | "forbidden" | "error"
-  >("ready");
-  const [error, setError] = useState<string | null>(null);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
+  const matches = (p: Project, s: string) =>
+    p.id === s || slugify(p.title) === s || p.slug === s;
+  // A row in any cached list (the one the user just clicked in) skips the wait for the 100-row list.
+  const cached = useCachedRow<Project>(
+    "projects",
+    (p) => !!slug && matches(p, slug),
+    slug,
+  );
+  const list = useProjectList(1, 100, { enabled: !cached });
+  const detail = useProjectDetail(
+    resolveTargetId(slug, list, matches, cached),
+    cached,
+  );
+  const {
+    item: project,
+    loading,
+    status: loadStatus,
+    error,
+    reload: loadProject,
+  } = detailView(slug, list, detail, "Failed to load project.", {
+    listNeeded: !cached,
+  });
   useBreadcrumbLabel(slug, project?.title, "Project");
-
-  const loadProject = useCallback(async () => {
-    if (!slug) {
-      setLoadStatus("not-found");
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    setLoadStatus("ready");
-    try {
-      const listRes = await projectService.getProjects(1, 100);
-      const found = listRes.data.data.find(
-        (p) => p.id === slug || slugify(p.title) === slug || p.slug === slug,
-      );
-      const targetId = found ? found.id : slug;
-      const res = await projectService.getProject(targetId);
-      if (!res.data.data) {
-        setProject(null);
-        setLoadStatus("not-found");
-        return;
-      }
-      setProject(res.data.data);
-    } catch (err) {
-      const classified = classifyLoadError(err, "Failed to load project.");
-      setLoadStatus(classified.status);
-      setError(classified.message);
-      setProject(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [slug]);
-
-  useEffect(() => {
-    void loadProject();
-  }, [loadProject]);
+  const remove = useWrite(
+    "projects",
+    (id: string) => projectService.deleteProject(id),
+    { leavesPage: true },
+  );
 
   const handleDelete = async () => {
     if (!project) return;
     setDeleting(true);
     try {
-      await projectService.deleteProject(project.id);
+      await remove.mutateAsync(project.id);
       toast.success("Project deleted");
       setConfirmDeleteOpen(false);
       void navigate("/projects");

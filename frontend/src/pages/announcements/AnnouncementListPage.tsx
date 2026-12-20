@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState, useMemo } from "react";
+import { useAnnouncementList } from "@/queries/lists";
+import { announcementService } from "@/services/announcements";
+import { usePrefetchDetail } from "@/queries/useSeed";
+import { listView } from "@/queries/listView";
 import { useNavigate } from "react-router-dom";
 import { AlertCircle, Bell, Plus } from "lucide-react";
-import { announcementService } from "@/services/announcements";
 import {
   Badge,
   Button,
@@ -15,14 +18,8 @@ import type { Column } from "@/components/ui/DataTable";
 import PermissionGate from "@/components/PermissionGate";
 import { usePagination } from "@/hooks/usePagination";
 import { slugify } from "@/utils/slug";
-import {
-  extractServerError,
-  formatDate,
-  formatStatus,
-  statusBadgeVariant,
-} from "@/lib/format";
+import { formatDate, formatStatus, statusBadgeVariant } from "@/lib/format";
 import type { Announcement } from "@/types/models";
-import type { PaginationMeta } from "@/types/api";
 
 const PRIORITIES = [
   { value: "all", label: "All" },
@@ -32,49 +29,26 @@ const PRIORITIES = [
 ] as const;
 
 export default function AnnouncementListPage() {
-  const [data, setData] = useState<Announcement[]>([]);
-  const [allData, setAllData] = useState<Announcement[]>([]);
   const [selectedPriority, setSelectedPriority] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [meta, setMeta] = useState<PaginationMeta>({
-    page: 1,
-    limit: 20,
-    totalItems: 0,
-    totalPages: 1,
-  });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
 
   const { page, limit, goToPage } = usePagination();
   const navigate = useNavigate();
 
-  const loadAnnouncements = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await announcementService.getAnnouncements(page, limit);
-      const list = res.data.data || [];
-      setAllData(list);
-      setMeta(
-        res.data.meta ?? {
-          page,
-          limit,
-          totalItems: list.length,
-          totalPages: 1,
-        },
-      );
-    } catch (err) {
-      setError(extractServerError(err, "Failed to load announcements."));
-    } finally {
-      setLoading(false);
-    }
-  }, [page, limit]);
+  const listQuery = useAnnouncementList(page, limit);
+  const warm = usePrefetchDetail("announcements", (id, signal) =>
+    announcementService.getAnnouncement(id, signal).then((res) => res.data),
+  );
+  const {
+    rows: allData,
+    meta,
+    loading,
+    stale,
+    error,
+    reload,
+  } = listView(listQuery, page, limit, "Failed to load announcements.");
 
-  useEffect(() => {
-    void loadAnnouncements();
-  }, [loadAnnouncements]);
-
-  useEffect(() => {
+  const data = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const filtered = allData.filter((a) => {
       const matchesPriority =
@@ -87,7 +61,7 @@ export default function AnnouncementListPage() {
         a.title.toLowerCase().includes(q) || body.toLowerCase().includes(q)
       );
     });
-    setData(filtered);
+    return filtered;
   }, [allData, selectedPriority, searchQuery]);
 
   const columns: Column[] = [
@@ -177,7 +151,7 @@ export default function AnnouncementListPage() {
             <AlertCircle size={15} />
             <span>{error}</span>
           </div>
-          <Button variant="secondary" size="sm" onClick={loadAnnouncements}>
+          <Button variant="secondary" size="sm" onClick={reload}>
             Retry
           </Button>
         </div>
@@ -186,6 +160,8 @@ export default function AnnouncementListPage() {
           columns={columns}
           data={data}
           loading={loading}
+          stale={stale}
+          onRowHover={(item: { id: string }) => warm(item.id)}
           onRowClick={(item: Announcement) =>
             navigate(`/announcements/${slugify(item.title)}`)
           }

@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Calendar, CheckCircle, MapPin, Tag, Users } from "lucide-react";
 import toast from "react-hot-toast";
 import { eventService } from "@/services/events";
+import { useEventList, useEventDetail } from "@/queries/lists";
+import { detailView, resolveTargetId } from "@/queries/detailView";
+import { useCachedRow } from "@/queries/useSeed";
+import { useWrite } from "@/queries/useWrite";
+import type { Event } from "@/types/models";
 import { Badge, Button, ConfirmModal, EmptyState } from "@/components/ui";
-import {
-  DetailPageLayout,
-  classifyLoadError,
-} from "@/components/layout/PageLayouts";
+import { DetailPageLayout } from "@/components/layout/PageLayouts";
 import PermissionGate from "@/components/PermissionGate";
 import { useBreadcrumbLabel } from "@/store/breadcrumbStore";
 import { slugify } from "@/utils/slug";
@@ -18,66 +20,52 @@ import {
   formatStatus,
   statusBadgeVariant,
 } from "@/lib/format";
-import type { Event } from "@/types/models";
 
 export default function EventDetailPage() {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
 
-  const [event, setEvent] = useState<Event | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadStatus, setLoadStatus] = useState<
-    "ready" | "not-found" | "forbidden" | "error"
-  >("ready");
-  const [error, setError] = useState<string | null>(null);
-  const [registering, setRegistering] = useState(false);
   const [isRegistered, setIsRegistered] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
+  const matches = (e: Event, s: string) =>
+    e.id === s || slugify(e.title) === s || e.slug === s;
+  // A row in any cached list (the one the user just clicked in) skips the wait for the 100-row list.
+  const cached = useCachedRow<Event>(
+    "events",
+    (e) => !!slug && matches(e, slug),
+    slug,
+  );
+  const list = useEventList(1, 100, { enabled: !cached });
+  const detail = useEventDetail(
+    resolveTargetId(slug, list, matches, cached),
+    cached,
+  );
+  const {
+    item: event,
+    loading,
+    status: loadStatus,
+    error,
+    reload: loadEvent,
+  } = detailView(slug, list, detail, "Failed to load event.", {
+    listNeeded: !cached,
+  });
   useBreadcrumbLabel(slug, event?.title, "Event");
-
-  const loadEvent = useCallback(async () => {
-    if (!slug) {
-      setLoadStatus("not-found");
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    setLoadStatus("ready");
-    try {
-      const listRes = await eventService.getEvents(1, 100);
-      const found = listRes.data.data.find(
-        (e) => e.id === slug || slugify(e.title) === slug || e.slug === slug,
-      );
-      const targetId = found ? found.id : slug;
-      const res = await eventService.getEvent(targetId);
-      if (!res.data.data) {
-        setEvent(null);
-        setLoadStatus("not-found");
-        return;
-      }
-      setEvent(res.data.data);
-    } catch (err) {
-      const classified = classifyLoadError(err, "Failed to load event.");
-      setLoadStatus(classified.status);
-      setError(classified.message);
-      setEvent(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [slug]);
-
-  useEffect(() => {
-    void loadEvent();
-  }, [loadEvent]);
+  const register = useWrite("events", (id: string) =>
+    eventService.registerEvent(id),
+  );
+  const registering = register.isPending;
+  const remove = useWrite(
+    "events",
+    (id: string) => eventService.deleteEvent(id),
+    { leavesPage: true },
+  );
 
   const handleRegister = async () => {
     if (!event || isRegistered) return;
-    setRegistering(true);
     try {
-      await eventService.registerEvent(event.id);
+      await register.mutateAsync(event.id);
       setIsRegistered(true);
       toast.success("Registered for event");
     } catch (err: unknown) {
@@ -94,8 +82,6 @@ export default function EventDetailPage() {
       } else {
         toast.error(msg);
       }
-    } finally {
-      setRegistering(false);
     }
   };
 
@@ -103,7 +89,7 @@ export default function EventDetailPage() {
     if (!event) return;
     setDeleting(true);
     try {
-      await eventService.deleteEvent(event.id);
+      await remove.mutateAsync(event.id);
       toast.success("Event deleted");
       setConfirmDeleteOpen(false);
       void navigate("/events");

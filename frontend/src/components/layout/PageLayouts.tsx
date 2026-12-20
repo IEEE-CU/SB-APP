@@ -12,21 +12,11 @@ import {
   LoadingSpinner,
   PageHeader,
 } from "@/components/ui";
-import { extractServerError } from "@/lib/format";
 
 export type PageLoadStatus =
   "ready" | "loading" | "not-found" | "forbidden" | "error";
 
-export function classifyLoadError(
-  err: unknown,
-  fallbackMessage: string,
-): { status: "not-found" | "forbidden" | "error"; message: string } {
-  const status = (err as { response?: { status?: number } })?.response?.status;
-  const message = extractServerError(err, fallbackMessage);
-  if (status === 403) return { status: "forbidden", message };
-  if (status === 404) return { status: "not-found", message };
-  return { status: "error", message };
-}
+export { classifyLoadError } from "@/lib/format";
 
 interface BackLinkProps {
   backTo?: string;

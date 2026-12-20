@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { showsLoadError } from "@/lib/queryErrors";
 import { useParams } from "react-router-dom";
-import { userService } from "@/services/users";
+import { useUserDetail, useUserRoles } from "@/queries/lists";
 import { Badge } from "@/components/ui";
 import {
   DetailPageLayout,
@@ -8,56 +8,27 @@ import {
 } from "@/components/layout/PageLayouts";
 import { useBreadcrumbLabel } from "@/store/breadcrumbStore";
 import { extractSocietyName, formatDate } from "@/lib/format";
-import type { PopulatedSocietyRef, User } from "@/types/models";
+import type { PopulatedSocietyRef } from "@/types/models";
 
 export default function UserDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const [user, setUser] = useState<User | null>(null);
-  const [roleKey, setRoleKey] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadStatus, setLoadStatus] = useState<
-    "ready" | "not-found" | "forbidden" | "error"
-  >("ready");
-  const [error, setError] = useState<string | null>(null);
+  const detail = useUserDetail(id);
+  // The assigned-role list is optional garnish: if it fails the page still renders.
+  const roleList = useUserRoles({ enabled: !!id });
+  const user = detail.data?.data ?? null;
+  const roleKey =
+    roleList.data?.data?.find((item) => item.id === id)?.roleKey || null;
+  const classified = !id
+    ? { status: "not-found" as const, message: "" }
+    : showsLoadError(detail)
+      ? classifyLoadError(detail.error, "Failed to load user details.")
+      : null;
+  const loadStatus = classified?.status ?? "ready";
+  const error = classified?.message ?? null;
+  const loading = !!id && detail.isLoading;
+  const loadUser = () => void detail.refetch();
 
   useBreadcrumbLabel(id, user?.name, "User");
-
-  const loadUser = useCallback(async () => {
-    if (!id) {
-      setLoadStatus("not-found");
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    setLoadStatus("ready");
-    try {
-      const [userRes, rolesRes] = await Promise.all([
-        userService.getUser(id),
-        userService.getUserRoles().catch(() => null),
-      ]);
-      const u = userRes.data.data;
-      if (!u) {
-        setUser(null);
-        setLoadStatus("not-found");
-        return;
-      }
-      setUser(u);
-      const match = rolesRes?.data?.data?.find((item) => item.id === id);
-      setRoleKey(match?.roleKey || null);
-    } catch (err) {
-      const classified = classifyLoadError(err, "Failed to load user details.");
-      setLoadStatus(classified.status);
-      setError(classified.message);
-      setUser(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [id]);
-
-  useEffect(() => {
-    void loadUser();
-  }, [loadUser]);
 
   const societyLabel = user
     ? extractSocietyName(user.societyId as unknown as PopulatedSocietyRef)

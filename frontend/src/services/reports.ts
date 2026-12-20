@@ -12,11 +12,13 @@ export interface SaveReportPayload {
 }
 
 export const reportService = {
-  getReports: (page = 1, limit = 20) =>
+  getReports: (page = 1, limit = 20, signal?: AbortSignal) =>
     api.get<PaginatedResponse<Report>>("/reports", {
       params: { page, limit },
+      signal,
     }),
-  getReport: (id: string) => api.get<ApiResponse<Report>>(`/reports/${id}`),
+  getReport: (id: string, signal?: AbortSignal) =>
+    api.get<ApiResponse<Report>>(`/reports/${id}`, { signal }),
   createReport: (data: SaveReportPayload) =>
     api.post<ApiResponse<Report>>("/reports", toReportPayload(data)),
   updateReport: (id: string, data: Partial<SaveReportPayload>) =>

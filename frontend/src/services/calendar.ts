@@ -4,13 +4,19 @@ import type { UnifiedCalendarEvent } from "@/types/models";
 import { activeSocietyId } from "@/lib/backendPayload";
 
 export const calendarService = {
-  getUnifiedEvents: (start?: string, end?: string, societyId?: string) =>
+  getUnifiedEvents: (
+    start?: string,
+    end?: string,
+    societyId?: string,
+    signal?: AbortSignal,
+  ) =>
     api.get<ApiResponse<UnifiedCalendarEvent[]>>("/calendar/unified", {
       params: {
         start,
         end,
         societyId,
       },
+      signal,
     }),
 
   createEvent: (data: {

@@ -1,14 +1,15 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import DOMPurify from "dompurify";
 import { Calendar, Users } from "lucide-react";
 import toast from "react-hot-toast";
 import { announcementService } from "@/services/announcements";
+import { useAnnouncementList, useAnnouncementDetail } from "@/queries/lists";
+import { detailView, resolveTargetId } from "@/queries/detailView";
+import { useCachedRow } from "@/queries/useSeed";
+import { useWrite } from "@/queries/useWrite";
 import { Badge, Button, ConfirmModal } from "@/components/ui";
-import {
-  DetailPageLayout,
-  classifyLoadError,
-} from "@/components/layout/PageLayouts";
+import { DetailPageLayout } from "@/components/layout/PageLayouts";
 import PermissionGate from "@/components/PermissionGate";
 import { useBreadcrumbLabel } from "@/store/breadcrumbStore";
 import { slugify } from "@/utils/slug";
@@ -25,58 +26,43 @@ export default function AnnouncementDetailPage() {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
 
-  const [announcement, setAnnouncement] = useState<Announcement | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadStatus, setLoadStatus] = useState<
-    "ready" | "not-found" | "forbidden" | "error"
-  >("ready");
-  const [error, setError] = useState<string | null>(null);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
+  const matches = (a: Announcement, s: string) =>
+    a.id === s || slugify(a.title) === s;
+  // A row in any cached list (the one the user just clicked in) skips the wait for the 100-row list.
+  const cached = useCachedRow<Announcement>(
+    "announcements",
+    (a) => !!slug && matches(a, slug),
+    slug,
+  );
+  const list = useAnnouncementList(1, 100, { enabled: !cached });
+  const detail = useAnnouncementDetail(
+    resolveTargetId(slug, list, matches, cached),
+    cached,
+  );
+  const {
+    item: announcement,
+    loading,
+    status: loadStatus,
+    error,
+    reload: loadAnnouncement,
+  } = detailView(slug, list, detail, "Failed to load announcement.", {
+    listNeeded: !cached,
+  });
   useBreadcrumbLabel(slug, announcement?.title, "Announcement");
-
-  const loadAnnouncement = useCallback(async () => {
-    if (!slug) {
-      setLoadStatus("not-found");
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    setLoadStatus("ready");
-    try {
-      const listRes = await announcementService.getAnnouncements(1, 100);
-      const found = listRes.data.data.find(
-        (a) => a.id === slug || slugify(a.title) === slug,
-      );
-      const targetId = found ? found.id : slug;
-      const res = await announcementService.getAnnouncement(targetId);
-      if (!res.data.data) {
-        setAnnouncement(null);
-        setLoadStatus("not-found");
-        return;
-      }
-      setAnnouncement(res.data.data);
-    } catch (err) {
-      const classified = classifyLoadError(err, "Failed to load announcement.");
-      setLoadStatus(classified.status);
-      setError(classified.message);
-      setAnnouncement(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [slug]);
-
-  useEffect(() => {
-    void loadAnnouncement();
-  }, [loadAnnouncement]);
+  const remove = useWrite(
+    "announcements",
+    (id: string) => announcementService.deleteAnnouncement(id),
+    { leavesPage: true },
+  );
 
   const handleDelete = async () => {
     if (!announcement) return;
     setDeleting(true);
     try {
-      await announcementService.deleteAnnouncement(announcement.id);
+      await remove.mutateAsync(announcement.id);
       toast.success("Announcement deleted");
       setConfirmDeleteOpen(false);
       void navigate("/announcements");

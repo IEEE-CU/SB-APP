@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { showsLoadError } from "@/lib/queryErrors";
+import { useMemo, useState } from "react";
 import {
   AlertCircle,
   Building2,
@@ -29,7 +30,12 @@ import type { Column } from "@/components/ui/DataTable";
 import type { BadgeVariant } from "@/components/ui/Badge";
 import { classifyLoadError } from "@/components/layout/PageLayouts";
 import { appointmentService, type Appointment } from "@/services/appointments";
-import { userService, type RoleDefinition } from "@/services/users";
+import {
+  useAppointments,
+  useRoleDefinitions,
+  useUserList,
+} from "@/queries/lists";
+import { useWrite } from "@/queries/useWrite";
 import { useHeldSocieties } from "@/hooks/useHeldSocieties";
 import { usePermissions } from "@/hooks/usePermissions";
 import { extractServerError, formatDate } from "@/lib/format";
@@ -84,12 +90,6 @@ export default function OfficersPage() {
   const canApproveOrEnd =
     isSuperAdmin || userRole.toLowerCase() === "society_faculty_advisor";
 
-  const [appointments, setAppointments] = useState<Appointment[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadStatus, setLoadStatus] = useState<"ready" | "forbidden" | "error">(
-    "ready",
-  );
-  const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -99,10 +99,6 @@ export default function OfficersPage() {
 
   // Report officer modal state
   const [modalOpen, setModalOpen] = useState(false);
-  const [users, setUsers] = useState<User[]>([]);
-  const [usersAllowed, setUsersAllowed] = useState(true);
-  const [roles, setRoles] = useState<RoleDefinition[]>([]);
-  const [rolesAllowed, setRolesAllowed] = useState(true);
 
   const [selectedUnitId, setSelectedUnitId] = useState<string>(
     activeSocietyId || defaultSocietyId,
@@ -118,49 +114,48 @@ export default function OfficersPage() {
   }>({});
   const [formError, setFormError] = useState<string | null>(null);
 
-  const fetchAppointments = useCallback(async () => {
-    if (!canView) {
-      setLoading(false);
-      return;
-    }
-    try {
-      setLoading(true);
-      setError(null);
-      setLoadStatus("ready");
-      const res = await appointmentService.list(activeSocietyId);
-      setAppointments(res.data?.data || []);
-    } catch (err) {
-      const classified = classifyLoadError(err, "Failed to load officers.");
-      setLoadStatus(classified.status === "forbidden" ? "forbidden" : "error");
-      setError(classified.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [activeSocietyId, canView]);
+  const appointmentsQuery = useAppointments(activeSocietyId, {
+    enabled: canView,
+  });
+  const appointments = useMemo<Appointment[]>(
+    () => appointmentsQuery.data?.data ?? [],
+    [appointmentsQuery.data],
+  );
+  const loading = canView && appointmentsQuery.isLoading;
+  const loadError = showsLoadError(appointmentsQuery)
+    ? classifyLoadError(appointmentsQuery.error, "Failed to load officers.")
+    : null;
+  const loadStatus: "ready" | "forbidden" | "error" = loadError
+    ? loadError.status === "forbidden"
+      ? "forbidden"
+      : "error"
+    : "ready";
+  const error = loadError?.message ?? null;
+  const fetchAppointments = () => void appointmentsQuery.refetch();
 
-  useEffect(() => {
-    void fetchAppointments();
-  }, [fetchAppointments]);
+  // Form options load only while the report modal is open.
+  const usersQuery = useUserList(1, 100, { enabled: modalOpen });
+  const rolesQuery = useRoleDefinitions(100, { enabled: modalOpen });
+  const users = useMemo<User[]>(
+    () => usersQuery.data?.data ?? [],
+    [usersQuery.data],
+  );
+  const roles = useMemo(() => rolesQuery.data?.data ?? [], [rolesQuery.data]);
+  const usersAllowed = !showsLoadError(usersQuery);
+  const rolesAllowed = !showsLoadError(rolesQuery);
 
-  const loadFormOptions = useCallback(async () => {
-    try {
-      const res = await userService.getUsers(1, 100);
-      setUsers(res.data?.data || []);
-      setUsersAllowed(true);
-    } catch {
-      setUsers([]);
-      setUsersAllowed(false);
-    }
-
-    try {
-      const res = await userService.getRoles(100);
-      setRoles(res.data?.data || []);
-      setRolesAllowed(true);
-    } catch {
-      setRoles([]);
-      setRolesAllowed(false);
-    }
-  }, []);
+  const propose = useWrite(
+    "appointments",
+    (data: Parameters<typeof appointmentService.propose>[0]) =>
+      appointmentService.propose(data),
+  );
+  const changeStatus = useWrite(
+    "appointments",
+    ({ id, action }: { id: string; action: "approve" | "end" }) =>
+      action === "approve"
+        ? appointmentService.approve(id)
+        : appointmentService.end(id),
+  );
 
   const openReportModal = () => {
     setSelectedUnitId(activeSocietyId || defaultSocietyId);
@@ -171,7 +166,6 @@ export default function OfficersPage() {
     setFieldErrors({});
     setFormError(null);
     setModalOpen(true);
-    void loadFormOptions();
   };
 
   const targetSocietyId = activeSocietyId || selectedUnitId || null;
@@ -198,7 +192,7 @@ export default function OfficersPage() {
       setSubmitting(true);
       setFieldErrors({});
       setFormError(null);
-      await appointmentService.propose({
+      await propose.mutateAsync({
         userId: userId.trim(),
         role: role.trim(),
         societyId: targetSocietyId,
@@ -207,7 +201,6 @@ export default function OfficersPage() {
       });
       toast.success("Officer appointment reported");
       setModalOpen(false);
-      await fetchAppointments();
     } catch (err) {
       setFormError(extractServerError(err, "Failed to report officer"));
     } finally {
@@ -220,14 +213,13 @@ export default function OfficersPage() {
       setBusyId(id);
       setActionError(null);
       if (action === "approve") {
-        await appointmentService.approve(id);
+        await changeStatus.mutateAsync({ id, action });
         toast.success("Appointment approved");
       } else {
-        await appointmentService.end(id);
+        await changeStatus.mutateAsync({ id, action });
         toast.success("Appointment ended");
         setConfirmEndItem(null);
       }
-      await fetchAppointments();
     } catch (err) {
       setActionError(
         extractServerError(err, `Failed to ${action} appointment`),

@@ -7,9 +7,13 @@ import type {
 } from "@/types/models";
 
 export const eventService = {
-  getEvents: (page = 1, limit = 20) =>
-    api.get<PaginatedResponse<Event>>("/events", { params: { page, limit } }),
-  getEvent: (id: string) => api.get<ApiResponse<Event>>(`/events/${id}`),
+  getEvents: (page = 1, limit = 20, signal?: AbortSignal) =>
+    api.get<PaginatedResponse<Event>>("/events", {
+      params: { page, limit },
+      signal,
+    }),
+  getEvent: (id: string, signal?: AbortSignal) =>
+    api.get<ApiResponse<Event>>(`/events/${id}`, { signal }),
   createEvent: (data: CreateEventPayload) =>
     api.post<ApiResponse<Event>>("/events", data),
   updateEvent: (id: string, data: UpdateEventPayload) =>

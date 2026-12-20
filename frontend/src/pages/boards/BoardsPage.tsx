@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AlertCircle, LayoutGrid, Plus } from "lucide-react";
-import { channelsService } from "@/services/channels";
+import { useChannels } from "@/queries/channels";
 import { useSocietyStore } from "@/store/societyStore";
 import {
   Button,
@@ -18,34 +18,19 @@ import type { Channel } from "@/types/models";
 export default function BoardsPage() {
   const { activeSocietyId } = useSocietyStore();
   const navigate = useNavigate();
-  const [boards, setBoards] = useState<Channel[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
 
-  const fetchBoards = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const res = await channelsService.getChannels(
-        activeSocietyId || undefined,
-      );
-      const list = (res.data?.data || []).filter((c) => c.type === "board");
-      setBoards(list);
-    } catch (err) {
-      setBoards([]);
-      setError(extractServerError(err, "Failed to load boards."));
-    } finally {
-      setLoading(false);
-    }
-  }, [activeSocietyId]);
-
-  useEffect(() => {
-    void fetchBoards();
-    const onCreated = () => fetchBoards();
-    window.addEventListener("channel-created", onCreated);
-    return () => window.removeEventListener("channel-created", onCreated);
-  }, [fetchBoards]);
+  const channelsQuery = useChannels(activeSocietyId);
+  const boards = (channelsQuery.data?.data ?? []).filter(
+    (c) => c.type === "board",
+  );
+  const loading = channelsQuery.isLoading;
+  // A refresh that fails while boards are on screen keeps them (a toast explains).
+  const error =
+    channelsQuery.isError && !channelsQuery.data
+      ? extractServerError(channelsQuery.error, "Failed to load boards.")
+      : null;
+  const fetchBoards = () => void channelsQuery.refetch();
 
   const columns: Column[] = [
     {
@@ -126,9 +111,6 @@ export default function BoardsPage() {
         isOpen={isCreateOpen}
         defaultType="board"
         onClose={() => setIsCreateOpen(false)}
-        onSuccess={() => {
-          window.dispatchEvent(new Event("channel-created"));
-        }}
       />
     </div>
   );

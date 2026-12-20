@@ -13,6 +13,13 @@ import {
   Send,
 } from "lucide-react";
 import { channelsService } from "@/services/channels";
+import {
+  fetchQueryRetryingCancelled,
+  queryClient,
+  queryKey,
+  staleTimeFor,
+} from "@/lib/queryClient";
+import { currentScope } from "@/queries/useScope";
 import { activeSocietyId as getActiveSocietyId } from "@/lib/backendPayload";
 import { conversationsService } from "@/services/conversations";
 import { userService } from "@/services/users";
@@ -131,14 +138,29 @@ export default function CommunityPage() {
   const initData = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
+    const startedWith = useAuthStore.getState().token;
     try {
       const [chanRes, convRes] = await Promise.all([
-        channelsService.getChannels(activeSocietyId || undefined),
+        // through the query cache: the sidebar reads the same list, so this is one request
+        fetchQueryRetryingCancelled(
+          queryClient,
+          {
+            queryKey: queryKey(
+              "channels",
+              currentScope(),
+              activeSocietyId ?? "",
+            ),
+            queryFn: ({ signal }) =>
+              channelsService
+                .getChannels(activeSocietyId || undefined, signal)
+                .then((r) => r.data),
+            staleTime: staleTimeFor("channels"),
+          },
+          () => useAuthStore.getState().token === startedWith,
+        ),
         conversationsService.getConversations(),
       ]);
-      const chanList = Array.isArray(chanRes.data.data)
-        ? chanRes.data.data
-        : [];
+      const chanList = Array.isArray(chanRes.data) ? chanRes.data : [];
       const chatOnly = chanList.filter((c) => (c.type ?? "chat") === "chat");
       setChannels(chatOnly);
 
@@ -1158,7 +1180,6 @@ export default function CommunityPage() {
             setSelectedConversation(null);
             setMobileShowChat(true);
           }
-          window.dispatchEvent(new Event("channel-created"));
           toast.success("Channel created");
         }}
       />

@@ -5,7 +5,11 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import toast from "react-hot-toast";
-import { societyService } from "@/services/societies";
+import { societyService, type SaveSocietyPayload } from "@/services/societies";
+import { useWrite } from "@/queries/useWrite";
+import { loadRecordForEdit } from "@/queries/editLoad";
+import { currentScope } from "@/queries/useScope";
+import { queryClient } from "@/lib/queryClient";
 import { CreateLayout, Input, SelectChip, Textarea } from "@/components/ui";
 import { classifyLoadError } from "@/components/layout/PageLayouts";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -44,6 +48,13 @@ export default function SocietyFormPage() {
   >("ready");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const saveSociety = useWrite(
+    "societies",
+    async (v: { id?: string; body: SaveSocietyPayload }) => {
+      if (v.id) return societyService.updateSociety(v.id, v.body);
+      return societyService.createSociety(v.body);
+    },
+  );
   const [serverError, setServerError] = useState<string | null>(null);
   const [societyId, setSocietyId] = useState<string | null>(null);
   const [societyName, setSocietyName] = useState<string | null>(null);
@@ -87,18 +98,23 @@ export default function SocietyFormPage() {
     setLoadError(null);
     setLoadStatus("ready");
     try {
-      const res = await societyService.getSocieties(1, 100, true);
-      const found = res.data.data.find(
-        (s) =>
-          s.id === targetIdentifier ||
-          slugify(s.shortName || s.name) === targetIdentifier ||
-          slugify(s.name) === targetIdentifier,
-      );
-      const resolvedId = found ? found.id : targetIdentifier;
+      const { id: resolvedId, record: s } = await loadRecordForEdit({
+        client: queryClient,
+        resource: "societies",
+        scope: currentScope(),
+        slug: targetIdentifier,
+        listLimit: 100,
+        listExtra: [true],
+        fetchList: (signal) =>
+          societyService.getSocieties(1, 100, true, signal).then((r) => r.data),
+        fetchDetail: (id, signal) =>
+          societyService.getSociety(id, signal).then((r) => r.data),
+        match: (s, slug) =>
+          s.id === slug ||
+          slugify(s.shortName || s.name) === slug ||
+          slugify(s.name) === slug,
+      });
       setSocietyId(resolvedId);
-
-      const detailRes = await societyService.getSociety(resolvedId);
-      const s = detailRes.data.data;
       if (!s) {
         setLoadStatus("not-found");
         return;
@@ -129,20 +145,25 @@ export default function SocietyFormPage() {
     setSubmitting(true);
     try {
       if (isEdit && societyId) {
-        await societyService.updateSociety(societyId, {
-          name: data.name,
-          type: data.type,
-          budget: data.budget,
-          description: data.description || "",
+        await saveSociety.mutateAsync({
+          id: societyId,
+          body: {
+            name: data.name,
+            type: data.type,
+            budget: data.budget,
+            description: data.description || "",
+          },
         });
         toast.success("Society updated");
       } else {
-        await societyService.createSociety({
-          name: data.name,
-          shortName: data.shortName?.trim() || undefined,
-          type: data.type,
-          budget: data.budget,
-          description: data.description || "",
+        await saveSociety.mutateAsync({
+          body: {
+            name: data.name,
+            shortName: data.shortName?.trim() || undefined,
+            type: data.type,
+            budget: data.budget,
+            description: data.description || "",
+          },
         });
         toast.success("Society created");
       }

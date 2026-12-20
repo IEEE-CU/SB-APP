@@ -4,33 +4,57 @@ Placeholders that exist in the code on purpose, plus follow-ups from the audits.
 
 ## Placeholder stubs (kept, not mounted)
 
-| Item | Where | State |
-| --- | --- | --- |
-| Email delivery | `backend/src/routes/email.js`, `controllers/emailController.js`, `services/email/EmailService.js`, `config/email.js` | `send()` throws TODO. Route not mounted in `server.js`. |
-| PDF generation | `backend/src/routes/pdf.js`, `controllers/pdfController.js`, `services/pdf/PdfService.js` | Generate and preview throw TODO. Route not mounted. |
-| Backup service | `backend/src/services/backup/BackupService.js` | Throws TODO. Real backup today is `backend/src/scripts/backup.js` (`npm run backup`). Decide: wire the script in here, or delete the stub. |
-| Storage HTTP handlers | `backend/src/services/storage/StorageService.js` (`upload`, `remove`, `list` handlers) | Throw TODO. The `/storage` router stays unmounted until it has auth (AUD-001, guarded by `test/unit/storage-unmounted.test.js`). |
+| Item                  | Where                                                                                                                | State                                                                                                                                      |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Email delivery        | `backend/src/routes/email.js`, `controllers/emailController.js`, `services/email/EmailService.js`, `config/email.js` | `send()` throws TODO. Route not mounted in `server.js`.                                                                                    |
+| PDF generation        | `backend/src/routes/pdf.js`, `controllers/pdfController.js`, `services/pdf/PdfService.js`                            | Generate and preview throw TODO. Route not mounted.                                                                                        |
+| Backup service        | `backend/src/services/backup/BackupService.js`                                                                       | Throws TODO. Real backup today is `backend/src/scripts/backup.js` (`npm run backup`). Decide: wire the script in here, or delete the stub. |
+| Storage HTTP handlers | `backend/src/services/storage/StorageService.js` (`upload`, `remove`, `list` handlers)                               | Throw TODO. The `/storage` router stays unmounted until it has auth (AUD-001, guarded by `test/unit/storage-unmounted.test.js`).           |
 
 ## Follow-ups
 
-| Item | Notes |
-| --- | --- |
-| Production admin bootstrap | Seeded admins have short passwords. Create the first admin from env vars in prod. |
-| Production compose, reverse proxy, TLS | `docker-compose.prod.yml` is a draft. |
-| Weekly cloud backups | Needs the target server details. |
-| Branch protection on `main` | Not set, so CI blocks nothing. Needs repo admin. |
-| Authenticated streaming upload endpoint | Current multer memory upload caps at 10 MB. Needed for big files. |
-| Real MongoDB plus Garage run | Only tested with in-memory Mongo. |
+| Item                                    | Notes                                                                             |
+| --------------------------------------- | --------------------------------------------------------------------------------- |
+| Production admin bootstrap              | Seeded admins have short passwords. Create the first admin from env vars in prod. |
+| Production compose, reverse proxy, TLS  | `docker-compose.prod.yml` is a draft.                                             |
+| Weekly cloud backups                    | Needs the target server details.                                                  |
+| Branch protection on `main`             | Not set, so CI blocks nothing. Needs repo admin.                                  |
+| Authenticated streaming upload endpoint | Current multer memory upload caps at 10 MB. Needed for big files.                 |
+| Real MongoDB plus Garage run            | Only tested with in-memory Mongo.                                                 |
 
 ## Scaling and caching: what is done and what is not
 
 Done: with `REDIS_URL` set, rate-limit counters, the Socket.IO adapter, permission-cache invalidation and the nightly scrape lock are shared between instances. Without it the app runs as before on one process.
 
-| Item | Notes |
-| --- | --- |
-| Presence, typing and notification delivery | `services/presenceService.js` keeps `userSockets` and `socketUserMap` in process memory and scans local rooms. Until this moves to Redis or adapter-aware calls (`fetchSockets`, rooms per user), `ENABLE_CLUSTER` and running more than one backend instance stay unsupported. |
-| TanStack Query migration (frontend) | Separate, planned piece of work, not started. Replaces the hand-written `lib/apiCache.ts`: per-query stale time, request dedupe, key-based invalidation after writes, retries. Touches every page that fetches data, so migrate one page at a time, starting with the dashboard and lists, then delete `apiCache.ts`. Estimate 2 to 3 days. |
-| Redis failure behaviour | The Redis client rejects commands at once when disconnected and gives up on a silent command after 5 s. With Redis down, the general rate limit lets requests through; login, registration and AI requests return an error (fail closed). Confirm that is the wanted trade-off, and test it against a stopped Redis before relying on it. |
+Done: the frontend reads through TanStack Query (`frontend/src/queries`, `lib/queryClient.ts`). Cache keys include the login token and society, writes go through `useWrite` and invalidate related reads, and `lib/apiCache.ts` is gone. Edit-form prefill, societies and permissions also read through the cache. Detail pages open from the cached list row and rows warm the record on hover. Lists keep the previous rows (dimmed) while the next page loads, never across a society or login change. Refresh failures, offline, forbidden and ended-session messages come from one place (`lib/queryErrors.ts`); any 401 except a password check ends the session. Channels and chat messages are cached and socket events patch the cache (`queries/messageCache.ts`). Still outside the cache: community page messages, presence, and notifications (nothing creates them and no frontend code listens; see the Notifications section).
+
+| Item                                       | Notes                                                                                                                                                                                                                                                                                                                                     |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Presence, typing and notification delivery | `services/presenceService.js` keeps `userSockets` and `socketUserMap` in process memory and scans local rooms. Until this moves to Redis or adapter-aware calls (`fetchSockets`, rooms per user), `ENABLE_CLUSTER` and running more than one backend instance stay unsupported.                                                           |
+| Redis failure behaviour                    | The Redis client rejects commands at once when disconnected and gives up on a silent command after 5 s. With Redis down, the general rate limit lets requests through; login, registration and AI requests return an error (fail closed). Confirm that is the wanted trade-off, and test it against a stopped Redis before relying on it. |
+
+## Notifications: built in pieces, connected to nothing
+
+Checked on 2026-12-20. Three separate pieces exist and none of them touches another:
+
+| Piece          | Where                                                                               | State                                                                                                                                      |
+| -------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| REST API       | `backend/src/routes/notifications.js`, model `models/Notification.js`               | `GET /notifications` (latest 50 plus `unreadCount`), `PATCH /:id/read`, `PATCH /read-all`. Works, scoped to the caller. No test covers it. |
+| Socket emitter | `sendNotificationToUser(io, userId, notification)` in `services/presenceService.js` | Emits `notification:new` to the user's sockets. **Nothing in the backend calls it**, and it does not save anything.                        |
+| Drawer UI      | `frontend/src/components/layout/NotificationDrawer.tsx`                             | Presentational only (takes props). Not imported anywhere. No bell button, no fetch, no socket listener, no query hook.                     |
+
+Consequence: no `Notification` row is ever created by the app, so the API always returns an empty list, and a user is never told about anything (approved appointment, new announcement, reply, event change).
+
+What a working version needs, in order:
+
+1. **Producers (backend).** Decide the events (suggest: appointment approved or ended, announcement published, event changed, thread reply, mention). One helper `notify(userIds, {title, message, type, link})` that saves a `Notification` row, then calls `sendNotificationToUser`. Call it from the controllers that own those events. Never notify the actor about their own action.
+2. **Read side (frontend).** `queries/notifications.ts`: `useNotifications()` with key `["notifications", scope]` (add `notifications` to `RELATED` and to the contract test), a mark-read and mark-all-read mutation through `useWrite`.
+3. **Live updates.** One socket listener (mount it next to the presence code in `Layout`) for `notification:new` that patches the cached list and the unread count, the same way `queries/messageCache.ts` does for chat. On reconnect, re-read the list (reuse `refreshOnReconnect` in `lib/socketRejoin.ts`), because anything sent while offline is missed.
+4. **UI.** Bell with unread badge in the header, mount `NotificationDrawer`, click opens the linked page and marks it read. Give it empty and error states.
+5. **Tests.** Backend integration: a user only sees their own, marking read is owner-only, producers fire once. Browser spec: trigger an event as user A, user B sees the badge without reload, mark read, offline gap is recovered after reconnect.
+6. **Scaling note.** `sendNotificationToUser` uses the in-process `userSockets` map, so it inherits the single-instance limit in the presence row below; the saved row still reaches the user on their next fetch.
+
+Effort: about 1.5 days for producers on three event types plus the UI, plus half a day for tests. The producers are the part that needs a product decision first.
 
 ## Built but not wired in (kept on purpose)
 
@@ -38,26 +62,26 @@ These components exist in `frontend/src/` but no route or component imports them
 
 ### Frontend ready, backend ready: only the UI wiring is missing
 
-| File | Backend that already exists | To do |
-| --- | --- | --- |
-| `components/channels/PollCard.tsx` | `POST /api/v1/channels/messages/:messageId/poll/vote`, poll field on `Message` | Render in `ChannelChatFeed`, add a poll-create form, call the vote endpoint. |
-| `components/layout/NotificationDrawer.tsx` | `GET /api/v1/notifications`, `PATCH /:id/read`, `PATCH /read-all` | Mount in `Layout` with a bell button, fetch and mark read. |
-| `components/ui/ImportModal.tsx` | `POST /api/v1/societies/:societyId/importer/slack` and `/todoist` | Add an admin screen that opens it and posts the parsed file. |
-| `components/canvas/CollaborativeCanvas.tsx` | `canvas:draw` relay in `presenceService.js` (room `channel:<id>`) | Mount on a channel page. Strokes are relayed only, not saved. |
+| File                                        | Backend that already exists                                                    | To do                                                                                          |
+| ------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `components/channels/PollCard.tsx`          | `POST /api/v1/channels/messages/:messageId/poll/vote`, poll field on `Message` | Render in `ChannelChatFeed`, add a poll-create form, call the vote endpoint.                   |
+| `components/layout/NotificationDrawer.tsx`  | `GET /api/v1/notifications`, `PATCH /:id/read`, `PATCH /read-all`              | Nothing creates notifications yet; see the Notifications section above before wiring the bell. |
+| `components/ui/ImportModal.tsx`             | `POST /api/v1/societies/:societyId/importer/slack` and `/todoist`              | Add an admin screen that opens it and posts the parsed file.                                   |
+| `components/canvas/CollaborativeCanvas.tsx` | `canvas:draw` relay in `presenceService.js` (room `channel:<id>`)              | Mount on a channel page. Strokes are relayed only, not saved.                                  |
 
 ### Frontend ready, backend NOT built: needs backend work first
 
-| File | Missing backend | To do |
-| --- | --- | --- |
-| `components/canvas/CollaborativeCanvasView.tsx` | Socket handlers `canvas:join`, `canvas:update`, `canvas:sync` and a canvas model to save elements | Build the handlers and model, then mount it. |
-| `components/canvas/NoteEditor.tsx` | None: `Note` model and `/api/v1/societies/:societyId/notes` routes already exist | Wire `onSave(title, html)` to those routes, then mount it. |
-| `components/board/VisualRoadmap.tsx` | None: `Sprint` and `Milestone` models and `/api/v1/societies/:societyId/roadmap` routes already exist | Fetch from those routes and pass `sprints` and `milestones` props, then mount it. |
-| `services/googleDriveService.ts` | None needed: it runs in the browser with `gapi`. Needs a Google client ID in env. | Decide if Drive export is wanted, then add the client ID and a button. |
+| File                                            | Missing backend                                                                                       | To do                                                                             |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `components/canvas/CollaborativeCanvasView.tsx` | Socket handlers `canvas:join`, `canvas:update`, `canvas:sync` and a canvas model to save elements     | Build the handlers and model, then mount it.                                      |
+| `components/canvas/NoteEditor.tsx`              | None: `Note` model and `/api/v1/societies/:societyId/notes` routes already exist                      | Wire `onSave(title, html)` to those routes, then mount it.                        |
+| `components/board/VisualRoadmap.tsx`            | None: `Sprint` and `Milestone` models and `/api/v1/societies/:societyId/roadmap` routes already exist | Fetch from those routes and pass `sprints` and `milestones` props, then mount it. |
+| `services/googleDriveService.ts`                | None needed: it runs in the browser with `gapi`. Needs a Google client ID in env.                     | Decide if Drive export is wanted, then add the client ID and a button.            |
 
 ### Presence UI (kept)
 
-| File | Note |
-| --- | --- |
+| File                                                            | Note                                                                                                                                                                              |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `components/ui/UserPresenceBadge.tsx`, `store/presenceStore.ts` | The backend already emits `presence:update` (`presenceService.js`), but no frontend code listens. To do: subscribe the store to that event and show the badge next to user names. |
 
 ### Removed and not restored
@@ -70,4 +94,3 @@ Restore any of these with `git restore --source=8b9b5a7 -- <repo-relative path>`
 - `lib/permissions.ts`: duplicate of the live `lib/permissionLevels.ts` and `usePermissions`.
 - `services/community.ts`: `CommunityPage` uses `channelsService`. The `/api/community/messages` backend route is still there.
 - `backend/src/services/storage/index.js` (0 bytes) and `storage-provider/index.js` (525 bytes, a small file that only exports a `StorageService` instance; nothing imports it): nothing to keep.
-

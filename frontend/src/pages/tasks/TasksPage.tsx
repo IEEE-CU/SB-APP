@@ -1,6 +1,18 @@
-import { useState, useEffect, useCallback } from "react";
+import { showsLoadError } from "@/lib/queryErrors";
+import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, CheckSquare, Plus, Trash2, Clock } from "lucide-react";
-import api from "@/lib/api";
+import { taskService } from "@/services/tasks";
+import { useTasks } from "@/queries/work";
+import { useScope } from "@/queries/useScope";
+import { useWrite } from "@/queries/useWrite";
+import {
+  patchById,
+  patchRows,
+  reinsert,
+  removeById,
+} from "@/queries/optimistic";
+import { queryKey } from "@/lib/queryClient";
 import { useSocietyStore } from "@/store/societyStore";
 import { useAuthStore } from "@/store/authStore";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -51,9 +63,6 @@ export default function TasksPage() {
     taskSociety.status === "ready" ? taskSociety.societyId : null;
   const societyNotice = taskSocietyNotice(taskSociety, activeSocietyId);
 
-  const [tasks, setTasks] = useState<TaskItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [title, setTitle] = useState("");
@@ -61,67 +70,68 @@ export default function TasksPage() {
   const [dueDate, setDueDate] = useState("");
   const [categoryName, setCategoryName] = useState("General");
 
-  const fetchTasks = useCallback(async () => {
-    if (!taskSocietyId) {
-      setTasks([]);
-      setError(null);
-      setLoading(taskSocietyStatus === "loading");
-      return;
-    }
-    try {
-      setLoading(true);
-      setError(null);
-      const res = await api.get("/tasks", {
-        params: { societyId: taskSocietyId },
-      });
-      setTasks(res.data?.data || []);
-    } catch (err) {
-      setTasks([]);
-      setError(extractServerError(err, "Failed to load tasks."));
-    } finally {
-      setLoading(false);
-    }
-  }, [taskSocietyId, taskSocietyStatus]);
-
-  useEffect(() => {
-    void fetchTasks();
-  }, [fetchTasks]);
+  const client = useQueryClient();
+  const { scope } = useScope();
+  const tasksKey = queryKey("tasks", scope, "list", taskSocietyId);
+  const tasksQuery = useTasks<TaskItem>(taskSocietyId);
+  const tasks = tasksQuery.data ?? [];
+  const loading = taskSocietyStatus === "loading" || tasksQuery.isLoading;
+  const error = showsLoadError(tasksQuery)
+    ? extractServerError(tasksQuery.error, "Failed to load tasks.")
+    : null;
+  const fetchTasks = () => void tasksQuery.refetch();
+  const editTask = useWrite(
+    "tasks",
+    ({ id, data }: { id: string; data: Record<string, unknown> }) =>
+      taskService.update(id, data),
+  );
+  const removeTask = useWrite("tasks", (id: string) => taskService.remove(id));
+  const createTask = useWrite("tasks", (data: Record<string, unknown>) =>
+    taskService.create<TaskItem>(data),
+  );
 
   const toggleTaskCompleted = async (task: TaskItem) => {
     const newStatus = task.status === "COMPLETED" ? "IN_PROGRESS" : "COMPLETED";
-    setTasks((prev) =>
-      prev.map((t) =>
-        t.id === task.id
-          ? { ...t, status: newStatus, completed: newStatus === "COMPLETED" }
-          : t,
-      ),
+    await patchRows<TaskItem>(
+      client,
+      tasksKey,
+      patchById<TaskItem>(task.id, {
+        status: newStatus,
+        completed: newStatus === "COMPLETED",
+      }),
     );
     try {
-      await api.put(`/tasks/${task.id}`, { status: newStatus });
+      await editTask.mutateAsync({ id: task.id, data: { status: newStatus } });
     } catch (err) {
-      setTasks((prev) =>
-        prev.map((t) =>
-          t.id === task.id
-            ? {
-                ...t,
-                status: task.status,
-                completed: task.status === "COMPLETED",
-              }
-            : t,
-        ),
+      await patchRows<TaskItem>(
+        client,
+        tasksKey,
+        patchById<TaskItem>(task.id, {
+          status: task.status,
+          completed: task.status === "COMPLETED",
+        }),
+        { revert: true },
       );
       toast.error(extractServerError(err, "Failed to update task status"));
     }
   };
 
   const handleDeleteTask = async (id: string) => {
-    const previousTasks = [...tasks];
-    setTasks((prev) => prev.filter((t) => t.id !== id));
+    const index = tasks.findIndex((t) => t.id === id);
+    const removed = tasks[index];
+    await patchRows<TaskItem>(client, tasksKey, removeById<TaskItem>(id));
     try {
-      await api.delete(`/tasks/${id}`);
+      await removeTask.mutateAsync(id);
       toast.success("Task deleted");
     } catch (err) {
-      setTasks(previousTasks);
+      if (removed) {
+        await patchRows<TaskItem>(
+          client,
+          tasksKey,
+          reinsert<TaskItem>(removed, index),
+          { revert: true },
+        );
+      }
       toast.error(extractServerError(err, "Failed to delete task"));
     }
   };
@@ -132,18 +142,13 @@ export default function TasksPage() {
 
     try {
       setSubmitting(true);
-      const res = await api.post("/tasks", {
+      await createTask.mutateAsync({
         title: title.trim(),
         description: description.trim() || undefined,
         dueDate: dueDate || null,
         categoryName: categoryName.trim() || "General",
         societyId: taskSocietyId,
       });
-      if (res.data?.data) {
-        setTasks((prev) => [res.data.data, ...prev]);
-      } else {
-        await fetchTasks();
-      }
       toast.success("Task created");
       setTitle("");
       setDescription("");

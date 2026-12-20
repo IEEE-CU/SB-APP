@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Building2, LayoutGrid, MessageSquare, Smile } from "lucide-react";
 import { channelsService } from "@/services/channels";
+import { invalidateAfterWrite, queryClient } from "@/lib/queryClient";
 import { useSocietyStore } from "@/store/societyStore";
 import { useHeldSocieties } from "@/hooks/useHeldSocieties";
 import {
@@ -88,6 +89,8 @@ export default function CreateChannelModal({
       });
 
       const created = res.data?.data;
+      // The sidebar, Boards and chat pages read channels through the query cache.
+      void invalidateAfterWrite(queryClient, "channels");
       setName("");
       setIcon(defaultType === "board" ? "📋" : "💬");
       setType(defaultType);

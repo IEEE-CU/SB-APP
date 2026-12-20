@@ -28,9 +28,10 @@ export interface ProposeAppointmentPayload {
 }
 
 export const appointmentService = {
-  list: (societyId?: string | null) =>
+  list: (societyId?: string | null, signal?: AbortSignal) =>
     api.get<ApiResponse<Appointment[]>>("/appointments", {
       params: societyId ? { societyId } : undefined,
+      signal,
     }),
   propose: (data: ProposeAppointmentPayload) =>
     api.post<ApiResponse<{ id: string; status: string }>>(

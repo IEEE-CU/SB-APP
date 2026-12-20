@@ -16,10 +16,32 @@ export interface RejoinableSocket {
   off(event: string, handler: () => void): unknown;
 }
 
-export function rejoinOnConnect(socket: RejoinableSocket, join: () => void): () => void {
+export function rejoinOnConnect(
+  socket: RejoinableSocket,
+  join: () => void,
+): () => void {
   if (socket.connected) join();
-  socket.on('connect', join);
+  socket.on("connect", join);
   return () => {
-    socket.off('connect', join);
+    socket.off("connect", join);
+  };
+}
+
+// Events sent while the connection was down are never replayed by the server, so a page that
+// shows live data must read it again after a RECONNECT. `refresh` runs on every 'connect' that
+// follows an earlier connection of this socket (or of this subscription), never on the first one:
+// the page's own first read already covers that. Returns the cleanup.
+export function refreshOnReconnect(
+  socket: RejoinableSocket,
+  refresh: () => void,
+): () => void {
+  let hadConnection = socket.connected;
+  const onConnect = () => {
+    if (hadConnection) refresh();
+    hadConnection = true;
+  };
+  socket.on("connect", onConnect);
+  return () => {
+    socket.off("connect", onConnect);
   };
 }

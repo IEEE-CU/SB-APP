@@ -2,7 +2,13 @@ import { create } from "zustand";
 import type { User, Permission, AccessLevel } from "@/types/models";
 import { authService } from "@/services/auth";
 import api from "@/lib/api";
-import { clearApiCache } from "@/lib/apiCache";
+import {
+  clearQueryCache,
+  fetchQueryRetryingCancelled,
+  queryClient,
+  queryKey,
+  scopeOf,
+} from "@/lib/queryClient";
 import { disconnectSocket, reconnectSocket } from "@/lib/socket";
 import { useSocietyStore } from "@/store/societyStore";
 
@@ -33,13 +39,6 @@ const safeParseJSON = <T>(key: string, fallback: T): T => {
   }
 };
 
-// Keyed by session token and active society: neither a society switch nor a different login
-// may reuse a request made for the old one.
-let permissionsInFlight: {
-  key: string;
-  promise: Promise<void>;
-} | null = null;
-
 export const useAuthStore = create<AuthState>((set, get) => ({
   token: localStorage.getItem("token"),
   user: safeParseJSON<User | null>("user", null),
@@ -53,7 +52,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   login: async (email, password) => {
     useSocietyStore.getState().reset();
-    clearApiCache();
+    clearQueryCache();
     const res = await authService.login(email, password);
     const { token, user } = res.data.data;
     localStorage.setItem("token", token);
@@ -64,7 +63,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   register: async (name, email, password) => {
     useSocietyStore.getState().reset();
-    clearApiCache();
+    clearQueryCache();
     const res = await authService.register(name, email, password);
     const { token, user } = res.data.data;
     localStorage.setItem("token", token);
@@ -78,7 +77,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // user's rooms and let it reconnect on its own.
     disconnectSocket();
     useSocietyStore.getState().reset();
-    clearApiCache();
+    clearQueryCache();
     localStorage.removeItem("token");
     localStorage.removeItem("user");
     localStorage.removeItem("permissions");
@@ -101,24 +100,31 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     reconnectSocket();
   },
 
-  // The route guard, society switcher and StrictMode can all ask at once; share one request.
-  fetchPermissions: () => {
-    const key = `${get().token ?? ""}|${useSocietyStore.getState().activeSocietyId ?? ""}`;
-    if (permissionsInFlight?.key === key) return permissionsInFlight.promise;
-    const promise = get()
-      ._loadPermissions()
-      .finally(() => {
-        if (permissionsInFlight?.promise === promise)
-          permissionsInFlight = null;
-      });
-    permissionsInFlight = { key, promise };
-    return promise;
-  },
+  // The route guard, society switcher and StrictMode can all ask at once. The request goes
+  // through the query cache, which shares one in-flight read per session token and active
+  // society (so neither a society switch nor a different login reuses the old one). Permissions
+  // are never served from the cache: staleTime 0 only dedupes concurrent reads.
+  fetchPermissions: () => get()._loadPermissions(),
 
   _loadPermissions: async () => {
     const startedWith = get().token;
     try {
-      const res = await api.get("/user/permissions");
+      const cacheScope = scopeOf(
+        startedWith,
+        useSocietyStore.getState().activeSocietyId,
+      );
+      const body = await fetchQueryRetryingCancelled(
+        queryClient,
+        {
+          queryKey: queryKey("me", cacheScope, "permissions"),
+          queryFn: ({ signal }) =>
+            api.get("/user/permissions", { signal }).then((r) => r.data),
+          staleTime: 0,
+          retry: false,
+        },
+        () => get().token === startedWith,
+      );
+      const res = { data: body };
       // A different user logged in (or the user logged out) while this was pending: drop it.
       if (get().token !== startedWith) return;
       const {

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -7,6 +7,7 @@ import { useAuthStore } from "@/store/authStore";
 import { Button, Input } from "@/components/ui";
 import { extractServerError } from "@/lib/format";
 import toast from "react-hot-toast";
+import { SESSION_EXPIRED_KEY } from "@/lib/api";
 
 const loginSchema = z.object({
   email: z.string().email("Invalid email address").min(1, "Email is required"),
@@ -28,6 +29,15 @@ export default function LoginPage() {
   } = useForm<LoginForm>({
     resolver: zodResolver(loginSchema),
   });
+
+  useEffect(() => {
+    if (sessionStorage.getItem(SESSION_EXPIRED_KEY)) {
+      sessionStorage.removeItem(SESSION_EXPIRED_KEY);
+      toast.error("Your session ended. Please sign in again.", {
+        id: "session-expired",
+      });
+    }
+  }, []);
 
   const onSubmit = async (data: LoginForm) => {
     setIsLoading(true);

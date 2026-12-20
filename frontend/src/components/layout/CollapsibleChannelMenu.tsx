@@ -1,49 +1,27 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState } from "react";
 import { NavLink } from "react-router-dom";
 import { ChevronDown, LayoutGrid, MessageSquare, Plus } from "lucide-react";
 import { useSocietyStore } from "@/store/societyStore";
 import { useAuthStore } from "@/store/authStore";
-import { channelsService } from "@/services/channels";
-import type { Channel } from "@/types/models";
+import { useChannels } from "@/queries/channels";
 import CreateChannelModal from "@/components/channels/CreateChannelModal";
 
 export default function CollapsibleChannelMenu() {
   const { activeSocietyId } = useSocietyStore();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
-  const [channels, setChannels] = useState<Channel[]>([]);
   const [isChatOpen, setIsChatOpen] = useState(true);
   const [isBoardOpen, setIsBoardOpen] = useState(true);
-  const [loading, setLoading] = useState(false);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [createDefaultType, setCreateDefaultType] = useState<"chat" | "board">(
     "chat",
   );
 
-  const fetchChannels = useCallback(async () => {
-    // The layout renders above the login gate; do not call the API while logged out.
-    if (!isAuthenticated) {
-      setChannels([]);
-      return;
-    }
-    try {
-      setLoading(true);
-      const res = await channelsService.getChannels(
-        activeSocietyId || undefined,
-      );
-      setChannels(res.data?.data || []);
-    } catch {
-      setChannels([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [activeSocietyId, isAuthenticated]);
-
-  useEffect(() => {
-    void fetchChannels();
-    const onCreated = () => fetchChannels();
-    window.addEventListener("channel-created", onCreated);
-    return () => window.removeEventListener("channel-created", onCreated);
-  }, [fetchChannels]);
+  // The layout renders above the login gate; the hook does not call the API while logged out.
+  const channelsQuery = useChannels(activeSocietyId, {
+    enabled: isAuthenticated,
+  });
+  const channels = isAuthenticated ? (channelsQuery.data?.data ?? []) : [];
+  const loading = channelsQuery.isLoading;
 
   const chatChannels = channels.filter((c) => (c.type ?? "chat") === "chat");
   const boardChannels = channels.filter((c) => c.type === "board");
@@ -178,9 +156,6 @@ export default function CollapsibleChannelMenu() {
         isOpen={isCreateModalOpen}
         defaultType={createDefaultType}
         onClose={() => setIsCreateModalOpen(false)}
-        onSuccess={() => {
-          window.dispatchEvent(new Event("channel-created"));
-        }}
       />
     </div>
   );

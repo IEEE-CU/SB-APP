@@ -1,5 +1,5 @@
-import api from '@/lib/api';
-import type { ApiResponse } from '@/types/api';
+import api from "@/lib/api";
+import type { ApiResponse } from "@/types/api";
 
 export interface OpportunitySociety {
   society: string;
@@ -17,11 +17,13 @@ export interface Opportunity {
 }
 
 export const opportunityService = {
-  getSocieties: () =>
-    api.get<ApiResponse<OpportunitySociety[]>>('/opportunities/societies'),
-  getOpportunities: (society: string) =>
+  getSocieties: (signal?: AbortSignal) =>
+    api.get<ApiResponse<OpportunitySociety[]>>("/opportunities/societies", {
+      signal,
+    }),
+  getOpportunities: (society: string, signal?: AbortSignal) =>
     api.get<ApiResponse<Opportunity[]> & { fallbackUrl: string | null }>(
-      '/opportunities',
-      { params: { society } },
+      "/opportunities",
+      { params: { society }, signal },
     ),
 };

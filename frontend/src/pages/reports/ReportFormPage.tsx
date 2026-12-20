@@ -5,7 +5,11 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import toast from "react-hot-toast";
-import { reportService } from "@/services/reports";
+import { reportService, type SaveReportPayload } from "@/services/reports";
+import { useWrite } from "@/queries/useWrite";
+import { loadRecordForEdit } from "@/queries/editLoad";
+import { currentScope } from "@/queries/useScope";
+import { queryClient } from "@/lib/queryClient";
 import { CreateLayout, RichTextEditor, SelectChip } from "@/components/ui";
 import { Property, PropertyList, Section } from "@/components/ui";
 import { classifyLoadError } from "@/components/layout/PageLayouts";
@@ -39,6 +43,23 @@ export default function ReportFormPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
+  // One write for the whole save, so cached reports refresh once, after the final request.
+  const saveReport = useWrite(
+    "reports",
+    async (v: { id?: string; data: SaveReportPayload; draft: boolean }) => {
+      if (v.id) return reportService.updateReport(v.id, v.data);
+      const res = await reportService.createReport(v.data);
+      const created = res.data?.data;
+      if (
+        v.draft &&
+        created?.id &&
+        String(created.status || "").toUpperCase() !== "DRAFT"
+      ) {
+        await reportService.updateReport(created.id, { status: "DRAFT" });
+      }
+      return res;
+    },
+  );
   const [serverError, setServerError] = useState<string | null>(null);
   const [reportId, setReportId] = useState<string | null>(null);
   const [reportTitle, setReportTitle] = useState<string | null>(null);
@@ -96,18 +117,20 @@ export default function ReportFormPage() {
     setLoadError(null);
     setLoadStatus("ready");
     try {
-      const res = await reportService.getReports(1, 100);
-      const found = res.data.data.find(
-        (r) =>
-          r.id === targetIdentifier ||
-          slugify(r.title) === targetIdentifier ||
-          r.slug === targetIdentifier,
-      );
-      const resolvedId = found ? found.id : targetIdentifier;
+      const { id: resolvedId, record: r } = await loadRecordForEdit({
+        client: queryClient,
+        resource: "reports",
+        scope: currentScope(),
+        slug: targetIdentifier,
+        listLimit: 100,
+        fetchList: (signal) =>
+          reportService.getReports(1, 100, signal).then((r) => r.data),
+        fetchDetail: (id, signal) =>
+          reportService.getReport(id, signal).then((r) => r.data),
+        match: (r, slug) =>
+          r.id === slug || slugify(r.title) === slug || r.slug === slug,
+      });
       setReportId(resolvedId);
-
-      const resp = await reportService.getReport(resolvedId);
-      const r = resp.data.data;
       if (!r) {
         setLoadStatus("not-found");
         return;
@@ -158,18 +181,14 @@ export default function ReportFormPage() {
 
     try {
       if (isEdit && reportId) {
-        await reportService.updateReport(reportId, formattedData);
+        await saveReport.mutateAsync({
+          id: reportId,
+          data: formattedData,
+          draft: isDraft,
+        });
         toast.success(isDraft ? "Draft saved" : "Report updated");
       } else {
-        const res = await reportService.createReport(formattedData);
-        const created = res.data?.data;
-        if (
-          isDraft &&
-          created?.id &&
-          String(created.status || "").toUpperCase() !== "DRAFT"
-        ) {
-          await reportService.updateReport(created.id, { status: "DRAFT" });
-        }
+        await saveReport.mutateAsync({ data: formattedData, draft: isDraft });
         toast.success(isDraft ? "Draft saved" : "Report submitted");
       }
       void navigate("/reports");

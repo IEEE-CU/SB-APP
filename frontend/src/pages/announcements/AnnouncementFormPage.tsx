@@ -5,7 +5,14 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import toast from "react-hot-toast";
-import { announcementService } from "@/services/announcements";
+import {
+  announcementService,
+  type AnnouncementPayload,
+} from "@/services/announcements";
+import { useWrite } from "@/queries/useWrite";
+import { loadRecordForEdit } from "@/queries/editLoad";
+import { currentScope } from "@/queries/useScope";
+import { queryClient } from "@/lib/queryClient";
 import { CreateLayout, RichTextEditor, SelectChip } from "@/components/ui";
 import { classifyLoadError } from "@/components/layout/PageLayouts";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -40,6 +47,15 @@ export default function AnnouncementFormPage() {
   >("ready");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const createAnnouncement = useWrite(
+    "announcements",
+    (p: AnnouncementPayload) => announcementService.createAnnouncement(p),
+  );
+  const updateAnnouncement = useWrite(
+    "announcements",
+    ({ id, payload }: { id: string; payload: AnnouncementPayload }) =>
+      announcementService.updateAnnouncement(id, payload),
+  );
   const [serverError, setServerError] = useState<string | null>(null);
   const [announcementId, setAnnouncementId] = useState<string | null>(null);
   const [announcementTitle, setAnnouncementTitle] = useState<string | null>(
@@ -102,16 +118,21 @@ export default function AnnouncementFormPage() {
     setLoadError(null);
     setLoadStatus("ready");
     try {
-      const res = await announcementService.getAnnouncements(1, 100);
-      const found = res.data.data.find(
-        (a) =>
-          a.id === targetIdentifier || slugify(a.title) === targetIdentifier,
-      );
-      const resolvedId = found ? found.id : targetIdentifier;
+      const { id: resolvedId, record: a } = await loadRecordForEdit({
+        client: queryClient,
+        resource: "announcements",
+        scope: currentScope(),
+        slug: targetIdentifier,
+        listLimit: 100,
+        fetchList: (signal) =>
+          announcementService
+            .getAnnouncements(1, 100, signal)
+            .then((r) => r.data),
+        fetchDetail: (id, signal) =>
+          announcementService.getAnnouncement(id, signal).then((r) => r.data),
+        match: (a, slug) => a.id === slug || slugify(a.title) === slug,
+      });
       setAnnouncementId(resolvedId);
-
-      const detailRes = await announcementService.getAnnouncement(resolvedId);
-      const a = detailRes.data.data;
       if (!a) {
         setLoadStatus("not-found");
         return;
@@ -150,10 +171,10 @@ export default function AnnouncementFormPage() {
           : {}),
       };
       if (isEdit && announcementId) {
-        await announcementService.updateAnnouncement(announcementId, payload);
+        await updateAnnouncement.mutateAsync({ id: announcementId, payload });
         toast.success("Announcement updated");
       } else {
-        await announcementService.createAnnouncement(payload);
+        await createAnnouncement.mutateAsync(payload);
         toast.success("Announcement published");
       }
       void navigate("/announcements");

@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState, useMemo } from "react";
+import { useReportList } from "@/queries/lists";
+import { reportService } from "@/services/reports";
+import { usePrefetchDetail } from "@/queries/useSeed";
+import { listView } from "@/queries/listView";
 import { useNavigate } from "react-router-dom";
 import { AlertCircle, FileText, Plus, Sparkles } from "lucide-react";
-import { reportService } from "@/services/reports";
 import {
   Badge,
   Button,
@@ -16,14 +19,12 @@ import PermissionGate from "@/components/PermissionGate";
 import { usePagination } from "@/hooks/usePagination";
 import { slugify } from "@/utils/slug";
 import {
-  extractServerError,
   extractSocietyName,
   formatDate,
   formatStatus,
   statusBadgeVariant,
 } from "@/lib/format";
 import type { PopulatedSocietyRef, Report } from "@/types/models";
-import type { PaginationMeta } from "@/types/api";
 
 const REPORT_TYPES = [
   { value: "all", label: "All" },
@@ -33,18 +34,8 @@ const REPORT_TYPES = [
 ] as const;
 
 export default function ReportListPage() {
-  const [data, setData] = useState<Report[]>([]);
-  const [allData, setAllData] = useState<Report[]>([]);
   const [selectedType, setSelectedType] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [meta, setMeta] = useState<PaginationMeta>({
-    page: 1,
-    limit: 20,
-    totalItems: 0,
-    totalPages: 1,
-  });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [sortKey, setSortKey] = useState<string>("createdAt");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
 
@@ -76,33 +67,20 @@ export default function ReportListPage() {
     [],
   );
 
-  const loadReports = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await reportService.getReports(page, limit);
-      const list = res.data.data || [];
-      setAllData(list);
-      setMeta(
-        res.data.meta ?? {
-          page,
-          limit,
-          totalItems: list.length,
-          totalPages: 1,
-        },
-      );
-    } catch (err) {
-      setError(extractServerError(err, "Failed to load reports."));
-    } finally {
-      setLoading(false);
-    }
-  }, [page, limit]);
+  const listQuery = useReportList(page, limit);
+  const warm = usePrefetchDetail("reports", (id, signal) =>
+    reportService.getReport(id, signal).then((res) => res.data),
+  );
+  const {
+    rows: allData,
+    meta,
+    loading,
+    stale,
+    error,
+    reload,
+  } = listView(listQuery, page, limit, "Failed to load reports.");
 
-  useEffect(() => {
-    void loadReports();
-  }, [loadReports]);
-
-  useEffect(() => {
+  const data = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const filtered = allData.filter((r) => {
       const matchesType = selectedType === "all" || r.type === selectedType;
@@ -118,7 +96,7 @@ export default function ReportListPage() {
         socName.toLowerCase().includes(q)
       );
     });
-    setData(sortData(filtered, sortKey, sortDirection));
+    return sortData(filtered, sortKey, sortDirection);
   }, [allData, selectedType, searchQuery, sortKey, sortDirection, sortData]);
 
   const handleSort = (key: string) => {
@@ -243,7 +221,7 @@ export default function ReportListPage() {
             <AlertCircle size={15} />
             <span>{error}</span>
           </div>
-          <Button variant="secondary" size="sm" onClick={loadReports}>
+          <Button variant="secondary" size="sm" onClick={reload}>
             Retry
           </Button>
         </div>
@@ -252,6 +230,8 @@ export default function ReportListPage() {
           columns={columns}
           data={data}
           loading={loading}
+          stale={stale}
+          onRowHover={(item: { id: string }) => warm(item.id)}
           onRowClick={(item: Report) =>
             navigate(`/reports/${item.slug || slugify(item.title)}`)
           }

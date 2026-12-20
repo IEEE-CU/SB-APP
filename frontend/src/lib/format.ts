@@ -135,3 +135,15 @@ export function toLocalDateKey(value: Date | string): string {
   const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
 }
+
+/** Map a failed read to the page state it should show: 403 forbidden, 404 not found, else error. */
+export function classifyLoadError(
+  err: unknown,
+  fallbackMessage: string,
+): { status: "not-found" | "forbidden" | "error"; message: string } {
+  const status = (err as { response?: { status?: number } })?.response?.status;
+  const message = extractServerError(err, fallbackMessage);
+  if (status === 403) return { status: "forbidden", message };
+  if (status === 404) return { status: "not-found", message };
+  return { status: "error", message };
+}

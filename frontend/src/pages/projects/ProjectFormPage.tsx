@@ -13,6 +13,10 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import toast from "react-hot-toast";
 import { projectService } from "@/services/projects";
+import { useWrite } from "@/queries/useWrite";
+import { loadRecordForEdit } from "@/queries/editLoad";
+import { currentScope } from "@/queries/useScope";
+import { queryClient } from "@/lib/queryClient";
 import {
   CreateLayout,
   DatePicker,
@@ -94,6 +98,14 @@ export default function ProjectFormPage() {
   >("ready");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const createProject = useWrite("projects", (p: CreateProjectPayload) =>
+    projectService.createProject(p),
+  );
+  const updateProject = useWrite(
+    "projects",
+    ({ id, payload }: { id: string; payload: CreateProjectPayload }) =>
+      projectService.updateProject(id, payload),
+  );
   const [serverError, setServerError] = useState<string | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [projectTitle, setProjectTitle] = useState<string | null>(null);
@@ -153,18 +165,20 @@ export default function ProjectFormPage() {
     setLoadError(null);
     setLoadStatus("ready");
     try {
-      const res = await projectService.getProjects(1, 100);
-      const found = res.data.data.find(
-        (p) =>
-          p.id === targetIdentifier ||
-          slugify(p.title) === targetIdentifier ||
-          p.slug === targetIdentifier,
-      );
-      const resolvedId = found ? found.id : targetIdentifier;
+      const { id: resolvedId, record: p } = await loadRecordForEdit({
+        client: queryClient,
+        resource: "projects",
+        scope: currentScope(),
+        slug: targetIdentifier,
+        listLimit: 100,
+        fetchList: (signal) =>
+          projectService.getProjects(1, 100, signal).then((r) => r.data),
+        fetchDetail: (id, signal) =>
+          projectService.getProject(id, signal).then((r) => r.data),
+        match: (p, slug) =>
+          p.id === slug || slugify(p.title) === slug || p.slug === slug,
+      });
       setProjectId(resolvedId);
-
-      const detailRes = await projectService.getProject(resolvedId);
-      const p = detailRes.data.data;
       if (!p) {
         setLoadStatus("not-found");
         return;
@@ -221,10 +235,10 @@ export default function ProjectFormPage() {
 
     try {
       if (isEdit && projectId) {
-        await projectService.updateProject(projectId, payload);
+        await updateProject.mutateAsync({ id: projectId, payload });
         toast.success("Project updated");
       } else {
-        await projectService.createProject(payload);
+        await createProject.mutateAsync(payload);
         toast.success("Project created");
       }
       void navigate("/projects");

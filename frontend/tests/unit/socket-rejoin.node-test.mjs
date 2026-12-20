@@ -7,7 +7,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 
-import { rejoinOnConnect } from "../../src/lib/socketRejoin.ts";
+import {
+  rejoinOnConnect,
+  refreshOnReconnect,
+} from "../../src/lib/socketRejoin.ts";
 
 /** A stand-in with the three members the helper uses, behaving like a Socket.IO client. */
 function fakeSocket(connected = false) {
@@ -108,4 +111,37 @@ test("two mounted components each rejoin their own room once per reconnect", () 
   assert.deepEqual(sent.sort(), ["a", "b"]);
   stopA();
   stopB();
+});
+
+test("refreshOnReconnect ignores the first connection and refreshes on every later one", () => {
+  const socket = fakeSocket(false);
+  let refreshed = 0;
+  refreshOnReconnect(socket, () => (refreshed += 1));
+  socket.connect();
+  assert.equal(refreshed, 0);
+  socket.drop();
+  socket.connect();
+  assert.equal(refreshed, 1);
+  socket.drop();
+  socket.connect();
+  assert.equal(refreshed, 2);
+});
+
+test("refreshOnReconnect on an already-connected socket refreshes on the next connect", () => {
+  const socket = fakeSocket(true);
+  let refreshed = 0;
+  refreshOnReconnect(socket, () => (refreshed += 1));
+  socket.drop();
+  socket.connect();
+  assert.equal(refreshed, 1);
+});
+
+test("refreshOnReconnect stops after cleanup", () => {
+  const socket = fakeSocket(true);
+  let refreshed = 0;
+  const stop = refreshOnReconnect(socket, () => (refreshed += 1));
+  stop();
+  socket.drop();
+  socket.connect();
+  assert.equal(refreshed, 0);
 });

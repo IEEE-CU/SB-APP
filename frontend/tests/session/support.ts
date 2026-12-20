@@ -15,6 +15,7 @@ const { requireHarnessTarget, withDatabase } = nodeRequire(
 const fixtures = nodeRequire(path.join(HELPERS, "fixtures.js"));
 
 export const target = requireHarnessTarget();
+export { withDatabase };
 export const TEST_PASSWORD: string = fixtures.TEST_PASSWORD;
 export const USERS = fixtures.USERS;
 export const JWT_SHAPE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
