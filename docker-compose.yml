@@ -19,6 +19,25 @@ services:
       timeout: 5s
       retries: 10
 
+  # PostgreSQL: the database the app is moving to (see docs/postgres-migration-plan.md).
+  # Dev-only credentials, bound to localhost.
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sbapp
+      POSTGRES_PASSWORD: sbapp_dev_only
+      POSTGRES_DB: sbapp
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sbapp -d sbapp"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   # Optional. Shared rate-limit counters, Socket.IO adapter, cache invalidation and the cron lock.
   # Holds nothing that cannot be rebuilt, so no persistence. Set REDIS_URL to use it.
   redis:
@@ -50,6 +69,7 @@ services:
       retries: 10
 
 volumes:
+  postgres-data:
   mongo-data:
     # Pre-rename project was `sb-app`; keep that volume so existing local data is not orphaned.
     name: sb-app_mongo-data

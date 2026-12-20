@@ -32,7 +32,8 @@
   "devDependencies": {
     "husky": "^9.0.0",
     "lint-staged": "^15.0.0",
-    "prettier": "^3.9.8"
+    "prettier": "^3.9.8",
+    "effect": "3.22.6"
   },
   "lint-staged": {
     "frontend/**/*.{js,jsx,ts,tsx}": [
@@ -48,6 +49,7 @@
     },
     "cheerio-select": {
       "css-what": "8.1.0"
-    }
+    },
+    "effect": "$effect"
   }
 }
