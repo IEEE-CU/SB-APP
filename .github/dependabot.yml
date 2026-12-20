@@ -1,15 +1,30 @@
-# Weekly update PRs. Security fixes are raised immediately regardless of this schedule.
+# Goal: at most ~2 routine PRs a month.
+# Security fixes are raised immediately and ignore the schedule and the PR limit.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /
     schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
+      interval: monthly
+    open-pull-requests-limit: 3
+    # Wait a week after a release before proposing it, so broken releases get yanked first.
+    cooldown:
+      default-days: 7
     groups:
-      minor-and-patch:
+      # All routine bumps (dev and prod) arrive as one PR.
+      npm-routine:
         update-types: [minor, patch]
+    ignore:
+      # Major versions are upgraded by hand, on purpose. Checked in the last audit:
+      # express 5, eslint 10 and @vitejs/plugin-react 6 each break the build or tests today.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
+    open-pull-requests-limit: 2
+    groups:
+      # Every workflow action in one PR.
+      actions:
+        patterns: ["*"]
