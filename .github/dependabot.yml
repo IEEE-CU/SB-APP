@@ -14,10 +14,17 @@ updates:
       # All routine bumps (dev and prod) arrive as one PR.
       npm-routine:
         update-types: [minor, patch]
+      # Any other major arrives as one separate PR, so a major-only security fix is never hidden.
+      npm-major:
+        update-types: [major]
     ignore:
-      # Major versions are upgraded by hand, on purpose. Checked in the last audit:
-      # express 5, eslint 10 and @vitejs/plugin-react 6 each break the build or tests today.
-      - dependency-name: "*"
+      # Only the majors known to break this repo today (checked in the last audit).
+      # Re-check these every quarter and delete a line once it is safe to upgrade.
+      - dependency-name: express
+        update-types: ["version-update:semver-major"]
+      - dependency-name: eslint
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@vitejs/plugin-react"
         update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
