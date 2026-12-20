@@ -26,6 +26,14 @@ Placeholders that exist in the code on purpose, plus follow-ups from the audits.
 
 Plan: `docs/postgres-migration-plan.md`. Decided: go, Prisma, UUID ids, real DB transactions for every multi-write operation. Progress is tracked in the plan's phase list; this section holds the gates that must be true before merging to `main`.
 
+### Progress snapshot (update this as you go)
+
+Done and committed on `migration/postgres`: Prisma schema + init migration (40 tables, 15 CHECKs, 2 partial unique indexes); connection module; `db/validation.js` write rules enforced by a Prisma client extension; `db/ids.js`, `db/locks.js`, `db/serialize.js`; `dbSafety` ported; test harness on a per-run database cloned from a migrated template (`scripts/lib/test-db.js`); ported modules: auth, users, auth middleware, token revocation, appointments, permission resolver, audit logger (accepts `tx`), all RBAC controllers, presence service, health, server start-up. Integration files passing on Postgres: auth, role-management, access-check, audit-logs, registration-policy, password-revocation (one case waits for the societies route), session-revocation (socket cases wait for channels).
+
+Still on Mongoose (each ported together with its integration test file): societies, channels, conversations, events, transactions, projects, projectReports, announcements, calendar, tasks, notes, boards, sprints, dashboard, community, importers, institution, notifications, opportunities, AI financial summary, conversation preview; scripts: seed, clearData, restore, backup, scrapeOpportunities, testConnection, runWithMemoryDb, start-*-server; CI workflow and docker-compose.prod.yml; removal of mongoose/mongodb/mongodb-memory-server/express-mongo-sanitize.
+
+Local run: `docker compose up -d postgres`, then `node scripts/run-integration-tests.js <file>` from `backend/` (the harness creates and drops its own database).
+
 ### Gate 1: RBAC must be proven, not assumed
 
 RBAC (roles, permissions, appointments, society scope) is the most security-critical read path and the hardest to port. It is not done until every item below has a test that fails when the behaviour is broken:
