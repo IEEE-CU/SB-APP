@@ -13,6 +13,8 @@ import {
   Send,
 } from "lucide-react";
 import { channelsService } from "@/services/channels";
+import { queryClient, queryKey, staleTimeFor } from "@/lib/queryClient";
+import { currentScope } from "@/queries/useScope";
 import { activeSocietyId as getActiveSocietyId } from "@/lib/backendPayload";
 import { conversationsService } from "@/services/conversations";
 import { userService } from "@/services/users";
@@ -133,12 +135,18 @@ export default function CommunityPage() {
     setLoadError(null);
     try {
       const [chanRes, convRes] = await Promise.all([
-        channelsService.getChannels(activeSocietyId || undefined),
+        // through the query cache: the sidebar reads the same list, so this is one request
+        queryClient.fetchQuery({
+          queryKey: queryKey("channels", currentScope(), activeSocietyId ?? ""),
+          queryFn: ({ signal }) =>
+            channelsService
+              .getChannels(activeSocietyId || undefined, signal)
+              .then((r) => r.data),
+          staleTime: staleTimeFor("channels"),
+        }),
         conversationsService.getConversations(),
       ]);
-      const chanList = Array.isArray(chanRes.data.data)
-        ? chanRes.data.data
-        : [];
+      const chanList = Array.isArray(chanRes.data) ? chanRes.data : [];
       const chatOnly = chanList.filter((c) => (c.type ?? "chat") === "chat");
       setChannels(chatOnly);
 
@@ -1158,7 +1166,6 @@ export default function CommunityPage() {
             setSelectedConversation(null);
             setMobileShowChat(true);
           }
-          window.dispatchEvent(new Event("channel-created"));
           toast.success("Channel created");
         }}
       />

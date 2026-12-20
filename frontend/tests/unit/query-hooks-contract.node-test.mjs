@@ -18,6 +18,7 @@ const SERVICES = [
   "calendar",
   "opportunities",
   "tasks",
+  "channels",
 ];
 
 test("every read in a service accepts and forwards an abort signal", () => {
@@ -50,7 +51,8 @@ test("every query hook is scoped, gated on login and uses a signal", () => {
       file === "seed.ts" ||
       file === "useSeed.ts" ||
       file === "editLoad.ts" ||
-      file === "me.ts"
+      file === "me.ts" ||
+      file === "messageCache.ts"
     )
       continue;
     const src = read(`../../src/queries/${file}`);

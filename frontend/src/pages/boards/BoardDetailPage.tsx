@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useChannels } from "@/queries/channels";
 import { useParams } from "react-router-dom";
-import { channelsService } from "@/services/channels";
 import { useSocietyStore } from "@/store/societyStore";
 import { useBreadcrumbLabel } from "@/store/breadcrumbStore";
 import {
@@ -8,55 +7,27 @@ import {
   classifyLoadError,
 } from "@/components/layout/PageLayouts";
 import KanbanBoardView from "@/components/board/KanbanBoardView";
-import type { Channel } from "@/types/models";
 
 export default function BoardDetailPage() {
   const { slug } = useParams<{ slug: string }>();
   const { activeSocietyId } = useSocietyStore();
-  const [channel, setChannel] = useState<Channel | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadStatus, setLoadStatus] = useState<
-    "ready" | "not-found" | "forbidden" | "error"
-  >("ready");
-  const [error, setError] = useState<string | null>(null);
+  const channelsQuery = useChannels(activeSocietyId);
+  const channel =
+    (channelsQuery.data?.data ?? []).find(
+      (c) => (c.id === slug || c.name === slug) && c.type === "board",
+    ) ?? null;
+  const loading = channelsQuery.isLoading;
+  // A refresh that fails while the channel is known keeps it on screen (a toast explains).
+  const failure =
+    channelsQuery.isError && !channelsQuery.data
+      ? classifyLoadError(channelsQuery.error, "Failed to load board.")
+      : null;
+  const loadStatus = !slug ? "not-found" : (failure?.status ?? "ready");
+  const error = failure?.message ?? null;
 
   useBreadcrumbLabel(slug, channel?.name, "Board");
 
-  const loadBoard = useCallback(async () => {
-    if (!slug) {
-      setLoadStatus("not-found");
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    setLoadStatus("ready");
-    try {
-      const res = await channelsService.getChannels(
-        activeSocietyId || undefined,
-      );
-      const match = (res.data.data || []).find(
-        (c) => (c.id === slug || c.name === slug) && c.type === "board",
-      );
-      if (!match) {
-        setChannel(null);
-        setLoadStatus("not-found");
-        return;
-      }
-      setChannel(match);
-    } catch (err) {
-      const classified = classifyLoadError(err, "Failed to load board.");
-      setLoadStatus(classified.status);
-      setError(classified.message);
-      setChannel(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [slug, activeSocietyId]);
-
-  useEffect(() => {
-    void loadBoard();
-  }, [loadBoard]);
+  const loadBoard = () => void channelsQuery.refetch();
 
   return (
     <DetailPageLayout

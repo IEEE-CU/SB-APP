@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   CornerDownRight,
@@ -11,6 +12,14 @@ import { useAuthStore } from "@/store/authStore";
 import { normalizeMessage, normalizeMessages } from "@/lib/messageContract";
 import { rejoinOnConnect } from "@/lib/socketRejoin";
 import { channelsService } from "@/services/channels";
+import { useChannelMessages } from "@/queries/channels";
+import { useScope } from "@/queries/useScope";
+import {
+  channelMessagesKey,
+  patchMessages,
+  withMessage,
+  withReplyCount,
+} from "@/queries/messageCache";
 import { Button, EmptyState, LoadingSpinner } from "@/components/ui";
 import { extractServerError } from "@/lib/format";
 import EmojiReactionPicker from "@/components/messaging/EmojiReactionPicker";
@@ -28,7 +37,6 @@ export default function ChannelChatFeed({
   channelId,
   channelName,
 }: ChannelChatFeedProps) {
-  const [messages, setMessages] = useState<MessageWithThread[]>([]);
   const [threadReplies, setThreadReplies] = useState<Record<string, Message[]>>(
     {},
   );
@@ -41,31 +49,34 @@ export default function ChannelChatFeed({
   const [inputText, setInputText] = useState("");
   const [activeThreadParent, setActiveThreadParent] =
     useState<MessageWithThread | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const token = useAuthStore((state) => state.token);
+  const client = useQueryClient();
+  const { scope } = useScope();
+  const messagesKey = channelMessagesKey(scope, channelId);
 
-  const fetchMessages = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const res = await channelsService.getChannelMessages(channelId);
-      setMessages(normalizeMessages(res.data?.data) as MessageWithThread[]);
-    } catch (err) {
-      setMessages([]);
-      setError(extractServerError(err, "Failed to load channel messages."));
-    } finally {
-      setLoading(false);
-    }
-  }, [channelId]);
+  // Messages live in the query cache: opening a channel again shows what was there at once
+  // while a fresh copy loads, and socket events below are written into the same cache entry.
+  const messagesQuery = useChannelMessages(channelId);
+  const messages = (messagesQuery.data?.data ?? []) as MessageWithThread[];
+  const loading = messagesQuery.isLoading;
+  // A refresh that fails while messages are on screen keeps them (a toast explains).
+  const error =
+    messagesQuery.isError && messages.length === 0
+      ? extractServerError(
+          messagesQuery.error,
+          "Failed to load channel messages.",
+        )
+      : null;
+  const setMessages = (
+    change: (list: MessageWithThread[]) => MessageWithThread[],
+  ) => patchMessages<MessageWithThread>(client, messagesKey, change);
 
   useEffect(() => {
     setThreadReplies({});
     setExpandedThreads({});
     setActiveThreadParent(null);
-    void fetchMessages();
 
     if (!token) return undefined;
     connectSocket();
@@ -77,8 +88,8 @@ export default function ChannelChatFeed({
     const handleNewMessage = (raw: unknown) => {
       const msg = normalizeMessage(raw) as MessageWithThread | null;
       if (msg && msg.channelId === channelId && !msg.parentId) {
-        setMessages((prev) =>
-          prev.some((m) => m.id === msg.id) ? prev : [...prev, msg],
+        patchMessages<MessageWithThread>(client, messagesKey, (list) =>
+          withMessage(list, msg),
         );
       }
     };
@@ -101,12 +112,8 @@ export default function ChannelChatFeed({
         });
       }
       if (typeof payload.replyCount === "number") {
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === payload.parentMessageId
-              ? { ...m, replyCount: payload.replyCount }
-              : m,
-          ),
+        patchMessages<MessageWithThread>(client, messagesKey, (list) =>
+          withReplyCount(list, payload.parentMessageId!, payload.replyCount!),
         );
       }
     };
@@ -120,7 +127,8 @@ export default function ChannelChatFeed({
       socket.off("message:new", handleNewMessage);
       socket.off("message:reply", handleReplyEvent);
     };
-  }, [channelId, token, fetchMessages]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- messagesKey is derived from channelId and scope
+  }, [channelId, token, scope, client]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -181,8 +189,8 @@ export default function ChannelChatFeed({
               [activeThreadParent.id]: [...existing, sentReply],
             };
           });
-          setMessages((prev) =>
-            prev.map((m) =>
+          setMessages((list) =>
+            list.map((m) =>
               m.id === activeThreadParent.id
                 ? { ...m, replyCount: (m.replyCount || 0) + 1 }
                 : m,
@@ -200,9 +208,7 @@ export default function ChannelChatFeed({
           res.data?.data,
         ) as MessageWithThread | null;
         if (sent) {
-          setMessages((prev) =>
-            prev.some((m) => m.id === sent.id) ? prev : [...prev, sent],
-          );
+          setMessages((list) => withMessage(list, sent));
         }
       }
     } catch (err) {
@@ -233,7 +239,11 @@ export default function ChannelChatFeed({
             title="Could not load messages"
             description={error}
             action={
-              <Button size="sm" variant="secondary" onClick={fetchMessages}>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => void messagesQuery.refetch()}
+              >
                 Retry
               </Button>
             }
