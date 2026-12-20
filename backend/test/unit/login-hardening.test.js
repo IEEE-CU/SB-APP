@@ -7,45 +7,60 @@
 // Now: anything that is not a pair of non-empty strings within length limits is a 400 and
 // never reaches the string methods or the database; an unknown account and a wrong password
 // give the same status and body; a throw-away hash is compared when the account does not
-// exist, so the two failures do similar work. The route's handler runs with the User model
+// exist, so the two failures do similar work. The route's handler runs with the Prisma client
 // replaced, so no database or server is involved (real HTTP, including the rate limiter, is
 // covered in login-hardening.integration.test.js).
 const { test, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const bcrypt = require("bcryptjs");
 
-const User = require("../../src/models/User");
-const realFindOne = User.findOne;
-const realCompare = bcrypt.compare;
-const authRouter = require("../../src/routes/auth");
+const path = require("node:path");
 
 let queries;
-let account; // what User.findOne resolves to
+let account; // what the user lookup resolves to
 let compareCalls;
 let findOneError;
+
+function stubModule(rel, exportsValue) {
+  const file = require.resolve(path.join(__dirname, rel));
+  require.cache[file] = {
+    id: file,
+    filename: file,
+    loaded: true,
+    exports: exportsValue,
+  };
+}
+stubModule("../../src/config/prisma.js", {
+  prisma: {
+    user: {
+      findUnique: async ({ where }) => {
+        queries.push(where);
+        if (findOneError) throw findOneError;
+        return account;
+      },
+    },
+  },
+});
+// The real hash comparison is bcrypt; the account stub decides the outcome.
+stubModule("../../src/services/users.js", {
+  verifyPassword: async (candidate) => account.comparePassword(candidate),
+  createUser: async () => account,
+  setPassword: async () => account,
+});
+const realCompare = bcrypt.compare;
+const authRouter = require("../../src/routes/auth");
 
 beforeEach(() => {
   queries = [];
   account = null;
   compareCalls = 0;
   findOneError = null;
-  User.findOne = (filter) => {
-    queries.push(filter);
-    if (findOneError) throw findOneError;
-    const chain = {
-      select: () => chain,
-      populate: () => chain,
-      then: (a, b) => Promise.resolve(account).then(a, b),
-    };
-    return chain;
-  };
   bcrypt.compare = async (...args) => {
     compareCalls += 1;
     return realCompare(...args);
   };
 });
 test.after(() => {
-  User.findOne = realFindOne;
   bcrypt.compare = realCompare;
 });
 
@@ -164,10 +179,10 @@ test("a valid string email is trimmed and lowercased before the lookup", async (
 test("correct credentials still produce the unchanged token contract", async () => {
   process.env.JWT_SECRET = process.env.JWT_SECRET || "unit-test-secret";
   account = {
-    _id: "64b7f8f2a1b2c3d4e5f6a001",
+    id: "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5fa001",
     email: "someone@example.test",
     name: "Someone",
-    societyId: { _id: "64b7f8f2a1b2c3d4e5f6b001" },
+    societyId: "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5fb001",
     comparePassword: async (candidate) => candidate === PASSWORD,
   };
 

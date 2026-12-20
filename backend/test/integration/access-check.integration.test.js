@@ -35,7 +35,7 @@ const target = requireHarnessTarget();
 const session = createSession(target);
 const { users } = target.ready.fixtures;
 
-const MISSING_ID = "64b7f8f2a1b2c3d4e5f6ffff"; // well-formed, no such user
+const MISSING_ID = "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5f5f"; // well-formed, no such user
 const ADVISOR_EMAIL = `access-check-advisor-${Date.now()}@integration.test`;
 const LEGACY_ADMIN_EMAIL = `access-check-legacy-admin-${Date.now()}@integration.test`;
 
@@ -69,34 +69,29 @@ const request = (userId, extra = {}) => ({
 
 /** Newest saved audit rows for a unique module name, oldest first. */
 function auditRows(module) {
-  return withDatabase(target, (db) =>
-    db
-      .collection("auditlogs")
-      .find({ module })
-      .sort({ createdAt: 1 })
-      .toArray(),
+  return withDatabase(target, (prisma) =>
+    prisma.auditLog.findMany({
+      where: { module },
+      orderBy: { createdAt: "asc" },
+    }),
   );
 }
 
 before(async () => {
   // roles_access:view/create do not exist in the shared fixtures; the super_admin
   // resolver grants "full" on every permission that exists.
-  await withDatabase(target, async (db, ObjectId) => {
+  await withDatabase(target, async (prisma) => {
     const now = new Date();
     for (const action of ["view", "create"]) {
-      await db.collection("permissions").updateOne(
-        { key: `roles_access:${action}` },
-        {
-          $setOnInsert: {
-            key: `roles_access:${action}`,
-            module: "roles_access",
-            action,
-            createdAt: now,
-            updatedAt: now,
-          },
+      await prisma.permission.upsert({
+        where: { key: `roles_access:${action}` },
+        update: {},
+        create: {
+          key: `roles_access:${action}`,
+          module: "roles_access",
+          action,
         },
-        { upsert: true },
-      );
+      });
     }
 
     // A disposable user holding a faculty_advisor-level role.
@@ -113,33 +108,29 @@ before(async () => {
     );
     const advisorId = registered.data.user.id;
 
-    const role = await db.collection("roles").findOneAndUpdate(
-      { name: "it_faculty_advisor" },
-      {
-        $setOnInsert: {
-          name: "it_faculty_advisor",
-          displayName: "Integration Faculty Advisor",
-          level: "faculty_advisor",
-          scope: "global",
-          description: "Integration test role",
-          isSystemRole: false,
-          createdAt: now,
-          updatedAt: now,
-        },
+    const role = await prisma.role.upsert({
+      where: { name: "it_faculty_advisor" },
+      update: {},
+      create: {
+        name: "it_faculty_advisor",
+        displayName: "Integration Faculty Advisor",
+        level: "faculty_advisor",
+        scope: "global",
+        description: "Integration test role",
+        isSystemRole: false,
       },
-      { upsert: true, returnDocument: "after" },
-    );
-    await db.collection("appointments").insertOne({
-      user: new ObjectId(advisorId),
-      role: role._id,
-      society: null,
-      status: "approved",
-      termStart: now,
-      termEnd: null,
-      proposedBy: new ObjectId(users.admin.id),
-      approvedBy: new ObjectId(users.admin.id),
-      createdAt: now,
-      updatedAt: now,
+    });
+    await prisma.appointment.create({
+      data: {
+        userId: advisorId,
+        roleId: role.id,
+        societyId: null,
+        status: "approved",
+        termStart: now,
+        termEnd: null,
+        proposedById: users.admin.id,
+        approvedById: users.admin.id,
+      },
     });
 
     const login = await target.api("/auth/login", {
@@ -167,12 +158,9 @@ before(async () => {
       201,
       "could not register the legacy admin",
     );
-    await db
-      .collection("users")
-      .updateOne(
-        { _id: new ObjectId(legacy.data.user.id) },
-        { $set: { role: "ADMIN" } },
-      );
+    // (In the MongoDB era this account also carried a legacy `role: "ADMIN"` field to prove
+    // it granted nothing. The users table has no such column any more, so the account is
+    // simply one with no appointment at all.)
     const loginLegacy = await target.api("/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -193,10 +181,8 @@ before(async () => {
 
 after(async () => {
   if (advisor) {
-    await withDatabase(target, (db, ObjectId) =>
-      db
-        .collection("appointments")
-        .deleteOne({ user: new ObjectId(advisor.id) }),
+    await withDatabase(target, (prisma) =>
+      prisma.appointment.deleteMany({ where: { userId: advisor.id } }),
     );
     await deleteDisposableUser(target, advisor.id, ADVISOR_EMAIL);
   }
@@ -495,17 +481,16 @@ describe("other logAudit callers keep working over HTTP", () => {
     const res = await session.request("admin", "GET", "/roles");
     assert.equal(res.status, 200, res.text.slice(0, 160));
 
-    const rows = await withDatabase(target, (db, ObjectId) =>
-      db
-        .collection("auditlogs")
-        .find({
+    const rows = await withDatabase(target, (prisma) =>
+      prisma.auditLog.findMany({
+        where: {
           module: "roles_access",
           action: "access_check",
-          userId: new ObjectId(users.admin.id),
-        })
-        .sort({ createdAt: -1 })
-        .limit(1)
-        .toArray(),
+          userId: users.admin.id,
+        },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+      }),
     );
     assert.equal(rows.length, 1);
     assert.equal(rows[0].details.result, "allowed");
@@ -527,14 +512,16 @@ describe("other logAudit callers keep working over HTTP", () => {
     });
     assert.equal(res.status, 201, res.text.slice(0, 160));
 
-    const rows = await withDatabase(target, (db) =>
-      db
-        .collection("auditlogs")
-        .find({ action: "role_created", "details.metadata.roleName": name })
-        .toArray(),
+    const rows = await withDatabase(target, (prisma) =>
+      prisma.auditLog.findMany({
+        where: {
+          action: "role_created",
+          details: { path: ["metadata", "roleName"], equals: name },
+        },
+      }),
     );
     assert.equal(rows.length, 1);
-    assert.equal(String(rows[0].userId), users.admin.id);
+    assert.equal(rows[0].userId, users.admin.id);
     assert.equal(rows[0].module, "roles_access");
     assert.equal(rows[0].details.result, "allowed");
     assert.equal(rows[0].details.metadata.level, "member");
@@ -544,13 +531,12 @@ describe("other logAudit callers keep working over HTTP", () => {
     const res = await session.request("chairA", "GET", "/roles");
     assert.equal(res.status, 403);
 
-    const rows = await withDatabase(target, (db, ObjectId) =>
-      db
-        .collection("auditlogs")
-        .find({ module: "roles_access", userId: new ObjectId(users.chairA.id) })
-        .sort({ createdAt: -1 })
-        .limit(1)
-        .toArray(),
+    const rows = await withDatabase(target, (prisma) =>
+      prisma.auditLog.findMany({
+        where: { module: "roles_access", userId: users.chairA.id },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+      }),
     );
     assert.equal(rows.length, 1);
     assert.equal(rows[0].details.result, "denied");

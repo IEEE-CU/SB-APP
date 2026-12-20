@@ -16,9 +16,9 @@ const { test, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 
-const CALLER = "64b7f8f2a1b2c3d4e5f6a001";
-const OTHER = "64b7f8f2a1b2c3d4e5f6a002";
-const MISSING = "64b7f8f2a1b2c3d4e5f6a0ff";
+const CALLER = "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5001";
+const OTHER = "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5002";
+const MISSING = "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f50ff";
 
 let audits;
 let resolverCalls;
@@ -70,9 +70,13 @@ beforeEach(() => {
       return { active: chosen ? [chosen] : [], chosen };
     },
   });
-  stubModule("../../src/models/User.js", {
-    exists: async (query) =>
-      existingUsers.has(String(query._id)) ? { _id: query._id } : null,
+  stubModule("../../src/config/prisma.js", {
+    prisma: {
+      user: {
+        findUnique: async ({ where }) =>
+          existingUsers.has(String(where.id)) ? { id: where.id } : null,
+      },
+    },
   });
 });
 
@@ -94,7 +98,7 @@ async function check(body, { caller = CALLER, user } = {}) {
     "../../src/controllers/rbac/accessCheck.controller.js",
   );
   const req = {
-    user: user || { _id: caller },
+    user: user || { id: caller },
     body,
     method: "POST",
     originalUrl: "/api/v1/access/check",
@@ -127,10 +131,10 @@ test("a user may check their own permissions without any privileged role", async
   assert.deepEqual(resolverCalls, [CALLER]);
 });
 
-test("self-check works when the caller id is an ObjectId-like object", async () => {
-  const objectIdLike = { toString: () => CALLER };
-
-  const res = await check(request(CALLER), { user: { _id: objectIdLike } });
+test("self-check works for a caller whose id is the same string in another case", async () => {
+  const res = await check(request(CALLER), {
+    user: { id: CALLER.toUpperCase() },
+  });
 
   assert.equal(res.statusCode, 200);
   assert.deepEqual(resolverCalls, [CALLER]);
@@ -180,7 +184,7 @@ test("roles other than super_admin / faculty_advisor cannot check another user",
 
 test("isSuperAdmin flag without a super_admin / faculty_advisor active appointment is not privileged", async () => {
   const res = await check(request(OTHER), {
-    user: { _id: CALLER, isSuperAdmin: true },
+    user: { id: CALLER, isSuperAdmin: true },
   });
 
   assert.equal(res.statusCode, 403);
@@ -212,7 +216,7 @@ test("body fields that name another caller or actor do not grant privilege", asy
       callerId: OTHER,
       actor: OTHER,
       requesterId: OTHER,
-      user: { _id: OTHER },
+      user: { id: OTHER },
       role: "super_admin",
     }),
   );
@@ -319,7 +323,7 @@ test("a missing request body is a 400, not a crash", async () => {
 test("malformed userId strings are a 400 and never reach the resolver", async () => {
   for (const userId of [
     "not-an-object-id",
-    "abcdefghijkl", // 12 characters: accepted by mongoose.isValidObjectId, not a real id
+    "abcdefghijkl", // 12 characters: not a real id
     CALLER.slice(1),
     `${CALLER}0`,
     ` ${CALLER}`,
@@ -362,7 +366,7 @@ async function getPermissions(query, caller = CALLER) {
   );
   const res = mockRes();
   await controller.getUserPermissions(
-    { user: { _id: caller }, query },
+    { user: { id: caller }, query },
     res,
     (err) => {
       throw err;

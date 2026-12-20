@@ -1,37 +1,50 @@
-// AUD-031: logAudit persists exactly one AuditLog document per call, never retries a
+// AUD-031: logAudit persists exactly one audit row per call, never retries a
 // failed write (a retry could duplicate a row that actually landed), and keeps the
-// actor, outcome and metadata it was given. The AuditLog model's save is replaced, so no
-// database is involved.
+// actor, outcome and metadata it was given. The Prisma client is replaced by a recorder,
+// so no database is involved.
 const { test, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 
-const AuditLog = require("../../src/models/AuditLog");
-const { logAudit } = require("../../src/services/auditLogger");
+const path = require("node:path");
 
-const realSave = AuditLog.prototype.save;
-const realLog = console.log;
-const realError = console.error;
 let saved;
 let failWith;
+const prismaFile = require.resolve(
+  path.join(__dirname, "../../src/config/prisma.js"),
+);
+require.cache[prismaFile] = {
+  id: prismaFile,
+  filename: prismaFile,
+  loaded: true,
+  exports: {
+    prisma: {
+      auditLog: {
+        create: async ({ data }) => {
+          saved.push(data);
+          if (failWith) throw failWith;
+          return data;
+        },
+      },
+    },
+  },
+};
+const { logAudit } = require("../../src/services/auditLogger");
+
+const realLog = console.log;
+const realError = console.error;
 
 beforeEach(() => {
   saved = [];
   failWith = null;
   console.log = () => {};
   console.error = () => {};
-  AuditLog.prototype.save = async function save() {
-    saved.push(this.toObject());
-    if (failWith) throw failWith;
-    return this;
-  };
 });
 test.after(() => {
-  AuditLog.prototype.save = realSave;
   console.log = realLog;
   console.error = realError;
 });
 
-const USER = "64b7f8f2a1b2c3d4e5f6a001";
+const USER = "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5001";
 const entry = (extra = {}) => ({
   user: USER,
   action: "access_check",

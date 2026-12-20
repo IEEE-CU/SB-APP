@@ -181,10 +181,8 @@ describe("HTTP: changes to the account or its authorization take effect at once"
     const token = body.data.token;
     assert.equal((await raw("GET", "/auth/me", token)).status, 200);
 
-    await withDatabase(target, (db, ObjectId) =>
-      db
-        .collection("users")
-        .deleteOne({ _id: new ObjectId(body.data.user.id) }),
+    await withDatabase(target, (prisma) =>
+      prisma.user.delete({ where: { id: body.data.user.id } }),
     );
 
     assert.equal((await raw("GET", "/auth/me", token)).status, 401);
@@ -305,10 +303,8 @@ describe("sockets: a revoked permission ends delivery before the API answers", (
     });
     assert.equal(result.ok, true);
     const client = result.client;
-    await withDatabase(target, (db, ObjectId) =>
-      db
-        .collection("users")
-        .deleteOne({ _id: new ObjectId(body.data.user.id) }),
+    await withDatabase(target, (prisma) =>
+      prisma.user.delete({ where: { id: body.data.user.id } }),
     );
 
     const touch = await setPermission(
