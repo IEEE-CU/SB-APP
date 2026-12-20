@@ -1,7 +1,6 @@
 const express = require("express");
-const mongoose = require("mongoose");
-const Transaction = require("../models/Transaction");
-const Society = require("../models/Society");
+const { prisma } = require("../config/prisma");
+const { isValidId } = require("../db/ids");
 const {
   authenticate,
   adminOnly,
@@ -9,6 +8,11 @@ const {
 } = require("../middleware/auth");
 const { requirePermission } = require("../middleware/rbac");
 const { logAudit } = require("../services/auditLogger");
+const {
+  TRANSACTION_INCLUDE,
+  transactionToApi,
+  requireAmount,
+} = require("../services/finance");
 const { parseLimit } = require("../utils/pagination");
 
 const router = express.Router();
@@ -20,10 +24,10 @@ router.use(authenticate);
  * AUD-005 finance workflow.
  *
  *  - Every route requires the matching RBAC permission (finance:view / create /
- *    edit / delete / approve) in addition to the society scope. The legacy
- *    User.role is used only for the society scope (administrators are unrestricted)
- *    and for the one creator-versus-approver exception below; it never grants a
- *    permission.
+ *    edit / delete / approve) in addition to the society scope. Administrators are
+ *    unrestricted by society scope, and an administrator who created a transaction
+ *    may approve it (the one creator-versus-approver exception below); no role ever
+ *    grants a permission by itself.
  *  - New transactions start PENDING; createdBy is the authenticated caller. A
  *    client cannot set createdBy, approvedBy or approvalStatus.
  *  - PENDING -> APPROVED or REJECTED, once, through PATCH /:id/approve|reject
@@ -35,26 +39,23 @@ router.use(authenticate);
  *    never changed or removed: it is offset by a reversal (POST /:id/reverse), a
  *    separate PENDING transaction that goes through the same approval.
  *  - Balances and dashboards count APPROVED transactions only.
+ *  - Every state change commits together with its audit row (one database
+ *    transaction): a transaction can never be approved without the audit entry that
+ *    says who approved it, and an audit entry never exists for a change that did not
+ *    happen.
  */
 
-const OBJECT_ID_PATTERN = /^[0-9a-fA-F]{24}$/;
 const APPROVAL_STATUSES = ["PENDING", "APPROVED", "REJECTED"];
-
-// Id of a society reference that may be a bare id or a populated document.
-const societyIdOf = (ref) => {
-  if (!ref) return undefined;
-  const id = ref._id !== undefined ? ref._id : ref;
-  return id ? id.toString() : undefined;
-};
+const TYPES = ["INCOME", "EXPENSE"];
 
 const isAdmin = (user) => Boolean(user.isSuperAdmin);
 
 // Administrators are unrestricted; everyone else only acts on their own society.
 // Fails closed when either society is missing.
-const inCallerScope = (user, societyRef) => {
+const inCallerScope = (user, societyId) => {
   if (isAdmin(user)) return true;
-  const own = societyIdOf(user.societyId);
-  return Boolean(own) && own === societyIdOf(societyRef);
+  const own = user.societyId ? String(user.societyId) : null;
+  return Boolean(own) && own === (societyId ? String(societyId) : null);
 };
 
 const invalidId = (res) =>
@@ -68,20 +69,25 @@ const outOfScope = (res) =>
 const conflict = (res, message) =>
   res.status(409).json({ success: false, message });
 
-const populated = (id) =>
-  Transaction.findById(id)
-    .populate("societyId", "name shortName")
-    .populate("approvedBy", "name");
+const populated = async (id, db = prisma) => {
+  const row = await db.transaction.findUnique({
+    where: { id },
+    include: TRANSACTION_INCLUDE,
+  });
+  return row && transactionToApi(row);
+};
 
 // For :id routes, after the permission check: 400 for a malformed id, 404 for an
-// unknown one, 403 for another society's transaction. Returns the document, or
-// null after having answered.
+// unknown one, 403 for another society's transaction. Returns the row, or null after
+// having answered.
 const loadInScope = async (req, res) => {
-  if (!OBJECT_ID_PATTERN.test(req.params.id)) {
+  if (!isValidId(req.params.id)) {
     invalidId(res);
     return null;
   }
-  const transaction = await Transaction.findById(req.params.id);
+  const transaction = await prisma.transaction.findUnique({
+    where: { id: req.params.id },
+  });
   if (!transaction) {
     res.status(404).json({ success: false, message: "Transaction not found" });
     return null;
@@ -93,30 +99,42 @@ const loadInScope = async (req, res) => {
   return transaction;
 };
 
-const audit = (req, action, transaction, extra = {}) =>
+// Written through the transaction client so the entry commits (or rolls back) with the change.
+const audit = (req, action, transaction, extra = {}, tx) =>
   logAudit({
+    tx,
     user: req.user.id,
     action,
     module: "finance",
     route: req.originalUrl,
     method: req.method,
     result: "allowed",
-    reason: `${action} ${transaction._id}`,
+    reason: `${action} ${transaction.id}`,
     ipAddress: req.ip,
     metadata: {
-      transactionId: String(transaction._id),
-      societyId: societyIdOf(transaction.societyId),
+      transactionId: transaction.id,
+      societyId: transaction.societyId,
       ...extra,
     },
   });
 
 // Shared list filter (type, category, dates, approvalStatus). Returns null after
-// answering 400 for an invalid approvalStatus.
+// answering 400 for an invalid approvalStatus or date; `empty` is true when a filter
+// value can match nothing at all.
 const buildFilter = (req, res, base) => {
   const { type, category, startDate, endDate, approvalStatus } = req.query;
-  const filter = { ...base };
-  if (type) filter.type = type;
-  if (category) filter.category = category;
+  const where = { ...base };
+  const asText = (v) => (typeof v === "string" ? v : undefined);
+  if (type !== undefined) {
+    // An unknown type matches no transaction (not an error), as before.
+    where.type = TYPES.includes(type) ? type : null;
+    if (where.type === null) return { where, empty: true };
+  }
+  if (category) {
+    const text = asText(category);
+    if (text === undefined) return { where, empty: true };
+    where.category = text;
+  }
   if (approvalStatus) {
     if (!APPROVAL_STATUSES.includes(approvalStatus)) {
       res
@@ -124,116 +142,110 @@ const buildFilter = (req, res, base) => {
         .json({ success: false, message: "Invalid approval status" });
       return null;
     }
-    filter.approvalStatus = approvalStatus;
+    where.approvalStatus = approvalStatus;
   }
   if (startDate || endDate) {
-    filter.date = {};
-    if (startDate) filter.date.$gte = new Date(startDate);
-    if (endDate) filter.date.$lte = new Date(endDate);
+    where.date = {};
+    for (const [key, value] of [
+      ["gte", startDate],
+      ["lte", endDate],
+    ]) {
+      if (!value) continue;
+      const when = new Date(value);
+      if (typeof value !== "string" || Number.isNaN(when.getTime())) {
+        res.status(400).json({ success: false, message: "Invalid date." });
+        return null;
+      }
+      where.date[key] = when;
+    }
   }
-  return filter;
+  return { where, empty: false };
+};
+
+const listTransactions = async (req, res, next, base) => {
+  try {
+    const filter = buildFilter(req, res, base);
+    if (!filter) return;
+    if (filter.empty) return res.json({ success: true, count: 0, data: [] });
+
+    const rows = await prisma.transaction.findMany({
+      where: filter.where,
+      include: TRANSACTION_INCLUDE,
+      orderBy: [{ date: "desc" }, { id: "desc" }],
+      take: parseLimit(req.query.limit === undefined ? 100 : req.query.limit),
+    });
+
+    return res.json({
+      success: true,
+      count: rows.length,
+      data: rows.map(transactionToApi),
+    });
+  } catch (error) {
+    return next(error);
+  }
 };
 
 /**
  * @route   GET /api/transactions
  * @desc    Get all transactions, every status (Admin only)
- * @access  finance:view AND administrator. A legacy administrator with no RBAC role (D-36)
- *          sees only the society/societies they served a SocietyTerm in, not every society.
+ * @access  finance:view AND administrator.
  */
 router.get(
   "/",
   requirePermission("finance", "view"),
   adminOnly,
-  async (req, res, next) => {
-    try {
-      const filter = buildFilter(req, res, {});
-      if (!filter) return;
-
-      const transactions = await Transaction.find(filter)
-        .populate("societyId", "name shortName")
-        .populate("approvedBy", "name")
-        .sort({ date: -1 })
-        .limit(
-          parseLimit(req.query.limit === undefined ? 100 : req.query.limit),
-        );
-
-      res.json({
-        success: true,
-        count: transactions.length,
-        data: transactions,
-      });
-    } catch (error) {
-      next(error);
-    }
-  },
+  (req, res, next) => listTransactions(req, res, next, {}),
 );
 
 /**
  * @route   GET /api/transactions/society/:societyId
  * @desc    Get transactions for a specific society, every status
- * @access  finance:view AND (Admin or Own Society). A legacy administrator with no RBAC role
- *          (D-36) may only name a society they served a SocietyTerm in.
+ * @access  finance:view AND (Admin or Own Society).
  */
 router.get(
   "/society/:societyId",
   societyAccess,
   requirePermission("finance", "view"),
-  async (req, res, next) => {
-    try {
-      const filter = buildFilter(req, res, { societyId: req.params.societyId });
-      if (!filter) return;
-
-      const transactions = await Transaction.find(filter)
-        .populate("societyId", "name shortName")
-        .populate("approvedBy", "name")
-        .sort({ date: -1 })
-        .limit(
-          parseLimit(req.query.limit === undefined ? 100 : req.query.limit),
-        );
-
-      res.json({
-        success: true,
-        count: transactions.length,
-        data: transactions,
-      });
-    } catch (error) {
-      next(error);
-    }
+  (req, res, next) => {
+    if (!isValidId(req.params.societyId)) return invalidId(res);
+    return listTransactions(req, res, next, {
+      societyId: req.params.societyId,
+    });
   },
 );
 
 /**
  * @route   GET /api/transactions/:id
  * @desc    Get transaction by ID
- * @access  finance:view AND (Admin or Own Society). A legacy administrator with no RBAC role
- *          (D-36) may only read a transaction belonging to a society they served a
- *          SocietyTerm in.
+ * @access  finance:view AND (Admin or Own Society).
  */
 router.get(
   "/:id",
   requirePermission("finance", "view"),
   async (req, res, next) => {
     try {
-      if (!OBJECT_ID_PATTERN.test(req.params.id)) return invalidId(res);
+      if (!isValidId(req.params.id)) return invalidId(res);
 
-      const transaction = await populated(req.params.id);
+      const row = await prisma.transaction.findUnique({
+        where: { id: req.params.id },
+        include: TRANSACTION_INCLUDE,
+      });
 
-      if (!transaction) {
+      if (!row) {
         return res.status(404).json({
           success: false,
           message: "Transaction not found",
         });
       }
 
-      if (!inCallerScope(req.user, transaction.societyId))
-        return outOfScope(res);
+      if (!inCallerScope(req.user, row.societyId)) return outOfScope(res);
 
-      res.json({
+      return res.json({
         success: true,
-        data: transaction,
+        data: transactionToApi(row),
       });
     } catch (error) {
-      next(error);
+      return next(error);
     }
   },
 );
@@ -251,9 +263,8 @@ router.post(
     try {
       const { societyId, type, amount, category, description, date } = req.body;
 
-      // For non-admins, use their society if not specified
-      const targetSocietyId =
-        societyId || req.user.societyId?._id || req.user.societyId;
+      // For non-admins societyAccess has already filled in their own society.
+      const targetSocietyId = societyId || req.user.societyId;
 
       if (!targetSocietyId) {
         return res.status(400).json({
@@ -262,42 +273,47 @@ router.post(
         });
       }
 
-      // A society named by the client must be well formed and exist (a non-admin
-      // has already been limited to their own by societyAccess). When a non-admin
-      // names none, societyAccess fills in their own society as an ObjectId; that
-      // value comes from the server, so it is accepted as is. Anything else that
-      // is not a well-formed id string (arrays, objects, numbers) is rejected.
-      if (societyId && !(societyId instanceof mongoose.Types.ObjectId)) {
-        if (typeof societyId !== "string" || !OBJECT_ID_PATTERN.test(societyId))
-          return invalidId(res);
-        if (!(await Society.exists({ _id: societyId }))) {
-          return res
-            .status(404)
-            .json({ success: false, message: "Society not found." });
-        }
+      // The society must be a well-formed id and exist (a non-admin has already been
+      // limited to their own by societyAccess). Arrays, objects and numbers are rejected.
+      if (typeof targetSocietyId !== "string" || !isValidId(targetSocietyId))
+        return invalidId(res);
+      const society = await prisma.society.findUnique({
+        where: { id: targetSocietyId },
+        select: { id: true },
+      });
+      if (!society) {
+        return res
+          .status(404)
+          .json({ success: false, message: "Society not found." });
       }
 
+      const parsedAmount = requireAmount(amount);
+
       // approvalStatus, createdBy and approvedBy are server-controlled: whatever
-      // the body says is ignored.
-      const transaction = await Transaction.create({
-        societyId: targetSocietyId,
-        type,
-        amount,
-        category,
-        description,
-        date: date || Date.now(),
-        approvalStatus: "PENDING",
-        createdBy: req.user.id,
+      // the body says is ignored. The row and its audit entry commit together.
+      const created = await prisma.$transaction(async (tx) => {
+        const row = await tx.transaction.create({
+          data: {
+            societyId: society.id,
+            type,
+            amount: parsedAmount,
+            category,
+            description,
+            date: date ? new Date(date) : new Date(),
+            approvalStatus: "PENDING",
+            createdById: req.user.id,
+          },
+        });
+        await audit(req, "finance_transaction_created", row, {}, tx);
+        return row;
       });
 
-      await audit(req, "finance_transaction_created", transaction);
-
-      res.status(201).json({
+      return res.status(201).json({
         success: true,
-        data: await populated(transaction._id),
+        data: await populated(created.id),
       });
     } catch (error) {
-      next(error);
+      return next(error);
     }
   },
 );
@@ -313,9 +329,9 @@ router.put(
   async (req, res, next) => {
     try {
       const transaction = await loadInScope(req, res);
-      if (!transaction) return;
+      if (!transaction) return undefined;
 
-      if (transaction.reversalOf) {
+      if (transaction.reversalOfId) {
         return conflict(
           res,
           "A reversal cannot be edited; reject or delete it and create another",
@@ -335,29 +351,28 @@ router.put(
       const { type, amount, category, description, date } = req.body;
       const updates = {};
       if (type) updates.type = type;
-      if (amount !== undefined) updates.amount = amount;
+      if (amount !== undefined) updates.amount = requireAmount(amount);
       if (category) updates.category = category;
       if (description !== undefined) updates.description = description;
-      if (date) updates.date = date;
+      if (date) updates.date = new Date(date);
 
       // Conditional on still being PENDING, so a concurrent approval wins cleanly.
-      const updated = await Transaction.findOneAndUpdate(
-        { _id: transaction._id, approvalStatus: "PENDING" },
-        { $set: updates },
-        { new: true, runValidators: true },
-      );
-      if (!updated)
+      const result = await prisma.transaction.updateMany({
+        where: { id: transaction.id, approvalStatus: "PENDING" },
+        data: updates,
+      });
+      if (result.count === 0)
         return conflict(
           res,
           "The transaction was decided while it was being edited",
         );
 
-      res.json({
+      return res.json({
         success: true,
-        data: await populated(updated._id),
+        data: await populated(transaction.id),
       });
     } catch (error) {
-      next(error);
+      return next(error);
     }
   },
 );
@@ -373,7 +388,7 @@ router.delete(
   async (req, res, next) => {
     try {
       const transaction = await loadInScope(req, res);
-      if (!transaction) return;
+      if (!transaction) return undefined;
 
       if (transaction.approvalStatus === "APPROVED") {
         return conflict(
@@ -388,22 +403,21 @@ router.delete(
         );
       }
 
-      const removed = await Transaction.findOneAndDelete({
-        _id: transaction._id,
-        approvalStatus: "PENDING",
+      const removed = await prisma.transaction.deleteMany({
+        where: { id: transaction.id, approvalStatus: "PENDING" },
       });
-      if (!removed)
+      if (removed.count === 0)
         return conflict(
           res,
           "The transaction was decided while it was being deleted",
         );
 
-      res.json({
+      return res.json({
         success: true,
         message: "Transaction deleted",
       });
     } catch (error) {
-      next(error);
+      return next(error);
     }
   },
 );
@@ -412,7 +426,7 @@ router.delete(
 const decide = (decision) => async (req, res, next) => {
   try {
     const transaction = await loadInScope(req, res);
-    if (!transaction) return;
+    if (!transaction) return undefined;
 
     if (transaction.approvalStatus !== "PENDING") {
       return conflict(
@@ -427,8 +441,8 @@ const decide = (decision) => async (req, res, next) => {
     if (
       decision === "APPROVED" &&
       !isAdmin(req.user) &&
-      transaction.createdBy &&
-      String(transaction.createdBy) === String(req.user.id)
+      transaction.createdById &&
+      transaction.createdById === req.user.id
     ) {
       return res.status(403).json({
         success: false,
@@ -436,49 +450,62 @@ const decide = (decision) => async (req, res, next) => {
       });
     }
 
-    // A reversal only makes sense while the transaction it offsets is approved.
-    if (decision === "APPROVED" && transaction.reversalOf) {
-      const original = await Transaction.findOne({
-        _id: transaction.reversalOf,
-        societyId: transaction.societyId,
-        approvalStatus: "APPROVED",
-      });
-      if (!original)
-        return conflict(
-          res,
-          "The transaction being reversed is no longer approved",
-        );
-    }
-
-    const decided = {
-      approvalStatus: decision,
-      decidedBy: req.user.id,
-      decidedAt: new Date(),
-    };
-    if (decision === "APPROVED") decided.approvedBy = req.user.id;
-
-    // Conditional on still being PENDING: only one concurrent decision can win.
-    const result = await Transaction.findOneAndUpdate(
-      { _id: transaction._id, approvalStatus: "PENDING" },
-      { $set: decided },
-      { new: true },
-    );
-    if (!result) return conflict(res, "Transaction was already decided");
-
-    await audit(
-      req,
+    const action =
       decision === "APPROVED"
         ? "finance_transaction_approved"
-        : "finance_transaction_rejected",
-      result,
-    );
+        : "finance_transaction_rejected";
 
-    res.json({
+    // The decision, the check that a reversal's original is still approved, and the audit
+    // entry are ONE database transaction. The update is conditional on status PENDING, so
+    // only one concurrent decision can win; the loser changes nothing and audits nothing.
+    const outcome = await prisma.$transaction(async (tx) => {
+      // A reversal only makes sense while the transaction it offsets is approved.
+      if (decision === "APPROVED" && transaction.reversalOfId) {
+        const original = await tx.transaction.findFirst({
+          where: {
+            id: transaction.reversalOfId,
+            societyId: transaction.societyId,
+            approvalStatus: "APPROVED",
+          },
+          select: { id: true },
+        });
+        if (!original) return { error: "original-not-approved" };
+      }
+
+      const decided = {
+        approvalStatus: decision,
+        decidedById: req.user.id,
+        decidedAt: new Date(),
+      };
+      if (decision === "APPROVED") decided.approvedById = req.user.id;
+
+      const result = await tx.transaction.updateMany({
+        where: { id: transaction.id, approvalStatus: "PENDING" },
+        data: decided,
+      });
+      if (result.count === 0) return { error: "already-decided" };
+
+      const row = await tx.transaction.findUnique({
+        where: { id: transaction.id },
+      });
+      await audit(req, action, row, {}, tx);
+      return { row };
+    });
+
+    if (outcome.error === "original-not-approved")
+      return conflict(
+        res,
+        "The transaction being reversed is no longer approved",
+      );
+    if (outcome.error === "already-decided")
+      return conflict(res, "Transaction was already decided");
+
+    return res.json({
       success: true,
-      data: await populated(result._id),
+      data: await populated(outcome.row.id),
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
@@ -516,7 +543,7 @@ router.post(
   async (req, res, next) => {
     try {
       const original = await loadInScope(req, res);
-      if (!original) return;
+      if (!original) return undefined;
 
       const { reason } = req.body || {};
       if (
@@ -529,7 +556,7 @@ router.post(
         });
       }
 
-      if (original.reversalOf)
+      if (original.reversalOfId)
         return conflict(res, "A reversal cannot itself be reversed");
       if (original.approvalStatus !== "APPROVED") {
         return conflict(res, "Only approved transactions can be reversed");
@@ -537,43 +564,55 @@ router.post(
 
       const alreadyReversed =
         "This transaction already has a pending or approved reversal";
-      const existing = await Transaction.findOne({
-        reversalOf: original._id,
-        approvalStatus: { $in: ["PENDING", "APPROVED"] },
+      const existing = await prisma.transaction.findFirst({
+        where: {
+          reversalOfId: original.id,
+          approvalStatus: { in: ["PENDING", "APPROVED"] },
+        },
+        select: { id: true },
       });
       if (existing) return conflict(res, alreadyReversed);
 
       let reversal;
       try {
-        reversal = await Transaction.create({
-          societyId: original.societyId,
-          type: original.type === "INCOME" ? "EXPENSE" : "INCOME",
-          amount: original.amount,
-          category: original.category,
-          description: `Reversal of transaction ${original._id}`,
-          date: new Date(),
-          notes: reason,
-          approvalStatus: "PENDING",
-          createdBy: req.user.id,
-          reversalOf: original._id,
+        // The reversal and its audit entry commit together.
+        reversal = await prisma.$transaction(async (tx) => {
+          const row = await tx.transaction.create({
+            data: {
+              societyId: original.societyId,
+              type: original.type === "INCOME" ? "EXPENSE" : "INCOME",
+              amount: original.amount,
+              category: original.category,
+              description: `Reversal of transaction ${original.id}`,
+              date: new Date(),
+              notes: reason,
+              approvalStatus: "PENDING",
+              createdById: req.user.id,
+              reversalOfId: original.id,
+            },
+          });
+          await audit(
+            req,
+            "finance_transaction_reversal_created",
+            row,
+            { reversalOf: original.id },
+            tx,
+          );
+          return row;
         });
       } catch (error) {
         // The partial unique indexes make a concurrent duplicate fail here.
-        if (error && error.code === 11000)
+        if (error && error.code === "P2002")
           return conflict(res, alreadyReversed);
         throw error;
       }
 
-      await audit(req, "finance_transaction_reversal_created", reversal, {
-        reversalOf: String(original._id),
-      });
-
-      res.status(201).json({
+      return res.status(201).json({
         success: true,
-        data: await populated(reversal._id),
+        data: await populated(reversal.id),
       });
     } catch (error) {
-      next(error);
+      return next(error);
     }
   },
 );

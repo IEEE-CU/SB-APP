@@ -43,7 +43,9 @@ const {
   requireHarnessTarget,
   deleteDisposableUser,
   withDatabase,
+  plain,
 } = require("./helpers/target");
+const { ensurePermission } = require("./helpers/db");
 const { TEST_PASSWORD, USERS } = require("./helpers/fixtures");
 
 const target = requireHarnessTarget();
@@ -133,20 +135,38 @@ async function call(key, method, route, body) {
   return { status: res.status, body: parsed, text };
 }
 
+// A stored row in the shape these tests have always compared: the people and the reversal
+// link under their old names, unset ones absent, money as numbers.
+const shape = (row) => {
+  if (!row) return row;
+  const r = plain(row);
+  const out = { ...r };
+  for (const [from, to] of [
+    ["approvedById", "approvedBy"],
+    ["decidedById", "decidedBy"],
+    ["createdById", "createdBy"],
+    ["reversalOfId", "reversalOf"],
+  ]) {
+    if (r[from] !== null && r[from] !== undefined) out[to] = r[from];
+    delete out[from];
+  }
+  // approvedBy has always been stored as an explicit null until someone approves.
+  if (out.approvedBy === undefined) out.approvedBy = null;
+  for (const f of ["decidedAt", "attachmentUrl", "notes"])
+    if (out[f] === null) delete out[f];
+  return out;
+};
 const stored = (id) =>
-  withDatabase(target, (db, ObjectId) =>
-    db.collection("transactions").findOne({ _id: new ObjectId(String(id)) }),
+  withDatabase(target, async (prisma) =>
+    shape(await prisma.transaction.findUnique({ where: { id: String(id) } })),
   );
 const transactionCount = () =>
-  withDatabase(target, (db) =>
-    db.collection("transactions").countDocuments({}),
-  );
+  withDatabase(target, (prisma) => prisma.transaction.count());
 const reversalsOf = (id) =>
-  withDatabase(target, (db, ObjectId) =>
-    db
-      .collection("transactions")
-      .find({ reversalOf: new ObjectId(String(id)) })
-      .toArray(),
+  withDatabase(target, async (prisma) =>
+    (
+      await prisma.transaction.findMany({ where: { reversalOfId: String(id) } })
+    ).map(shape),
   );
 
 /** Everything about a record that must never change once approved. */
@@ -203,25 +223,23 @@ async function createApproved(
 
 /** budget + approved income - approved expense, computed from the database. */
 async function expectedBalance(societyId) {
-  return withDatabase(target, async (db, ObjectId) => {
-    const society = await db
-      .collection("societies")
-      .findOne({ _id: new ObjectId(societyId) });
-    const rows = await db
-      .collection("transactions")
-      .aggregate([
-        {
-          $match: {
-            societyId: new ObjectId(societyId),
-            approvalStatus: "APPROVED",
-          },
-        },
-        { $group: { _id: "$type", total: { $sum: "$amount" } } },
-      ])
-      .toArray();
+  return withDatabase(target, async (prisma) => {
+    const society = plain(
+      await prisma.society.findUnique({ where: { id: societyId } }),
+    );
+    const rows = plain(
+      await prisma.transaction.groupBy({
+        by: ["type"],
+        where: { societyId, approvalStatus: "APPROVED" },
+        _sum: { amount: true },
+      }),
+    );
     const sum = (type) =>
-      (rows.find((r) => r._id === type) || { total: 0 }).total;
-    return society.budget + sum("INCOME") - sum("EXPENSE");
+      (rows.find((r) => r.type === type) || { _sum: { amount: 0 } })._sum
+        .amount || 0;
+    return (
+      Math.round((society.budget + sum("INCOME") - sum("EXPENSE")) * 100) / 100
+    );
   });
 }
 async function reportedBalance(societyId) {
@@ -230,64 +248,49 @@ async function reportedBalance(societyId) {
 }
 
 before(async () => {
-  await withDatabase(target, async (db, ObjectId) => {
-    const now = new Date();
-
+  await withDatabase(target, async (prisma) => {
     // Permissions and role grants, mirroring the production seed.
     const perm = {};
     for (const action of FINANCE_ACTIONS) {
-      await db.collection("permissions").updateOne(
-        { key: `finance:${action}` },
-        {
-          $setOnInsert: {
-            key: `finance:${action}`,
-            module: "finance",
-            action,
-            description: `Allows ${action} actions in finance module`,
-          },
-        },
-        { upsert: true },
-      );
-      perm[action] = await db
-        .collection("permissions")
-        .findOne({ key: `finance:${action}` });
+      perm[action] = await ensurePermission(prisma, `finance:${action}`);
     }
-    const role = async (name, displayName) => {
-      await db.collection("roles").updateOne(
-        { name },
-        {
-          $setOnInsert: {
-            name,
-            displayName,
-            level: "office_bearer",
-            scope: "society",
-            description: "Integration role",
-            isSystemRole: false,
-            createdAt: now,
-            updatedAt: now,
+    const role = (name, displayName) =>
+      prisma.role.upsert({
+        where: { name },
+        update: {},
+        create: {
+          name,
+          displayName,
+          level: "office_bearer",
+          scope: "society",
+          description: "Integration role",
+          isSystemRole: false,
+        },
+      });
+    const grantTo = (roleRow, action, accessLevel) =>
+      prisma.rolePermission.upsert({
+        where: {
+          roleId_permissionId: {
+            roleId: roleRow.id,
+            permissionId: perm[action].id,
           },
         },
-        { upsert: true },
-      );
-      return db.collection("roles").findOne({ name });
-    };
-    const grant = (roleDoc, action, accessLevel) =>
-      db
-        .collection("rolepermissions")
-        .updateOne(
-          { role: roleDoc._id, permission: perm[action]._id },
-          { $set: { accessLevel } },
-          { upsert: true },
-        );
+        update: { accessLevel },
+        create: {
+          roleId: roleRow.id,
+          permissionId: perm[action].id,
+          accessLevel,
+        },
+      });
 
-    const chair = await db
-      .collection("roles")
-      .findOne({ name: "society_chair" });
+    const chair = await prisma.role.findUnique({
+      where: { name: "society_chair" },
+    });
     for (const action of FINANCE_ACTIONS)
-      await grant(chair, action, "limited_own_scope");
+      await grantTo(chair, action, "limited_own_scope");
     const treasurer = await role("society_treasurer", "Society Treasurer");
     for (const action of FINANCE_ACTIONS)
-      await grant(
+      await grantTo(
         treasurer,
         action,
         action === "approve" ? "approval" : "limited_own_scope",
@@ -297,44 +300,44 @@ before(async () => {
       ["society_secretary", "Society Secretary"],
       ["society_webmaster", "Society Webmaster"],
     ]) {
-      await grant(await role(name, label), "view", "limited_own_scope");
+      await grantTo(await role(name, label), "view", "limited_own_scope");
     }
 
     // Disposable users (direct insert; bcrypt hash of the harness test password).
     const hash = await bcrypt.hash(TEST_PASSWORD, 4);
     for (const [key, spec] of Object.entries(DISPOSABLE)) {
-      const inserted = await db.collection("users").insertOne({
-        email: emailOf(key),
-        password: hash,
-        name: `Finance ${key}`,
-        societyId: spec.society ? new ObjectId(spec.society) : null,
-        createdAt: now,
-        updatedAt: now,
+      const inserted = await prisma.user.create({
+        data: {
+          email: emailOf(key),
+          password: hash,
+          name: `Finance ${key}`,
+          societyId: spec.society || null,
+        },
       });
-      ids[key] = String(inserted.insertedId);
+      ids[key] = inserted.id;
       if (spec.roleName) {
-        const roleDoc = await db
-          .collection("roles")
-          .findOne({ name: spec.roleName });
-        await db.collection("appointments").insertOne({
-          user: inserted.insertedId,
-          role: roleDoc._id,
-          society: spec.society ? new ObjectId(spec.society) : null,
-          status: "approved",
-          termStart: now,
-          termEnd: null,
-          proposedBy: new ObjectId(users.admin.id),
-          approvedBy: new ObjectId(users.admin.id),
-          createdAt: now,
-          updatedAt: now,
+        const roleRow = await prisma.role.findUnique({
+          where: { name: spec.roleName },
+        });
+        await prisma.appointment.create({
+          data: {
+            userId: inserted.id,
+            roleId: roleRow.id,
+            societyId: spec.society || null,
+            status: "approved",
+            termStart: new Date(),
+            termEnd: null,
+            proposedById: users.admin.id,
+            approvedById: users.admin.id,
+          },
         });
       }
     }
 
-    // Legacy records, created before the workflow: none of createdBy, decidedBy,
+    // Older records, created before the workflow: none of createdBy, decidedBy,
     // decidedAt or reversalOf.
-    const legacyDoc = (approvalStatus, extra = {}) => ({
-      societyId: new ObjectId(A),
+    const legacyRow = (approvalStatus, extra = {}) => ({
+      societyId: A,
       type: "INCOME",
       amount: 250,
       category: "Legacy",
@@ -345,29 +348,27 @@ before(async () => {
       updatedAt: new Date("2025-01-01T00:00:00Z"),
       ...extra,
     });
-    const approved = await db
-      .collection("transactions")
-      .insertOne(
-        legacyDoc("APPROVED", { approvedBy: new ObjectId(users.chairA.id) }),
-      );
-    const pending = await db
-      .collection("transactions")
-      .insertOne(legacyDoc("PENDING"));
-    const rejected = await db
-      .collection("transactions")
-      .insertOne(legacyDoc("REJECTED"));
+    const approved = await prisma.transaction.create({
+      data: legacyRow("APPROVED", { approvedById: users.chairA.id }),
+    });
+    const pending = await prisma.transaction.create({
+      data: legacyRow("PENDING"),
+    });
+    const rejected = await prisma.transaction.create({
+      data: legacyRow("REJECTED"),
+    });
     legacy = {
-      approved: String(approved.insertedId),
-      pending: String(pending.insertedId),
-      rejected: String(rejected.insertedId),
+      approved: approved.id,
+      pending: pending.id,
+      rejected: rejected.id,
     };
   });
 });
 
 after(async () => {
-  await withDatabase(target, (db, ObjectId) =>
-    db.collection("appointments").deleteMany({
-      user: { $in: Object.values(ids).map((id) => new ObjectId(id)) },
+  await withDatabase(target, (prisma) =>
+    prisma.appointment.deleteMany({
+      where: { userId: { in: Object.values(ids) } },
     }),
   );
   for (const key of Object.keys(ids))
@@ -513,25 +514,16 @@ describe("authorization: no finance permission", () => {
   });
 
   test("D-36: a legacy administrator without an appointment is denied even if they chaired a SocietyTerm", async () => {
-    const termId = await withDatabase(target, async (db, ObjectId) => {
-      const { insertedId } = await db.collection("societyterms").insertOne({
-        society: new ObjectId(A),
-        academicYear: `D36-${RUN}`,
-        chair: new ObjectId(idOf("adminNoRole")),
-        allocatedBudget: 0,
-        openingBalance: 0,
-        closingBalance: 0,
-        status: "OPEN",
-        handoverChecklist: {
-          reportsSubmitted: false,
-          balanceReconciled: false,
-          assetsTransferred: false,
-          notes: "",
+    const termId = await withDatabase(target, async (prisma) => {
+      const term = await prisma.societyTerm.create({
+        data: {
+          societyId: A,
+          academicYear: `D36-${RUN}`,
+          chairId: idOf("adminNoRole"),
+          status: "OPEN",
         },
-        createdAt: new Date(),
-        updatedAt: new Date(),
       });
-      return insertedId;
+      return term.id;
     });
     try {
       const idA = await createPending("chairA", { societyId: A });
@@ -556,10 +548,8 @@ describe("authorization: no finance permission", () => {
       );
       assert.equal(create.status, 403);
     } finally {
-      await withDatabase(target, (db, ObjectId) =>
-        db
-          .collection("societyterms")
-          .deleteOne({ _id: new ObjectId(String(termId)) }),
+      await withDatabase(target, (prisma) =>
+        prisma.societyTerm.delete({ where: { id: termId } }),
       );
     }
   });
@@ -1491,22 +1481,21 @@ describe("balances and dashboards count approved transactions only", () => {
 
     const overall = await call("admin", "GET", "/dashboard");
     assert.equal(overall.status, 200, overall.text.slice(0, 200));
-    const totals = await withDatabase(target, async (db) => {
-      const rows = await db
-        .collection("transactions")
-        .aggregate([
-          { $match: { approvalStatus: "APPROVED" } },
-          {
-            $group: {
-              _id: "$type",
-              total: { $sum: "$amount" },
-              count: { $sum: 1 },
-            },
-          },
-        ])
-        .toArray();
-      const get = (type) =>
-        rows.find((r) => r._id === type) || { total: 0, count: 0 };
+    const totals = await withDatabase(target, async (prisma) => {
+      const rows = plain(
+        await prisma.transaction.groupBy({
+          by: ["type"],
+          where: { approvalStatus: "APPROVED" },
+          _sum: { amount: true },
+          _count: { _all: true },
+        }),
+      );
+      const get = (type) => {
+        const r = rows.find((x) => x.type === type);
+        return r
+          ? { total: r._sum.amount || 0, count: r._count._all }
+          : { total: 0, count: 0 };
+      };
       return { income: get("INCOME"), expense: get("EXPENSE") };
     });
     assert.equal(
@@ -1599,11 +1588,10 @@ describe("F3: creation audit and empty description", () => {
   test("creating a transaction writes a finance_transaction_created audit entry", async () => {
     const id = await createPending("treasurerA");
 
-    const entries = await withDatabase(target, (db) =>
-      db
-        .collection("auditlogs")
-        .find({ action: "finance_transaction_created" })
-        .toArray(),
+    const entries = await withDatabase(target, (prisma) =>
+      prisma.auditLog.findMany({
+        where: { action: "finance_transaction_created" },
+      }),
     );
 
     assert.ok(
@@ -1614,18 +1602,14 @@ describe("F3: creation audit and empty description", () => {
 
   test("an empty description is rejected (400), not silently ignored, and the stored one is kept", async () => {
     const id = await createPending("treasurerA");
-    const before = await withDatabase(target, (db, ObjectId) =>
-      db.collection("transactions").findOne({ _id: new ObjectId(id) }),
-    );
+    const before = await stored(id);
 
     const res = await call("treasurerA", "PUT", `/transactions/${id}`, {
       description: "",
     });
 
     assert.equal(res.status, 400, res.text.slice(0, 200));
-    const after = await withDatabase(target, (db, ObjectId) =>
-      db.collection("transactions").findOne({ _id: new ObjectId(id) }),
-    );
+    const after = await stored(id);
     assert.equal(after.description, before.description);
   });
 });
