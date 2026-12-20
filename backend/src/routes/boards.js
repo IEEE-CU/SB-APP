@@ -144,11 +144,19 @@ async function parseCardBody(body, channel, selfId) {
     assignees = idList(body.assignees);
     if (assignees === null) errors.push("assignees must be a list of user ids");
     else if (assignees.length) {
+      // Only people of the board's own society (home society or an appointment
+      // there), so a card cannot be used to probe other societies' users.
       const found = await prisma.user.count({
-        where: { id: { in: assignees } },
+        where: {
+          id: { in: assignees },
+          OR: [
+            { societyId: channel.societyId },
+            { appointments: { some: { societyId: channel.societyId } } },
+          ],
+        },
       });
       if (found !== assignees.length)
-        errors.push("assignees must all be existing users");
+        errors.push("assignees must all be members of this society");
     }
   }
   let blockedBy;

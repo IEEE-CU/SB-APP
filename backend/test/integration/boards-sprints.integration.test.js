@@ -221,6 +221,7 @@ describe("cards: create and update", () => {
       { parentCardId: mine.id },
       { projectId: MISSING },
       { assignees: [MISSING] },
+      { assignees: [users.chairB.id] },
     ]) {
       const res = await call("chairA", "PUT", `/boards/cards/${mine.id}`, body);
       assert.equal(res.status, 400, JSON.stringify(body));
