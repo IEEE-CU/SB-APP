@@ -212,6 +212,20 @@ describe("authentication", () => {
   });
 });
 
+describe("x-unit-id header", () => {
+  test("a malformed or uppercase unit id is 403, not the default unit", async () => {
+    const upper = "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA";
+    for (const value of ["not-a-uuid", upper]) {
+      const res = await session.request("memberA", "POST", "/access/check", {
+        headers: { "x-unit-id": value },
+        body: request(users.memberA.id),
+      });
+      assert.equal(res.status, 403, value);
+      assert.equal(res.body.success, false);
+    }
+  });
+});
+
 describe("self-check", () => {
   test("a user can check their own permissions, and the answer is theirs", async () => {
     const granted = await check(
