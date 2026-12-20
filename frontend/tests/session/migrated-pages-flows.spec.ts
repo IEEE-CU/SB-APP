@@ -171,14 +171,15 @@ test("tasks: create, optimistic toggle that persists, a failed toggle reverts, a
     await confirm.getByRole("button", { name: /delete/i }).click();
   await expect(page.getByText(title)).toHaveCount(0);
   await deleted; // the reload below must not cancel the delete
-  await page.reload();
-  // wait for the list read after the reload, so "absent" means "loaded and not there"
+  // wait for the list read after the reload, so "absent" means "loaded and not there";
+  // registered before the reload because the persisted society can start the read at once
   const reloaded = page.waitForResponse(
     (r) =>
       r.request().method() === "GET" &&
       new URL(r.url()).pathname.endsWith("/api/v1/tasks") &&
       r.ok(),
   );
+  await page.reload();
   await page.getByLabel("Select society").selectOption({ label: "ITA" });
   await reloaded;
   await expect(page.getByRole("button", { name: "New task" })).toBeVisible();

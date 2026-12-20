@@ -138,17 +138,26 @@ export default function CommunityPage() {
   const initData = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
+    const startedWith = useAuthStore.getState().token;
     try {
       const [chanRes, convRes] = await Promise.all([
         // through the query cache: the sidebar reads the same list, so this is one request
-        fetchQueryRetryingCancelled(queryClient, {
-          queryKey: queryKey("channels", currentScope(), activeSocietyId ?? ""),
-          queryFn: ({ signal }) =>
-            channelsService
-              .getChannels(activeSocietyId || undefined, signal)
-              .then((r) => r.data),
-          staleTime: staleTimeFor("channels"),
-        }),
+        fetchQueryRetryingCancelled(
+          queryClient,
+          {
+            queryKey: queryKey(
+              "channels",
+              currentScope(),
+              activeSocietyId ?? "",
+            ),
+            queryFn: ({ signal }) =>
+              channelsService
+                .getChannels(activeSocietyId || undefined, signal)
+                .then((r) => r.data),
+            staleTime: staleTimeFor("channels"),
+          },
+          () => useAuthStore.getState().token === startedWith,
+        ),
         conversationsService.getConversations(),
       ]);
       const chanList = Array.isArray(chanRes.data) ? chanRes.data : [];

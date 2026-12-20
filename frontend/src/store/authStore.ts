@@ -113,13 +113,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         startedWith,
         useSocietyStore.getState().activeSocietyId,
       );
-      const body = await fetchQueryRetryingCancelled(queryClient, {
-        queryKey: queryKey("me", cacheScope, "permissions"),
-        queryFn: ({ signal }) =>
-          api.get("/user/permissions", { signal }).then((r) => r.data),
-        staleTime: 0,
-        retry: false,
-      });
+      const body = await fetchQueryRetryingCancelled(
+        queryClient,
+        {
+          queryKey: queryKey("me", cacheScope, "permissions"),
+          queryFn: ({ signal }) =>
+            api.get("/user/permissions", { signal }).then((r) => r.data),
+          staleTime: 0,
+          retry: false,
+        },
+        () => get().token === startedWith,
+      );
       const res = { data: body };
       // A different user logged in (or the user logged out) while this was pending: drop it.
       if (get().token !== startedWith) return;

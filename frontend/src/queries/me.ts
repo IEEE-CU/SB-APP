@@ -26,23 +26,34 @@ export async function loadUnits({ fresh = false }: { fresh?: boolean } = {}) {
   // A fresh read after a reset must not join a request still pending for the society that was
   // just rejected: drop it so the new read is made without that society.
   if (fresh) queryClient.removeQueries({ queryKey: unitsKey, exact: true });
-  const body = await fetchQueryRetryingCancelled(queryClient, {
-    queryKey: unitsKey,
-    queryFn: ({ signal }) =>
-      api.get("/me/units", { signal }).then((r) => r.data),
-    staleTime,
-  });
+  const sameSession = () => useAuthStore.getState().token === token;
+  const body = await fetchQueryRetryingCancelled(
+    queryClient,
+    {
+      queryKey: unitsKey,
+      queryFn: ({ signal }) =>
+        api.get("/me/units", { signal }).then((r) => r.data),
+      staleTime,
+    },
+    sameSession,
+  );
   const data = body?.data || body || {};
   const seesAll = Boolean(data.seesAll);
   let societies: unknown[] | undefined;
   if (seesAll) {
     // Same key as the societies list hook, so the Societies page gets this for free.
-    const res = await fetchQueryRetryingCancelled(queryClient, {
-      queryKey: queryKey("societies", currentScope(), "list", 1, 100, false),
-      queryFn: ({ signal }) =>
-        societyService.getSocieties(1, 100, false, signal).then((r) => r.data),
-      staleTime,
-    });
+    const res = await fetchQueryRetryingCancelled(
+      queryClient,
+      {
+        queryKey: queryKey("societies", currentScope(), "list", 1, 100, false),
+        queryFn: ({ signal }) =>
+          societyService
+            .getSocieties(1, 100, false, signal)
+            .then((r) => r.data),
+        staleTime,
+      },
+      sameSession,
+    );
     societies = res.data || [];
   }
   return { data, seesAll, societies };

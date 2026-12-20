@@ -159,18 +159,22 @@ export async function invalidateAfterWrite(
 /**
  * `fetchQuery` for a read that a write may cancel while it is running (invalidateAfterWrite
  * cancels related reads, and a read with no on-screen observer is not restarted by that).
- * A cancelled read is simply asked again, up to `attempts` times.
+ * A cancelled read is simply asked again, up to `attempts` times, but only while
+ * `stillCurrent()` is true: logout and a login switch cancel everything on purpose, and asking
+ * again would send an authenticated request for a session that no longer exists.
  */
 export async function fetchQueryRetryingCancelled<T>(
   client: QueryClient,
   options: FetchQueryOptions<T, any, T, any>,
+  stillCurrent: () => boolean = () => true,
   attempts = 3,
 ): Promise<T> {
   for (let i = 1; ; i++) {
     try {
       return await client.fetchQuery(options);
     } catch (err) {
-      if (!(err instanceof CancelledError) || i >= attempts) throw err;
+      if (!(err instanceof CancelledError) || i >= attempts || !stillCurrent())
+        throw err;
     }
   }
 }

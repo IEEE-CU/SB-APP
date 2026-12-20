@@ -51,6 +51,11 @@ export default function ChannelChatFeed({
     useState<MessageWithThread | null>(null);
   const [sending, setSending] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+  // ids of the threads whose replies are on screen, read by the reconnect refresh below
+  const loadedThreadsRef = useRef<string[]>([]);
+  useEffect(() => {
+    loadedThreadsRef.current = Object.keys(threadReplies);
+  }, [threadReplies]);
   const token = useAuthStore((state) => state.token);
   const client = useQueryClient();
   const { scope } = useScope();
@@ -86,12 +91,31 @@ export default function ChannelChatFeed({
     );
 
     // messages sent while the connection was down are never replayed: read the channel again
+    let closed = false;
     const stopRefresh = refreshOnReconnect(socket, () => {
-      // cancelRefetch: a read still pending from before the drop would otherwise be reused
-      void client.refetchQueries(
-        { queryKey: messagesKey, exact: true },
-        { cancelRefetch: true },
-      );
+      // cancel first: a read still pending from before the drop would otherwise be reused,
+      // and it may have been answered before the messages sent during the outage
+      void client
+        .cancelQueries({ queryKey: messagesKey, exact: true })
+        .then(() =>
+          client.refetchQueries(
+            { queryKey: messagesKey, exact: true },
+            { cancelRefetch: true },
+          ),
+        );
+      // threads already open missed their replies too
+      for (const parentId of loadedThreadsRef.current) {
+        channelsService
+          .getMessageReplies(parentId)
+          .then((res) => {
+            if (closed) return;
+            const list = normalizeMessages(res.data?.data);
+            setThreadReplies((prev) => ({ ...prev, [parentId]: list }));
+          })
+          .catch(() => {
+            // the reply count on the parent still shows that replies exist; reopening retries
+          });
+      }
     });
 
     const handleNewMessage = (raw: unknown) => {
@@ -131,6 +155,7 @@ export default function ChannelChatFeed({
     socket.on("message:reply", handleReplyEvent);
 
     return () => {
+      closed = true;
       stopRejoin();
       stopRefresh();
       socket.emit("channel:leave", { channelId });
