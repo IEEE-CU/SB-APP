@@ -22,6 +22,29 @@ Placeholders that exist in the code on purpose, plus follow-ups from the audits.
 | Authenticated streaming upload endpoint | Current multer memory upload caps at 10 MB. Needed for big files.                 |
 | Real MongoDB plus Garage run            | Only tested with in-memory Mongo.                                                 |
 
+## MongoDB to PostgreSQL migration (branch `migration/postgres`)
+
+Plan: `docs/postgres-migration-plan.md`. Decided: go, Prisma, UUID ids, real DB transactions for every multi-write operation. Progress is tracked in the plan's phase list; this section holds the gates that must be true before merging to `main`.
+
+### Gate 1: RBAC must be proven, not assumed
+
+RBAC (roles, permissions, appointments, society scope) is the most security-critical read path and the hardest to port. It is not done until every item below has a test that fails when the behaviour is broken:
+
+1. Every seeded role is checked against the expected permission matrix (`backend/scripts/verify-rbac-matrix.js` is the starting point), on Postgres, with the result compared to the Mongo baseline recorded before the port.
+2. Society scope: a user with a role in society A gets 403 on society B's data, for every module (finance, events, projects, tasks, announcements, channels, notes, reports).
+3. Appointments: pending, approved and ended appointments grant, grant and revoke access exactly as today, including the moment of ending.
+4. Role changes take effect on the next request (session revocation and permission cache), and a deleted role or user leaves no access behind.
+5. No route is reachable without a permission check: an automated test lists every mounted route and fails on any that has neither a guard nor an explicit public marker.
+6. Negative tests exist next to every positive one (the wrong role is refused, not just the right role allowed).
+
+### Gate 2: atomicity must be proven
+
+Each operation below runs in one database transaction, and has a test that forces a failure halfway and checks nothing was written: transaction approval plus its audit row, role assignment plus its audit row, event registration with the capacity check (two parallel requests for the last seat: exactly one wins), society creation with its default channels and roles, and any other route that writes more than one row.
+
+### Gate 3: the rest
+
+Backend unit, contract and integration suites green on Postgres in CI; every frontend browser spec green; a fresh clone starts with `docker compose up`; no `mongoose`, `mongodb` or `MONGO` reference remains; `backup` then `restore` round-trips a seeded database.
+
 ## Scaling and caching: what is done and what is not
 
 Done: with `REDIS_URL` set, rate-limit counters, the Socket.IO adapter, permission-cache invalidation and the nightly scrape lock are shared between instances. Without it the app runs as before on one process.
