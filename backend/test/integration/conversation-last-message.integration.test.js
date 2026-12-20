@@ -16,7 +16,11 @@ const { createSession } = require("./helpers/session");
 
 const target = requireHarnessTarget();
 const session = createSession(target);
-const { users, societies, conversation: fixtureConversation } = target.ready.fixtures;
+const {
+  users,
+  societies,
+  conversation: fixtureConversation,
+} = target.ready.fixtures;
 const A = societies.A.id;
 const B = societies.B.id;
 
@@ -30,40 +34,70 @@ const TAG = {
 let emptyConversationId;
 let otherConversationId;
 
-const list = (key, query = "") => session.request(key, "GET", `/conversations${query}`);
-const byId = (res, id) => res.body.data.find((c) => String(c.id) === String(id));
+const list = (key, query = "") =>
+  session.request(key, "GET", `/conversations${query}`);
+const byId = (res, id) =>
+  res.body.data.find((c) => String(c.id) === String(id));
 
 before(async () => {
-  await withDatabase(target, async (db, ObjectId) => {
-    const oid = (id) => new ObjectId(id);
+  await withDatabase(target, async (prisma) => {
     const base = Date.now() + 3600 * 1000; // later than anything the harness seeded
-    const message = (conversationId, societyId, authorId, body, plainText, offset, extra = {}) =>
-      db.collection("messages").insertOne({
-        body, plainText, authorId: oid(authorId), societyId: oid(societyId), conversationId,
-        parentMessageId: null, createdAt: new Date(base + offset), updatedAt: new Date(base + offset), ...extra,
+    const message = (
+      conversationId,
+      societyId,
+      authorId,
+      body,
+      plainText,
+      offset,
+      extra = {},
+    ) =>
+      prisma.message.create({
+        data: {
+          body,
+          plainText,
+          authorId,
+          societyId,
+          conversationId,
+          parentMessageId: null,
+          createdAt: new Date(base + offset),
+          updatedAt: new Date(base + offset),
+          ...extra,
+        },
       });
 
-    const fixtureId = oid(fixtureConversation.id);
+    const fixtureId = fixtureConversation.id;
     await message(fixtureId, A, users.chairA.id, TAG.older, TAG.older, 0);
     const parent = await message(
-      fixtureId, A, users.memberA.id,
+      fixtureId,
+      A,
+      users.memberA.id,
       `<p>Hello <b>${TAG.latest}</b><img src=x onerror=alert(1)><script>alert(2)</script></p>`,
-      `<p>Hello <b>${TAG.latest}</b><img src=x onerror=alert(1)><script>alert(2)</script></p>`, 1000,
+      `<p>Hello <b>${TAG.latest}</b><img src=x onerror=alert(1)><script>alert(2)</script></p>`,
+      1000,
     );
     // A thread reply is newer still but is not a top-level message (GET /:id/messages omits it).
-    await message(fixtureId, A, users.chairA.id, TAG.reply, TAG.reply, 2000, { parentMessageId: parent.insertedId });
-
-    const now = new Date();
-    const empty = await db.collection("conversations").insertOne({
-      societyId: oid(A), userOneId: oid(users.chairA.id), userTwoId: oid(users.loner.id), createdAt: now, updatedAt: now,
+    await message(fixtureId, A, users.chairA.id, TAG.reply, TAG.reply, 2000, {
+      parentMessageId: parent.id,
     });
-    emptyConversationId = String(empty.insertedId);
 
-    const other = await db.collection("conversations").insertOne({
-      societyId: oid(B), userOneId: oid(users.chairB.id), userTwoId: oid(users.admin.id), createdAt: now, updatedAt: now,
+    const empty = await prisma.conversation.create({
+      data: {
+        societyId: A,
+        userOneId: users.chairA.id,
+        userTwoId: users.loner.id,
+      },
     });
-    otherConversationId = String(other.insertedId);
-    await message(other.insertedId, B, users.chairB.id, TAG.secretB, TAG.secretB, 0);
+    emptyConversationId = empty.id;
+
+    const other = await prisma.conversation.create({
+      data: {
+        societyId: B,
+        userOneId: users.chairB.id,
+        userTwoId: users.admin.id,
+      },
+    });
+    otherConversationId = other.id;
+    await message(other.id, B, users.chairB.id, TAG.secretB, TAG.secretB, 0);
   });
 });
 
@@ -75,26 +109,50 @@ describe("lastMessage on the conversation list", () => {
     const conv = byId(res, fixtureConversation.id);
     assert.ok(conv, "fixture conversation missing");
     assert.ok(conv.lastMessage, "lastMessage missing");
-    assert.ok(conv.lastMessage.content.includes(TAG.latest), conv.lastMessage.content);
+    assert.ok(
+      conv.lastMessage.content.includes(TAG.latest),
+      conv.lastMessage.content,
+    );
     assert.equal(typeof conv.lastMessage.createdAt, "string");
     assert.ok(!Number.isNaN(Date.parse(conv.lastMessage.createdAt)));
     assert.equal(conv.lastMessage.sender.id, users.memberA.id);
-    assert.equal(conv.lastMessage.conversationId, String(fixtureConversation.id));
-    assert.ok(!res.text.includes(TAG.reply), "a thread reply was used as the preview");
+    assert.equal(
+      conv.lastMessage.conversationId,
+      String(fixtureConversation.id),
+    );
+    assert.ok(
+      !res.text.includes(TAG.reply),
+      "a thread reply was used as the preview",
+    );
     assert.ok(!res.text.includes(TAG.older));
   });
 
   test("content is plain text: no tags, scripts or event handlers", async () => {
     const conv = byId(await list("memberA"), fixtureConversation.id);
 
-    assert.equal(/[<>]/.test(conv.lastMessage.content), false, conv.lastMessage.content);
-    assert.ok(conv.lastMessage.content.startsWith(`Hello ${TAG.latest}`), conv.lastMessage.content);
+    assert.equal(
+      /[<>]/.test(conv.lastMessage.content),
+      false,
+      conv.lastMessage.content,
+    );
+    assert.ok(
+      conv.lastMessage.content.startsWith(`Hello ${TAG.latest}`),
+      conv.lastMessage.content,
+    );
   });
 
   test("existing fields and populated participants are unchanged", async () => {
     const conv = byId(await list("memberA"), fixtureConversation.id);
 
-    for (const key of ["id", "societyId", "userOneId", "userTwoId", "createdAt", "updatedAt"]) assert.ok(key in conv, key);
+    for (const key of [
+      "id",
+      "societyId",
+      "userOneId",
+      "userTwoId",
+      "createdAt",
+      "updatedAt",
+    ])
+      assert.ok(key in conv, key);
     assert.equal(typeof conv.userOneId, "object");
     assert.ok(conv.userOneId.name);
     assert.equal("__v" in conv, false);

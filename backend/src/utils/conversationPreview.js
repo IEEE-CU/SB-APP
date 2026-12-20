@@ -1,10 +1,10 @@
 "use strict";
 
-const Message = require("../models/Message");
+const { prisma } = require("../config/prisma");
 
 const PREVIEW_MAX_LENGTH = 200;
 
-const idOf = (ref) => (ref && ref._id ? String(ref._id) : ref ? String(ref) : "");
+const idOf = (ref) => (ref && ref.id ? String(ref.id) : ref ? String(ref) : "");
 
 /**
  * Reduce stored message text to plain text for a sidebar preview. Messages keep their rich text
@@ -13,11 +13,14 @@ const idOf = (ref) => (ref && ref._id ? String(ref._id) : ref ? String(ref) : ""
  * encoded so the result can never turn back into markup.
  */
 function toPlainPreview(message) {
-  const source = typeof message?.plainText === "string" && message.plainText.trim() ? message.plainText : message?.body;
+  const source =
+    typeof message?.plainText === "string" && message.plainText.trim()
+      ? message.plainText
+      : message?.body;
   if (typeof source !== "string") return "";
   let text = source;
   // Repeat until stable so nested fragments like "<<b>script>" cannot reassemble into a tag.
-  for (let previous = null; previous !== text; ) {
+  for (let previous = null; previous !== text;) {
     previous = text;
     text = text.replace(/<[^>]*>?/g, " ");
   }
@@ -28,18 +31,22 @@ function toPlainPreview(message) {
     .replace(/&amp;/gi, "&")
     .replace(/\s+/g, " ")
     .trim();
-  return text.length > PREVIEW_MAX_LENGTH ? `${text.slice(0, PREVIEW_MAX_LENGTH - 1)}…` : text;
+  return text.length > PREVIEW_MAX_LENGTH
+    ? `${text.slice(0, PREVIEW_MAX_LENGTH - 1)}…`
+    : text;
 }
 
 /**
- * Shape one stored message as the frontend `Message` the sidebar reads. `participants` are the
- * conversation's already-populated users, which always include the author.
+ * Shape one stored message as the frontend `Message` the sidebar reads. The conversation's
+ * `userOne`/`userTwo` are already loaded and always include the author.
  */
 function toLastMessage(message, conversation) {
   const authorId = idOf(message.authorId);
-  const author = [conversation.userOneId, conversation.userTwoId].find((user) => idOf(user) === authorId);
+  const author = [conversation.userOne, conversation.userTwo].find(
+    (user) => idOf(user) === authorId,
+  );
   return {
-    id: String(message._id),
+    id: String(message.id),
     conversationId: String(message.conversationId),
     sender: { id: authorId, name: author?.name || "" },
     content: toPlainPreview(message),
@@ -49,26 +56,57 @@ function toLastMessage(message, conversation) {
   };
 }
 
+/** A conversation row as the API returns it: the two users nested under the old key names. */
+function conversationToApi(conversation) {
+  const { userOne, userTwo, userOneId, userTwoId, ...rest } = conversation;
+  return {
+    ...rest,
+    userOneId: userOne || userOneId,
+    userTwoId: userTwo || userTwoId,
+  };
+}
+
 /**
- * Add `lastMessage` to each conversation (as plain JSON objects) with ONE aggregate, no matter how
+ * Add `lastMessage` to each conversation (as plain JSON objects) with ONE query, no matter how
  * many conversations there are. Only top-level messages count, the same set GET /:id/messages
  * lists. Callers must pass only conversations the requester participates in; ids come from
- * those documents and from nowhere else. A conversation with no messages gets no lastMessage key.
+ * those rows and from nowhere else. A conversation with no messages gets no lastMessage key.
  */
 async function withLastMessages(conversations) {
   if (!conversations.length) return [];
-  const latest = await Message.aggregate([
-    { $match: { conversationId: { $in: conversations.map((c) => c._id) }, parentMessageId: null } },
-    { $sort: { createdAt: -1, _id: -1 } },
-    { $group: { _id: "$conversationId", message: { $first: "$$ROOT" } } },
-    { $project: { "message._id": 1, "message.conversationId": 1, "message.authorId": 1, "message.body": 1, "message.plainText": 1, "message.createdAt": 1, "message.updatedAt": 1 } },
-  ]);
-  const byConversation = new Map(latest.map((row) => [String(row._id), row.message]));
+  const latest = await prisma.message.findMany({
+    where: {
+      conversationId: { in: conversations.map((c) => c.id) },
+      parentMessageId: null,
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    distinct: ["conversationId"],
+    select: {
+      id: true,
+      conversationId: true,
+      authorId: true,
+      body: true,
+      plainText: true,
+      createdAt: true,
+      updatedAt: true,
+    },
+  });
+  const byConversation = new Map(
+    latest.map((message) => [message.conversationId, message]),
+  );
   return conversations.map((conversation) => {
-    const json = typeof conversation.toJSON === "function" ? conversation.toJSON() : { ...conversation };
-    const message = byConversation.get(String(conversation._id));
-    return message ? { ...json, lastMessage: toLastMessage(message, conversation) } : json;
+    const json = conversationToApi(conversation);
+    const message = byConversation.get(conversation.id);
+    return message
+      ? { ...json, lastMessage: toLastMessage(message, conversation) }
+      : json;
   });
 }
 
-module.exports = { toPlainPreview, toLastMessage, withLastMessages, PREVIEW_MAX_LENGTH };
+module.exports = {
+  toPlainPreview,
+  toLastMessage,
+  withLastMessages,
+  conversationToApi,
+  PREVIEW_MAX_LENGTH,
+};

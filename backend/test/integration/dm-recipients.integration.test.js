@@ -46,27 +46,22 @@ async function makeUser(label, { societyId = null, role = null } = {}) {
   const body = await created.json();
   assert.equal(created.status, 201, JSON.stringify(body).slice(0, 160));
   const id = body.data.user.id;
-  await withDatabase(target, async (db, ObjectId) => {
+  await withDatabase(target, async (prisma) => {
     if (societyId)
-      await db
-        .collection("users")
-        .updateOne(
-          { _id: new ObjectId(id) },
-          { $set: { societyId: new ObjectId(societyId) } },
-        );
+      await prisma.user.update({ where: { id }, data: { societyId } });
     if (role) {
-      const roleDoc = await db.collection("roles").findOne({ name: role });
-      await db.collection("appointments").insertOne({
-        user: new ObjectId(id),
-        role: roleDoc._id,
-        society: societyId ? new ObjectId(societyId) : null,
-        status: "approved",
-        termStart: new Date(),
-        termEnd: null,
-        proposedBy: new ObjectId(users.admin.id),
-        approvedBy: new ObjectId(users.admin.id),
-        createdAt: new Date(),
-        updatedAt: new Date(),
+      const roleRow = await prisma.role.findFirst({ where: { name: role } });
+      await prisma.appointment.create({
+        data: {
+          userId: id,
+          roleId: roleRow.id,
+          societyId: societyId || null,
+          status: "approved",
+          termStart: new Date(),
+          termEnd: null,
+          proposedById: users.admin.id,
+          approvedById: users.admin.id,
+        },
       });
     }
   });
@@ -82,15 +77,14 @@ before(async () => {
   peerA = await makeUser("peerA", { societyId: A, role: "ieee_member" });
   peerB = await makeUser("peerB", { societyId: B, role: "ieee_member" });
   roamer = await makeUser("roamer", { role: "ieee_member" });
-  const emptySociety = await withDatabase(target, async (db) => {
-    const now = new Date();
-    const inserted = await db.collection("societies").insertOne({
-      name: `DM empty ${RUN}`,
-      shortName: `D${String(RUN).slice(-6)}`,
-      createdAt: now,
-      updatedAt: now,
+  const emptySociety = await withDatabase(target, async (prisma) => {
+    const created = await prisma.society.create({
+      data: {
+        name: `DM empty ${RUN}`,
+        shortName: `D${String(RUN).slice(-6)}`,
+      },
     });
-    return String(inserted.insertedId);
+    return created.id;
   });
   lonelyMember = await makeUser("lonely", {
     societyId: emptySociety,
@@ -269,9 +263,7 @@ describe("starting a conversation is limited to the same scope, however the requ
   const start = (key, body) =>
     session.request(key, "POST", "/conversations", { body });
   const count = () =>
-    withDatabase(target, (db) =>
-      db.collection("conversations").countDocuments({}),
-    );
+    withDatabase(target, (prisma) => prisma.conversation.count());
 
   test("a listed recipient can be messaged (the list and the creation rule agree)", async () => {
     const res = await start("memberA", { recipientId: peerA.id });
