@@ -82,9 +82,7 @@ const leaksAny = (...responses) =>
     Object.values(TAG).some((tag) => res.text.includes(tag)),
   );
 const conversationCount = () =>
-  withDatabase(target, (db) =>
-    db.collection("conversations").countDocuments({}),
-  );
+  withDatabase(target, (prisma) => prisma.conversation.count());
 
 before(async () => {
   // Public registration is closed (SEC-CLOSE-02); a society-less, role-less account is
@@ -105,40 +103,34 @@ before(async () => {
     id: registeredBody.data.user.id,
   };
 
-  await withDatabase(target, async (db, ObjectId) => {
-    const now = new Date();
-    const oid = (id) => new ObjectId(id);
+  await withDatabase(target, async (prisma) => {
     const day = new Date("2026-06-15T10:00:00Z");
-    const channelA = await db
-      .collection("channels")
-      .findOne({ societyId: oid(A) });
-    const channelB = await db
-      .collection("channels")
-      .findOne({ societyId: oid(B) });
+    const channelA = await prisma.channel.findFirst({
+      where: { societyId: A },
+    });
+    const channelB = await prisma.channel.findFirst({
+      where: { societyId: B },
+    });
 
     // The harness already holds the chairA-memberA conversation (unique per pair): reuse it.
     const dm = async (societyId, one, two, tag, existingId) => {
       const conversationId = existingId
-        ? oid(existingId)
+        ? existingId
         : (
-            await db.collection("conversations").insertOne({
-              societyId: oid(societyId),
-              userOneId: oid(one),
-              userTwoId: oid(two),
-              createdAt: now,
-              updatedAt: now,
+            await prisma.conversation.create({
+              data: { societyId, userOneId: one, userTwoId: two },
             })
-          ).insertedId;
-      await db.collection("messages").insertOne({
-        body: tag,
-        plainText: tag,
-        authorId: oid(one),
-        societyId: oid(societyId),
-        conversationId,
-        parentMessageId: null,
-        calendarEvent: { date: day, time: "10:00" },
-        createdAt: now,
-        updatedAt: now,
+          ).id;
+      await prisma.message.create({
+        data: {
+          body: tag,
+          plainText: tag,
+          authorId: one,
+          societyId,
+          conversationId,
+          calendarDate: day,
+          calendarTime: "10:00",
+        },
       });
     };
     await dm(
@@ -151,51 +143,34 @@ before(async () => {
     await dm(B, users.chairB.id, users.admin.id, TAG.dmB);
 
     const channelMessage = (channel, authorId, tag) =>
-      db.collection("messages").insertOne({
-        body: tag,
-        plainText: tag,
-        authorId: oid(authorId),
-        societyId: channel.societyId,
-        channelId: channel._id,
-        parentMessageId: null,
-        calendarEvent: { date: day, time: "11:00" },
-        createdAt: now,
-        updatedAt: now,
+      prisma.message.create({
+        data: {
+          body: tag,
+          plainText: tag,
+          authorId,
+          societyId: channel.societyId,
+          channelId: channel.id,
+          calendarDate: day,
+          calendarTime: "11:00",
+        },
       });
     await channelMessage(channelA, users.chairA.id, TAG.chA);
     await channelMessage(channelB, users.chairB.id, TAG.chB);
 
     const card = (channel, title, assignee) =>
-      db.collection("boardcards").insertOne({
-        title,
-        channelId: channel._id,
-        status: "TODO",
-        priority: "LOW",
-        order: 0,
-        dueDate: day,
-        assignees: [oid(assignee)],
-        createdBy: oid(assignee),
-        createdAt: now,
-        updatedAt: now,
+      prisma.boardCard.create({
+        data: {
+          title,
+          channelId: channel.id,
+          status: "TODO",
+          priority: "LOW",
+          order: 0,
+          dueDate: day,
+          assignees: { create: [{ userId: assignee }] },
+        },
       });
     await card(channelA, TAG.cardA, users.memberA.id);
     await card(channelB, TAG.cardB, users.chairB.id);
-
-    // The unique (society, userOne, userTwo) index is what makes concurrent creates safe;
-    // wait for that condition (no fixed sleep).
-    for (let attempt = 0; attempt < 100; attempt += 1) {
-      const indexes = await db.collection("conversations").indexes();
-      if (
-        indexes.some(
-          (index) =>
-            index.unique &&
-            index.key.userOneId === 1 &&
-            index.key.userTwoId === 1,
-        )
-      )
-        break;
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
   });
 });
 
@@ -347,11 +322,11 @@ describe("POST /conversations", () => {
   test("a nonexistent recipient or society is a 404 and writes nothing", async () => {
     const before = await conversationCount();
     const ghostUser = await post("memberA", {
-      recipientId: "64b7f8f2a1b2c3d4e5f6ffff",
+      recipientId: "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5f5f",
     });
     const ghostSociety = await post("admin", {
       recipientId: users.chairA.id,
-      societyId: "64b7f8f2a1b2c3d4e5f6fffe",
+      societyId: "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5f5e",
     });
 
     assert.equal(ghostUser.status, 404);
@@ -451,8 +426,8 @@ describe("combined path: a society-less account, then every probe", () => {
   });
 
   test("the stranger cannot read or write into someone else's direct message", async () => {
-    const convs = await withDatabase(target, (db) =>
-      db.collection("conversations").find({}).toArray(),
+    const convs = await withDatabase(target, (prisma) =>
+      prisma.conversation.findMany(),
     );
     const someoneElses = convs.find(
       (c) =>
@@ -462,11 +437,11 @@ describe("combined path: a society-less account, then every probe", () => {
 
     const read = await asStranger(
       "GET",
-      `/conversations/${someoneElses._id}/messages`,
+      `/conversations/${someoneElses.id}/messages`,
     );
     const write = await asStranger(
       "POST",
-      `/conversations/${someoneElses._id}/messages`,
+      `/conversations/${someoneElses.id}/messages`,
       { body: "intrusion" },
     );
 
@@ -476,15 +451,15 @@ describe("combined path: a society-less account, then every probe", () => {
   });
 
   test("the stranger cannot read channel messages or board cards of any society", async () => {
-    const channel = await withDatabase(target, (db, ObjectId) =>
-      db.collection("channels").findOne({ societyId: new ObjectId(A) }),
+    const channel = await withDatabase(target, (prisma) =>
+      prisma.channel.findFirst({ where: { societyId: A } }),
     );
 
     const messages = await asStranger(
       "GET",
-      `/channels/${channel._id}/messages`,
+      `/channels/${channel.id}/messages`,
     );
-    const cards = await asStranger("GET", `/boards/${channel._id}/cards`);
+    const cards = await asStranger("GET", `/boards/${channel.id}/cards`);
 
     assert.ok([401, 403].includes(messages.status), String(messages.status));
     assert.ok([401, 403].includes(cards.status), String(cards.status));

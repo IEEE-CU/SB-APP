@@ -39,6 +39,7 @@ const {
 } = require("./helpers/target");
 const { createSocketTracker } = require("./helpers/socket-client");
 const { TEST_PASSWORD, USERS } = require("./helpers/fixtures");
+const { ensurePermission } = require("./helpers/db");
 
 const target = requireHarnessTarget();
 const { users, societies, channels, conversation } = target.ready.fixtures;
@@ -46,7 +47,7 @@ const A = societies.A.id;
 const B = societies.B.id;
 
 const RUN = Date.now();
-const MISSING = "64b7f8f2a1b2c3d4e5f6ffff";
+const MISSING = "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5f5f";
 const DISPOSABLE = {
   branchNoSociety: { scope: "student_branch", society: null },
   noneNoSociety: { scope: "none", society: null },
@@ -91,70 +92,65 @@ async function call(key, method, route, body) {
   return { status: res.status, body: parsed, text };
 }
 const channelCount = () =>
-  withDatabase(target, (db) => db.collection("channels").countDocuments({}));
+  withDatabase(target, (prisma) => prisma.channel.count());
 const messageCount = (channelId) =>
-  withDatabase(target, (db, ObjectId) =>
-    db
-      .collection("messages")
-      .countDocuments({ channelId: new ObjectId(channelId) }),
+  withDatabase(target, (prisma) =>
+    prisma.message.count({ where: { channelId } }),
   );
 const societiesOf = (res) => [
   ...new Set(res.body.data.map((c) => String(c.societyId))),
 ];
 
 before(async () => {
-  await withDatabase(target, async (db, ObjectId) => {
-    const now = new Date();
-    const view = await db
-      .collection("permissions")
-      .findOne({ key: "community_hub:view" });
-    const create = await db
-      .collection("permissions")
-      .findOne({ key: "community_hub:create" });
+  await withDatabase(target, async (prisma) => {
+    const view = await ensurePermission(prisma, "community_hub:view");
+    const create = await ensurePermission(prisma, "community_hub:create");
     const hash = await bcrypt.hash(TEST_PASSWORD, 4);
     for (const [key, spec] of Object.entries(DISPOSABLE)) {
-      const role = await db.collection("roles").insertOne({
-        name: `it_channels_${key.toLowerCase()}`,
-        displayName: key,
-        level: "office_bearer",
-        scope: spec.scope,
-        description: "Integration role",
-        isSystemRole: false,
-        createdAt: now,
-        updatedAt: now,
-      });
-      await db.collection("rolepermissions").insertMany([
-        {
-          role: role.insertedId,
-          permission: view._id,
-          accessLevel: "limited_own_scope",
+      const role = await prisma.role.create({
+        data: {
+          name: `it_channels_${key.toLowerCase()}`,
+          displayName: key,
+          level: "office_bearer",
+          scope: spec.scope,
+          description: "Integration role",
+          isSystemRole: false,
         },
-        {
-          role: role.insertedId,
-          permission: create._id,
-          accessLevel: "limited_own_scope",
-        },
-      ]);
-      const user = await db.collection("users").insertOne({
-        email: emailOf(key),
-        password: hash,
-        name: key,
-        societyId: spec.society ? new ObjectId(spec.society) : null,
-        createdAt: now,
-        updatedAt: now,
       });
-      ids[key] = String(user.insertedId);
-      await db.collection("appointments").insertOne({
-        user: user.insertedId,
-        role: role.insertedId,
-        society: spec.society ? new ObjectId(spec.society) : null,
-        status: "approved",
-        termStart: now,
-        termEnd: null,
-        proposedBy: new ObjectId(users.admin.id),
-        approvedBy: new ObjectId(users.admin.id),
-        createdAt: now,
-        updatedAt: now,
+      await prisma.rolePermission.createMany({
+        data: [
+          {
+            roleId: role.id,
+            permissionId: view.id,
+            accessLevel: "limited_own_scope",
+          },
+          {
+            roleId: role.id,
+            permissionId: create.id,
+            accessLevel: "limited_own_scope",
+          },
+        ],
+      });
+      const user = await prisma.user.create({
+        data: {
+          email: emailOf(key),
+          password: hash,
+          name: key,
+          societyId: spec.society || null,
+        },
+      });
+      ids[key] = user.id;
+      await prisma.appointment.create({
+        data: {
+          userId: user.id,
+          roleId: role.id,
+          societyId: spec.society || null,
+          status: "approved",
+          termStart: new Date(),
+          termEnd: null,
+          proposedById: users.admin.id,
+          approvedById: users.admin.id,
+        },
       });
     }
   });
@@ -162,12 +158,10 @@ before(async () => {
 
 after(async () => {
   await tracker.closeAll();
-  await withDatabase(target, (db, ObjectId) =>
-    db
-      .collection("appointments")
-      .deleteMany({
-        user: { $in: Object.values(ids).map((id) => new ObjectId(id)) },
-      }),
+  await withDatabase(target, (prisma) =>
+    prisma.appointment.deleteMany({
+      where: { userId: { in: Object.values(ids) } },
+    }),
   );
   for (const key of Object.keys(DISPOSABLE))
     await deleteDisposableUser(target, ids[key], emailOf(key));

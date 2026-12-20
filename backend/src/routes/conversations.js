@@ -1,10 +1,5 @@
 const express = require("express");
-const Conversation = require("../models/Conversation");
-const Message = require("../models/Message");
-const Reaction = require("../models/Reaction");
-const Society = require("../models/Society");
-const User = require("../models/User");
-const Appointment = require("../models/Appointment");
+const { prisma } = require("../config/prisma");
 const { authenticate } = require("../middleware/auth");
 const { requirePermission } = require("../middleware/rbac");
 const {
@@ -13,13 +8,18 @@ const {
   isSuper,
   unitOf,
 } = require("../services/appointments");
-const { withLastMessages } = require("../utils/conversationPreview");
-
-const OBJECT_ID_PATTERN = /^[0-9a-fA-F]{24}$/;
-const idOf = (ref) =>
-  ref && ref._id ? String(ref._id) : ref ? String(ref) : null;
-const isId = (value) =>
-  typeof value === "string" && OBJECT_ID_PATTERN.test(value);
+const {
+  withLastMessages,
+  conversationToApi,
+} = require("../utils/conversationPreview");
+const {
+  MESSAGE_INCLUDE,
+  USER_BRIEF,
+  messageToApi,
+  reactionsByMessage,
+} = require("../services/messages");
+const { isValidId } = require("../db/ids");
+const { toDate } = require("../db/coerce");
 
 const router = express.Router();
 
@@ -28,7 +28,38 @@ router.use(authenticate);
 
 const MAX_RECIPIENTS = 100;
 const MAX_SEARCH_LENGTH = 50;
-const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const WITH_USERS = { userOne: USER_BRIEF, userTwo: USER_BRIEF };
+
+const isParticipant = (conversation, userId) =>
+  conversation.userOneId === String(userId) ||
+  conversation.userTwoId === String(userId);
+
+/**
+ * Loads the conversation for :id and checks the caller is one of its two participants. Sends the
+ * 400/404/403 itself and returns null when the request must stop.
+ */
+async function loadOwnConversation(req, res) {
+  if (!isValidId(req.params.id)) {
+    res.status(400).json({ success: false, message: "Invalid ID format." });
+    return null;
+  }
+  const conversation = await prisma.conversation.findUnique({
+    where: { id: req.params.id },
+  });
+  if (!conversation) {
+    res.status(404).json({ success: false, message: "Conversation not found" });
+    return null;
+  }
+  if (!isParticipant(conversation, req.user.id)) {
+    res.status(403).json({
+      success: false,
+      message: "Access denied. You are not a participant in this conversation.",
+    });
+    return null;
+  }
+  return conversation;
+}
 
 /**
  * @route   GET /api/conversations/recipients[?q=<name fragment>]
@@ -57,39 +88,34 @@ router.get(
           .json({ success: false, message: "Invalid search text" });
       }
 
-      const societyId = idOf(req.user.societyId);
+      const societyId = req.user.societyId ? String(req.user.societyId) : null;
       if (!societyId) {
         return res.json({ success: true, count: 0, data: [] });
       }
 
       // Same rule as starting a conversation: the recipient must hold an
       // active appointment in this unit.
-      const appointments = await Appointment.find({
-        society: societyId,
-        status: "approved",
-      })
-        .select("user status termStart termEnd")
-        .lean();
+      const appointments = await prisma.appointment.findMany({
+        where: { societyId, status: "approved" },
+        select: { userId: true, status: true, termStart: true, termEnd: true },
+      });
       const recipientIds = [
         ...new Set(
-          appointments.filter((a) => isActive(a)).map((a) => String(a.user)),
+          appointments.filter((a) => isActive(a)).map((a) => a.userId),
         ),
-      ].filter((id) => id !== String(req.user._id));
+      ].filter((id) => id !== String(req.user.id));
 
-      const filter = { _id: { $in: recipientIds } };
       const term = typeof q === "string" ? q.trim() : "";
-      if (term) filter.name = new RegExp(escapeRegex(term), "i");
-
-      const members = await User.find(filter)
-        .select("name")
-        .sort({ name: 1 })
-        .limit(MAX_RECIPIENTS)
-        .lean();
-      const data = members.map((member) => ({
-        id: String(member._id),
-        name: member.name,
-      }));
-      res.json({ success: true, count: data.length, data });
+      const members = await prisma.user.findMany({
+        where: {
+          id: { in: recipientIds },
+          ...(term ? { name: { contains: term, mode: "insensitive" } } : {}),
+        },
+        select: { id: true, name: true },
+        orderBy: { name: "asc" },
+        take: MAX_RECIPIENTS,
+      });
+      res.json({ success: true, count: members.length, data: members });
     } catch (error) {
       next(error);
     }
@@ -103,26 +129,34 @@ router.get(
  */
 router.get("/", async (req, res, next) => {
   try {
-    let societyId =
-      req.query.societyId || req.user.societyId?._id || req.user.societyId;
+    let societyId = req.query.societyId || req.user.societyId;
+    if (societyId !== undefined && societyId !== null) {
+      if (typeof societyId !== "string" || !isValidId(societyId)) {
+        return res
+          .status(400)
+          .json({ success: false, message: "Invalid ID format." });
+      }
+    }
     if (!societyId) {
-      const firstSociety = await require("../models/Society")
-        .findOne()
-        .sort({ createdAt: 1 });
-      societyId = firstSociety?._id;
+      const firstSociety = await prisma.society.findFirst({
+        orderBy: { createdAt: "asc" },
+        select: { id: true },
+      });
+      societyId = firstSociety?.id;
     }
     if (!societyId) {
       return res.json({ success: true, count: 0, data: [] });
     }
 
-    const userId = req.user._id;
-    const conversations = await Conversation.find({
-      societyId,
-      $or: [{ userOneId: userId }, { userTwoId: userId }],
-    })
-      .populate("userOneId", "name email")
-      .populate("userTwoId", "name email")
-      .sort({ updatedAt: -1 });
+    const userId = String(req.user.id);
+    const conversations = await prisma.conversation.findMany({
+      where: {
+        societyId,
+        OR: [{ userOneId: userId }, { userTwoId: userId }],
+      },
+      include: WITH_USERS,
+      orderBy: { updatedAt: "desc" },
+    });
 
     // `conversations` was filtered to the caller's own above; lastMessage is looked up only for those.
     const data = await withLastMessages(conversations);
@@ -153,7 +187,7 @@ router.post("/", async (req, res, next) => {
       }
       recipientId = body.participantIds[0];
     }
-    const callerId = String(req.user._id);
+    const callerId = String(req.user.id).toLowerCase();
 
     if (
       recipientId === undefined ||
@@ -165,14 +199,15 @@ router.post("/", async (req, res, next) => {
         .json({ success: false, message: "Recipient User ID is required" });
     }
     if (
-      !isId(recipientId) ||
-      (body.societyId !== undefined && !isId(body.societyId))
+      !isValidId(recipientId) ||
+      (body.societyId !== undefined && !isValidId(body.societyId))
     ) {
       return res
         .status(400)
         .json({ success: false, message: "Invalid ID format." });
     }
-    if (recipientId.toLowerCase() === callerId.toLowerCase()) {
+    recipientId = recipientId.toLowerCase();
+    if (recipientId === callerId) {
       return res.status(400).json({
         success: false,
         message: "You cannot start a conversation with yourself",
@@ -180,30 +215,37 @@ router.post("/", async (req, res, next) => {
     }
 
     const isAdmin = Boolean(req.user.isSuperAdmin);
-    const callerSocietyId = idOf(req.user.societyId);
-    const targetSocietyId = body.societyId || callerSocietyId;
+    const callerSocietyId = req.user.societyId
+      ? String(req.user.societyId).toLowerCase()
+      : null;
+    const targetSocietyId = (body.societyId || callerSocietyId || "")
+      .toString()
+      .toLowerCase();
     if (!targetSocietyId) {
       return res
         .status(400)
         .json({ success: false, message: "Society ID is required" });
     }
     // Only administrators may open a conversation in a society that is not their own.
-    if (
-      !isAdmin &&
-      targetSocietyId.toLowerCase() !==
-        String(callerSocietyId || "").toLowerCase()
-    ) {
+    if (!isAdmin && targetSocietyId !== (callerSocietyId || "")) {
       return res.status(403).json({
         success: false,
         message: "Access restricted to your own society only.",
       });
     }
-    if (!(await Society.exists({ _id: targetSocietyId }))) {
+    const society = await prisma.society.findUnique({
+      where: { id: targetSocietyId },
+      select: { id: true },
+    });
+    if (!society) {
       return res
         .status(404)
         .json({ success: false, message: "Society not found" });
     }
-    const recipient = await User.findById(recipientId).select("_id");
+    const recipient = await prisma.user.findUnique({
+      where: { id: recipientId },
+      select: { id: true },
+    });
     if (!recipient) {
       return res
         .status(404)
@@ -212,12 +254,12 @@ router.post("/", async (req, res, next) => {
     // The other participant must hold an active appointment in the target society
     // (or hold an active super admin appointment, which spans all societies).
     const { active: recipientActive, chosen: recipientChosen } =
-      await selectAppointment(recipientId, String(targetSocietyId));
+      await selectAppointment(recipientId, targetSocietyId);
     const recipientIsSuperAdmin = Boolean(
       recipientChosen && isSuper(recipientChosen),
     );
     const recipientInSociety = recipientActive.some(
-      (a) => unitOf(a) === String(targetSocietyId),
+      (a) => unitOf(a) === targetSocietyId,
     );
     if (!recipientIsSuperAdmin && !recipientInSociety) {
       return res.status(403).json({
@@ -226,29 +268,30 @@ router.post("/", async (req, res, next) => {
       });
     }
 
-    const userOneId =
-      callerId < recipientId.toLowerCase() ? callerId : recipientId;
-    const userTwoId =
-      callerId < recipientId.toLowerCase() ? recipientId : callerId;
+    const [userOneId, userTwoId] =
+      callerId < recipientId
+        ? [callerId, recipientId]
+        : [recipientId, callerId];
     const pair = { societyId: targetSocietyId, userOneId, userTwoId };
 
     // Find or create. Two simultaneous requests for the same pair both pass the lookup; the
     // unique (society, userOne, userTwo) index makes one create fail, which is then read back.
-    let conversation = await Conversation.findOne(pair);
+    let conversation = await prisma.conversation.findFirst({ where: pair });
     if (!conversation) {
       try {
-        conversation = await Conversation.create(pair);
+        conversation = await prisma.conversation.create({ data: pair });
       } catch (createError) {
-        if (createError.code !== 11000) throw createError;
-        conversation = await Conversation.findOne(pair);
+        if (createError.code !== "P2002") throw createError;
+        conversation = await prisma.conversation.findFirst({ where: pair });
       }
     }
 
-    const populated = await Conversation.findById(conversation._id)
-      .populate("userOneId", "name email")
-      .populate("userTwoId", "name email");
+    const populated = await prisma.conversation.findUnique({
+      where: { id: conversation.id },
+      include: WITH_USERS,
+    });
 
-    res.status(201).json({ success: true, data: populated });
+    res.status(201).json({ success: true, data: conversationToApi(populated) });
   } catch (error) {
     next(error);
   }
@@ -261,51 +304,21 @@ router.post("/", async (req, res, next) => {
  */
 router.get("/:id/messages", async (req, res, next) => {
   try {
-    const conversation = await Conversation.findById(req.params.id);
-    if (!conversation) {
-      return res
-        .status(404)
-        .json({ success: false, message: "Conversation not found" });
-    }
+    const conversation = await loadOwnConversation(req, res);
+    if (!conversation) return;
 
-    // Security check: Verify user is part of the conversation
-    const isParticipant =
-      conversation.userOneId.toString() === req.user._id.toString() ||
-      conversation.userTwoId.toString() === req.user._id.toString();
-
-    if (!isParticipant) {
-      return res.status(403).json({
-        success: false,
-        message:
-          "Access denied. You are not a participant in this conversation.",
-      });
-    }
-
-    const messages = await Message.find({
-      conversationId: req.params.id,
-      parentMessageId: null,
-    })
-      .populate("authorId", "name email")
-      .sort({ createdAt: 1 });
-
-    const messagesWithReactions = await Promise.all(
-      messages.map(async (msg) => {
-        const reactions = await Reaction.find({ messageId: msg._id }).populate(
-          "userId",
-          "name email",
-        );
-        return {
-          ...msg.toJSON(),
-          reactions,
-        };
-      }),
-    );
-
-    res.json({
-      success: true,
-      count: messagesWithReactions.length,
-      data: messagesWithReactions,
+    const messages = await prisma.message.findMany({
+      where: { conversationId: conversation.id, parentMessageId: null },
+      include: MESSAGE_INCLUDE,
+      orderBy: { createdAt: "asc" },
     });
+    const reactions = await reactionsByMessage(
+      prisma,
+      messages.map((m) => m.id),
+    );
+    const data = messages.map((m) => messageToApi(m, reactions.get(m.id)));
+
+    res.json({ success: true, count: data.length, data });
   } catch (error) {
     next(error);
   }
@@ -318,65 +331,87 @@ router.get("/:id/messages", async (req, res, next) => {
  */
 router.post("/:id/messages", async (req, res, next) => {
   try {
-    const { plainText, imageUrl, calendarEvent } = req.body;
+    const input = req.body && typeof req.body === "object" ? req.body : {};
+    const { plainText, imageUrl, calendarEvent } = input;
     // The web client sends `content`; direct callers send `body` (the channel route accepts both).
-    const body = req.body.body || req.body.content;
-    const conversation = await Conversation.findById(req.params.id);
-    if (!conversation) {
-      return res
-        .status(404)
-        .json({ success: false, message: "Conversation not found" });
-    }
-
-    // Security check: Verify user is part of the conversation
-    const isParticipant =
-      conversation.userOneId.toString() === req.user._id.toString() ||
-      conversation.userTwoId.toString() === req.user._id.toString();
-
-    if (!isParticipant) {
-      return res.status(403).json({
-        success: false,
-        message:
-          "Access denied. You are not a participant in this conversation.",
-      });
-    }
+    const body = input.body || input.content;
+    const conversation = await loadOwnConversation(req, res);
+    if (!conversation) return;
 
     if (!body) {
       return res
         .status(400)
         .json({ success: false, message: "Message body is required" });
     }
-
-    const message = await Message.create({
+    // Body fields go straight into the database: anything but plain strings is rejected so an
+    // object cannot be read as a Prisma write operator.
+    for (const [field, value] of Object.entries({
       body,
-      plainText: plainText || body,
+      plainText,
       imageUrl,
-      authorId: req.user._id,
-      societyId: conversation.societyId,
-      conversationId: conversation._id,
-      calendarEvent,
-    });
-
-    // Touch conversation updated timestamp
-    conversation.changed = true; // dummy change to trigger timestamp update if hook needed, or save() directly
-    await conversation.save();
-
-    const populated = await Message.findById(message._id).populate(
-      "authorId",
-      "name email",
-    );
-
-    const io = req.app.get("io");
-    if (io) {
-      io.to(`conversation_${conversation._id}`).emit("message:new", {
-        ...populated.toJSON(),
-        reactions: [],
-      });
+    })) {
+      if (value !== undefined && value !== null && typeof value !== "string") {
+        return res.status(400).json({
+          success: false,
+          message: "Validation Error",
+          errors: [`${field} must be a string`],
+        });
+      }
+    }
+    let calendarDate = null;
+    let calendarTime = null;
+    if (calendarEvent !== undefined && calendarEvent !== null) {
+      if (typeof calendarEvent !== "object" || Array.isArray(calendarEvent)) {
+        return res.status(400).json({
+          success: false,
+          message: "Validation Error",
+          errors: ["calendarEvent must be an object"],
+        });
+      }
+      if (
+        calendarEvent.time !== undefined &&
+        calendarEvent.time !== null &&
+        typeof calendarEvent.time !== "string"
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Validation Error",
+          errors: ["calendarEvent.time must be a string"],
+        });
+      }
+      calendarDate = calendarEvent.date ? toDate(calendarEvent.date) : null;
+      calendarTime = calendarEvent.time || null;
     }
 
-    res
-      .status(201)
-      .json({ success: true, data: { ...populated.toJSON(), reactions: [] } });
+    const message = await prisma.$transaction(async (tx) => {
+      const created = await tx.message.create({
+        data: {
+          body,
+          plainText: plainText || body,
+          imageUrl: imageUrl || null,
+          authorId: String(req.user.id),
+          societyId: conversation.societyId,
+          conversationId: conversation.id,
+          calendarDate,
+          calendarTime,
+        },
+        include: MESSAGE_INCLUDE,
+      });
+      // Touch the conversation so it sorts to the top of the sidebar.
+      await tx.conversation.update({
+        where: { id: conversation.id },
+        data: { updatedAt: new Date() },
+      });
+      return created;
+    });
+
+    const payload = messageToApi(message, []);
+    const io = req.app.get("io");
+    if (io) {
+      io.to(`conversation_${conversation.id}`).emit("message:new", payload);
+    }
+
+    res.status(201).json({ success: true, data: payload });
   } catch (error) {
     next(error);
   }

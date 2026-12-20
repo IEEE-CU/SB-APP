@@ -1,9 +1,15 @@
 const express = require("express");
-const Announcement = require("../models/Announcement");
+const { prisma } = require("../config/prisma");
+const { isValidId } = require("../db/ids");
+const { toDate } = require("../db/coerce");
 const { authenticate } = require("../middleware/auth");
-
 const { requirePermission } = require("../middleware/rbac");
 const { parseLimit } = require("../utils/pagination");
+const { invalidId, notFound } = require("../utils/http");
+const {
+  ANNOUNCEMENT_INCLUDE,
+  announcementToApi,
+} = require("../services/announcements");
 
 const router = express.Router();
 
@@ -21,8 +27,7 @@ router.use(authenticate);
 const isAdmin = (user) => Boolean(user.isSuperAdmin);
 
 const isOwner = (user, announcement) =>
-  Boolean(announcement.createdBy) &&
-  String(announcement.createdBy) === String(user._id);
+  Boolean(announcement.createdById) && announcement.createdById === user.id;
 
 /*
  * Who may READ an announcement - one rule, used by both the list and the detail so
@@ -44,13 +49,12 @@ const isOwner = (user, announcement) =>
  */
 const visibilityFilter = (user) => {
   if (isAdmin(user)) return {};
-  if (!user.hasActiveAppointment) return { _id: { $in: [] } };
-  const userSocietyId = user.societyId?._id || user.societyId;
+  if (!user.hasActiveAppointment) return { id: { in: [] } };
   const clauses = [{ targetAudience: "ALL" }];
   if (!user.isUnitMember) clauses.push({ targetAudience: "LEADERSHIP" });
-  if (userSocietyId)
-    clauses.push({ targetAudience: "SOCIETY", societyId: userSocietyId });
-  return { $or: clauses };
+  if (user.societyId)
+    clauses.push({ targetAudience: "SOCIETY", societyId: user.societyId });
+  return { OR: clauses };
 };
 
 /*
@@ -63,9 +67,7 @@ const nonAdminAudienceError = (user, targetAudience, societyId) => {
     return "Only admins can send announcements to all members";
   if (targetAudience === "LEADERSHIP")
     return "Only admins can send announcements to leadership";
-  const userSocietyId =
-    user.societyId?._id?.toString() || user.societyId?.toString();
-  if (!userSocietyId || societyId !== userSocietyId) {
+  if (!user.societyId || societyId !== user.societyId) {
     return "You can only send announcements to your own society";
   }
   return null;
@@ -74,7 +76,7 @@ const nonAdminAudienceError = (user, targetAudience, societyId) => {
 const notOwner = (res, verb, announcement) =>
   res.status(403).json({
     success: false,
-    message: announcement.createdBy
+    message: announcement.createdById
       ? `You can only ${verb} your own announcements`
       : `This announcement has no recorded owner; only an administrator can ${verb} it`,
   });
@@ -88,15 +90,17 @@ router.get("/", async (req, res, next) => {
   try {
     const { limit = 50 } = req.query;
 
-    const announcements = await Announcement.find(visibilityFilter(req.user))
-      .populate("societyId", "name shortName")
-      .sort({ date: -1 })
-      .limit(parseLimit(limit, 50));
+    const announcements = await prisma.announcement.findMany({
+      where: visibilityFilter(req.user),
+      include: ANNOUNCEMENT_INCLUDE,
+      orderBy: [{ date: "desc" }, { id: "desc" }],
+      take: parseLimit(limit, 50),
+    });
 
     res.json({
       success: true,
       count: announcements.length,
-      data: announcements,
+      data: announcements.map(announcementToApi),
     });
   } catch (error) {
     next(error);
@@ -112,20 +116,17 @@ router.get("/:id", async (req, res, next) => {
   try {
     // An announcement the caller may not see is indistinguishable from one that
     // does not exist (404), so knowing an id reveals nothing.
-    const announcement = await Announcement.findOne({
-      $and: [{ _id: req.params.id }, visibilityFilter(req.user)],
-    }).populate("societyId", "name shortName");
+    if (!isValidId(req.params.id)) return invalidId(res);
+    const announcement = await prisma.announcement.findFirst({
+      where: { AND: [{ id: req.params.id }, visibilityFilter(req.user)] },
+      include: ANNOUNCEMENT_INCLUDE,
+    });
 
-    if (!announcement) {
-      return res.status(404).json({
-        success: false,
-        message: "Announcement not found",
-      });
-    }
+    if (!announcement) return notFound(res, "Announcement not found");
 
     res.json({
       success: true,
-      data: announcement,
+      data: announcementToApi(announcement),
     });
   } catch (error) {
     next(error);
@@ -161,6 +162,13 @@ router.post(
         });
       }
 
+      if (
+        targetAudience === "SOCIETY" &&
+        (typeof societyId !== "string" || !isValidId(societyId))
+      ) {
+        return invalidId(res);
+      }
+
       // D-A2: administrators may choose ALL, SOCIETY or LEADERSHIP; everyone else may
       // announce only to their own society.
       if (!isAdmin(req.user)) {
@@ -176,27 +184,26 @@ router.post(
       // createdBy is always the authenticated caller. A custom sender name (for an
       // institutional post such as "Dean of Engineering") is for administrators
       // only; everyone else's announcements carry their own name.
-      const announcement = await Announcement.create({
-        title,
-        message,
-        date: date || Date.now(),
-        senderName:
-          isAdmin(req.user) && senderName ? senderName : req.user.name,
-        createdBy: req.user._id,
-        targetAudience,
-        societyId: targetAudience === "SOCIETY" ? societyId : null,
+      const created = await prisma.announcement.create({
+        data: {
+          title,
+          message,
+          date: date ? toDate(date) : new Date(),
+          senderName:
+            isAdmin(req.user) && senderName ? senderName : req.user.name,
+          createdById: req.user.id,
+          targetAudience,
+          societyId: targetAudience === "SOCIETY" ? societyId : null,
+        },
+        include: ANNOUNCEMENT_INCLUDE,
       });
-
-      const populated = await Announcement.findById(announcement._id).populate(
-        "societyId",
-        "name shortName",
-      );
 
       res.status(201).json({
         success: true,
-        data: populated,
+        data: announcementToApi(created),
       });
     } catch (error) {
+      if (error.code === "P2003") return notFound(res, "Society not found");
       next(error);
     }
   },
@@ -212,21 +219,19 @@ router.delete(
   requirePermission("announcements", "delete"),
   async (req, res, next) => {
     try {
-      const announcement = await Announcement.findById(req.params.id);
+      if (!isValidId(req.params.id)) return invalidId(res);
+      const announcement = await prisma.announcement.findUnique({
+        where: { id: req.params.id },
+      });
 
-      if (!announcement) {
-        return res.status(404).json({
-          success: false,
-          message: "Announcement not found",
-        });
-      }
+      if (!announcement) return notFound(res, "Announcement not found");
 
       // Only an administrator or the creator can delete an announcement
       if (!isAdmin(req.user) && !isOwner(req.user, announcement)) {
         return notOwner(res, "delete", announcement);
       }
 
-      await Announcement.findByIdAndDelete(req.params.id);
+      await prisma.announcement.deleteMany({ where: { id: announcement.id } });
 
       res.json({
         success: true,
@@ -248,17 +253,15 @@ router.patch(
   requirePermission("announcements", "edit"),
   async (req, res, next) => {
     try {
+      if (!isValidId(req.params.id)) return invalidId(res);
       const { title, date, senderName, targetAudience, societyId } = req.body;
       const message = req.body.message || req.body.content;
 
-      const announcement = await Announcement.findById(req.params.id);
+      const announcement = await prisma.announcement.findUnique({
+        where: { id: req.params.id },
+      });
 
-      if (!announcement) {
-        return res.status(404).json({
-          success: false,
-          message: "Announcement not found",
-        });
-      }
+      if (!announcement) return notFound(res, "Announcement not found");
 
       // Only an administrator or the creator can update an announcement
       if (!isAdmin(req.user) && !isOwner(req.user, announcement)) {
@@ -266,15 +269,18 @@ router.patch(
       }
 
       const previousAudience = announcement.targetAudience;
+      const data = {};
 
       // Update fields if provided
-      if (title !== undefined) announcement.title = title;
-      if (message !== undefined) announcement.message = message;
-      if (date !== undefined) announcement.date = date;
+      if (title !== undefined) data.title = title;
+      if (message !== undefined) data.message = message;
+      if (date !== undefined) data.date = toDate(date);
       // The display name can be set by administrators only; it never changes ownership.
       if (senderName !== undefined && isAdmin(req.user)) {
-        announcement.senderName = senderName;
+        data.senderName = senderName;
       }
+      let audience = announcement.targetAudience;
+      let society = announcement.societyId;
       if (targetAudience !== undefined) {
         if (!["ALL", "LEADERSHIP", "SOCIETY"].includes(targetAudience)) {
           return res.status(400).json({
@@ -282,30 +288,33 @@ router.patch(
             message: "Invalid target audience",
           });
         }
-        announcement.targetAudience = targetAudience;
+        audience = targetAudience;
       }
       if (societyId !== undefined || targetAudience !== undefined) {
         // The society follows the (resulting) audience: only SOCIETY keeps one.
-        if (announcement.targetAudience !== "SOCIETY") {
-          announcement.societyId = null;
+        if (audience !== "SOCIETY") {
+          society = null;
         } else if (societyId !== undefined) {
-          announcement.societyId = societyId;
+          if (
+            societyId !== null &&
+            (typeof societyId !== "string" || !isValidId(societyId))
+          ) {
+            return invalidId(res);
+          }
+          society = societyId;
         }
-        if (
-          announcement.targetAudience === "SOCIETY" &&
-          !announcement.societyId
-        ) {
+        if (audience === "SOCIETY" && !society) {
           return res.status(400).json({
             success: false,
             message:
               "Society ID is required for society-specific announcements",
           });
         }
-        // Persist audience and society together, even when only one changed in
+        // Audience and society are written together, even when only one changed in
         // this request, so an overlapping PATCH can never leave SOCIETY with no
         // society (or another audience with a stale one).
-        announcement.markModified("targetAudience");
-        announcement.markModified("societyId");
+        data.targetAudience = audience;
+        data.societyId = society;
       }
 
       // A non-administrator is held to the rules that apply when creating: no
@@ -313,40 +322,34 @@ router.patch(
       // society. They are checked on the resulting values, so an edit cannot
       // retarget an announcement the creator could not have posted.
       if (!isAdmin(req.user)) {
-        const targetSocietyId =
-          announcement.societyId?._id?.toString() ||
-          announcement.societyId?.toString();
         // D-A2 applies to the audience a non-administrator ends up with. One
         // exception keeps people able to edit their own posts: a legacy post that
         // already has audience LEADERSHIP (created before the policy) may have its
         // title/content edited while the audience stays LEADERSHIP. Changing the
         // audience TO LEADERSHIP (or ALL, or a foreign society) is always refused.
         const keepsLegacyLeadership =
-          previousAudience === "LEADERSHIP" &&
-          announcement.targetAudience === "LEADERSHIP";
+          previousAudience === "LEADERSHIP" && audience === "LEADERSHIP";
         const denied = keepsLegacyLeadership
           ? null
-          : nonAdminAudienceError(
-              req.user,
-              announcement.targetAudience,
-              targetSocietyId,
-            );
+          : nonAdminAudienceError(req.user, audience, society);
         if (denied)
           return res.status(403).json({ success: false, message: denied });
       }
 
-      await announcement.save();
-
-      const populated = await Announcement.findById(announcement._id).populate(
-        "societyId",
-        "name shortName",
-      );
+      const updated = await prisma.announcement.update({
+        where: { id: announcement.id },
+        data,
+        include: ANNOUNCEMENT_INCLUDE,
+      });
 
       res.json({
         success: true,
-        data: populated,
+        data: announcementToApi(updated),
       });
     } catch (error) {
+      if (error.code === "P2003") return notFound(res, "Society not found");
+      if (error.code === "P2025")
+        return notFound(res, "Announcement not found");
       next(error);
     }
   },

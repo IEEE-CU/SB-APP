@@ -1,19 +1,51 @@
 const express = require("express");
-const Channel = require("../models/Channel");
-const Message = require("../models/Message");
-const Reaction = require("../models/Reaction");
-const Conversation = require("../models/Conversation");
+const { prisma } = require("../config/prisma");
 const { authenticate } = require("../middleware/auth");
 const {
   requirePermission,
   attachScope,
   isSocietyInScope,
 } = require("../middleware/rbac");
+const { isValidId } = require("../db/ids");
+const {
+  MESSAGE_INCLUDE,
+  REACTION_INCLUDE,
+  assertStrings,
+  parseCalendar,
+  parsePoll,
+  messageToApi,
+  reactionToApi,
+  reactionsByMessage,
+} = require("../services/messages");
 
 const router = express.Router();
 
 // Apply JWT verification using authenticate middleware
 router.use(authenticate);
+
+const invalidId = (res) =>
+  res.status(400).json({ success: false, message: "Invalid ID format." });
+
+const channelNotFound = (res) =>
+  res.status(404).json({ success: false, message: "Channel not found" });
+
+const channelDenied = (res) =>
+  res.status(403).json({
+    success: false,
+    message: "Access denied. You do not have access to this channel.",
+  });
+
+const conversationDenied = (res) =>
+  res.status(403).json({
+    success: false,
+    message: "Access denied. You do not have access to this conversation.",
+  });
+
+/** The socket room a message's events go to. */
+const roomOf = (message) =>
+  message.channelId
+    ? `channel_${message.channelId}`
+    : `conversation_${message.conversationId}`;
 
 /**
  * Resolves whether the current request is authorized to read/act on a given
@@ -23,20 +55,43 @@ router.use(authenticate);
  */
 async function canAccessMessage(req, message) {
   if (message.channelId) {
-    const channel = await Channel.findById(message.channelId);
+    const channel = await prisma.channel.findUnique({
+      where: { id: message.channelId },
+      select: { societyId: true },
+    });
     if (!channel) return false;
     return isSocietyInScope(req, channel.societyId);
   }
   if (message.conversationId) {
-    const conversation = await Conversation.findById(message.conversationId);
+    const conversation = await prisma.conversation.findUnique({
+      where: { id: message.conversationId },
+      select: { userOneId: true, userTwoId: true },
+    });
     if (!conversation) return false;
-    const uid = req.user._id.toString();
-    return (
-      conversation.userOneId.toString() === uid ||
-      conversation.userTwoId.toString() === uid
-    );
+    const uid = String(req.user.id);
+    return conversation.userOneId === uid || conversation.userTwoId === uid;
   }
   return false;
+}
+
+/** A message by id, or null when the id is not a valid UUID or no such message exists. */
+async function findMessage(id) {
+  if (!isValidId(id)) return null;
+  return prisma.message.findUnique({ where: { id } });
+}
+
+/** One message with its author, poll and reactions, shaped for the API. */
+async function loadMessageForApi(id) {
+  const row = await prisma.message.findUnique({
+    where: { id },
+    include: MESSAGE_INCLUDE,
+  });
+  const reactions = await prisma.reaction.findMany({
+    where: { messageId: id },
+    include: REACTION_INCLUDE,
+    orderBy: { createdAt: "asc" },
+  });
+  return messageToApi(row, reactions.map(reactionToApi));
 }
 
 /**
@@ -51,7 +106,8 @@ router.get(
   async (req, res, next) => {
     try {
       let societyId;
-      if (req.query.societyId) {
+      if (req.query.societyId !== undefined) {
+        if (typeof req.query.societyId !== "string") return invalidId(res);
         if (!isSocietyInScope(req, req.query.societyId)) {
           return res.status(403).json({
             success: false,
@@ -59,12 +115,10 @@ router.get(
               "Access denied. You do not have access to this society's channels.",
           });
         }
+        if (!isValidId(req.query.societyId)) return invalidId(res);
         societyId = req.query.societyId;
       } else {
-        societyId =
-          req.userScope?.societyId ||
-          req.user.societyId?._id ||
-          req.user.societyId;
+        societyId = req.userScope?.societyId || req.user.societyId;
 
         // AUD-029: a society chosen on the caller's behalf is held to the same scope
         // check as one they name. A role whose scope covers no society (for example
@@ -84,9 +138,12 @@ router.get(
       // anyone else it is out of scope, so there is no default and the list is empty
       // rather than another society's channels.
       if (!societyId) {
-        const firstSociety = await require("../models/Society").findOne().sort({ createdAt: 1 });
-        if (firstSociety && isSocietyInScope(req, firstSociety._id)) {
-          societyId = firstSociety._id;
+        const firstSociety = await prisma.society.findFirst({
+          orderBy: { createdAt: "asc" },
+          select: { id: true },
+        });
+        if (firstSociety && isSocietyInScope(req, firstSociety.id)) {
+          societyId = firstSociety.id;
         }
       }
 
@@ -94,7 +151,10 @@ router.get(
         return res.json({ success: true, count: 0, data: [] });
       }
 
-      const channels = await Channel.find({ societyId }).sort({ name: 1 });
+      const channels = await prisma.channel.findMany({
+        where: { societyId: String(societyId) },
+        orderBy: { name: "asc" },
+      });
       res.json({ success: true, count: channels.length, data: channels });
     } catch (error) {
       next(error);
@@ -113,18 +173,12 @@ router.get(
   attachScope("societyId"),
   async (req, res, next) => {
     try {
-      const channel = await Channel.findById(req.params.id);
-      if (!channel) {
-        return res
-          .status(404)
-          .json({ success: false, message: "Channel not found" });
-      }
-      if (!isSocietyInScope(req, channel.societyId)) {
-        return res.status(403).json({
-          success: false,
-          message: "Access denied. You do not have access to this channel.",
-        });
-      }
+      if (!isValidId(req.params.id)) return invalidId(res);
+      const channel = await prisma.channel.findUnique({
+        where: { id: req.params.id },
+      });
+      if (!channel) return channelNotFound(res);
+      if (!isSocietyInScope(req, channel.societyId)) return channelDenied(res);
       res.json({ success: true, data: channel });
     } catch (error) {
       next(error);
@@ -143,10 +197,13 @@ router.post(
   attachScope("societyId"),
   async (req, res, next) => {
     try {
-      const { name, societyId, icon, type, categoryName } = req.body;
+      const input = req.body && typeof req.body === "object" ? req.body : {};
+      const { name, societyId, icon, type, categoryName } = input;
+      assertStrings({ name, societyId, icon, type, categoryName });
 
       let targetSocietyId;
       if (societyId) {
+        if (!isValidId(societyId)) return invalidId(res);
         if (!isSocietyInScope(req, societyId)) {
           return res.status(403).json({
             success: false,
@@ -156,10 +213,7 @@ router.post(
         }
         targetSocietyId = societyId;
       } else {
-        targetSocietyId =
-          req.userScope?.societyId ||
-          req.user.societyId?._id ||
-          req.user.societyId;
+        targetSocietyId = req.userScope?.societyId || req.user.societyId;
 
         // AUD-029: the same scope check as for a society named in the request.
         if (targetSocietyId && !isSocietyInScope(req, targetSocietyId)) {
@@ -181,17 +235,35 @@ router.post(
           .status(400)
           .json({ success: false, message: "Society ID is required" });
       }
+      if (
+        type !== undefined &&
+        type !== null &&
+        !["chat", "board"].includes(type)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Validation Error",
+          errors: ["type must be chat or board"],
+        });
+      }
 
-      const channel = await Channel.create({
-        name,
-        societyId: targetSocietyId,
-        icon,
-        categoryName: categoryName || "text channels",
-        type: type || "chat",
+      const channel = await prisma.channel.create({
+        data: {
+          name,
+          societyId: String(targetSocietyId),
+          ...(icon ? { icon } : {}),
+          categoryName: categoryName || "text channels",
+          type: type || "chat",
+        },
       });
 
       res.status(201).json({ success: true, data: channel });
     } catch (error) {
+      if (error.code === "P2003") {
+        return res
+          .status(404)
+          .json({ success: false, message: "Society not found" });
+      }
       next(error);
     }
   },
@@ -208,27 +280,40 @@ router.put(
   attachScope("societyId"),
   async (req, res, next) => {
     try {
-      const { name, icon, type, categoryName } = req.body;
-      const channel = await Channel.findById(req.params.id);
-      if (!channel) {
-        return res
-          .status(404)
-          .json({ success: false, message: "Channel not found" });
-      }
-      if (!isSocietyInScope(req, channel.societyId)) {
-        return res.status(403).json({
+      if (!isValidId(req.params.id)) return invalidId(res);
+      const input = req.body && typeof req.body === "object" ? req.body : {};
+      const { name, icon, type, categoryName } = input;
+      assertStrings({ name, icon, type, categoryName });
+      const channel = await prisma.channel.findUnique({
+        where: { id: req.params.id },
+      });
+      if (!channel) return channelNotFound(res);
+      if (!isSocietyInScope(req, channel.societyId)) return channelDenied(res);
+      if (
+        type !== undefined &&
+        type !== null &&
+        !["chat", "board"].includes(type)
+      ) {
+        return res.status(400).json({
           success: false,
-          message: "Access denied. You do not have access to this channel.",
+          message: "Validation Error",
+          errors: ["type must be chat or board"],
         });
       }
 
-      if (name !== undefined) channel.name = name;
-      if (icon !== undefined) channel.icon = icon;
-      if (categoryName !== undefined) channel.categoryName = categoryName;
-      if (type !== undefined) channel.type = type;
+      const data = {};
+      if (name !== undefined) data.name = name;
+      if (icon !== undefined && icon !== null) data.icon = icon;
+      if (categoryName !== undefined && categoryName !== null) {
+        data.categoryName = categoryName;
+      }
+      if (type !== undefined && type !== null) data.type = type;
 
-      await channel.save();
-      res.json({ success: true, data: channel });
+      const updated = await prisma.channel.update({
+        where: { id: channel.id },
+        data,
+      });
+      res.json({ success: true, data: updated });
     } catch (error) {
       next(error);
     }
@@ -246,27 +331,22 @@ router.delete(
   attachScope("societyId"),
   async (req, res, next) => {
     try {
-      const channel = await Channel.findById(req.params.id);
-      if (!channel) {
-        return res
-          .status(404)
-          .json({ success: false, message: "Channel not found" });
-      }
-      if (!isSocietyInScope(req, channel.societyId)) {
-        return res.status(403).json({
-          success: false,
-          message: "Access denied. You do not have access to this channel.",
-        });
-      }
+      if (!isValidId(req.params.id)) return invalidId(res);
+      const channel = await prisma.channel.findUnique({
+        where: { id: req.params.id },
+      });
+      if (!channel) return channelNotFound(res);
+      if (!isSocietyInScope(req, channel.societyId)) return channelDenied(res);
 
-      await Channel.findByIdAndDelete(req.params.id);
-      // Delete messages in this channel
-      await Message.deleteMany({ channelId: req.params.id });
+      // The channel's messages (and their replies, reactions and polls) go with it by cascade,
+      // in the same statement, so a half-deleted channel cannot exist.
+      await prisma.channel.delete({ where: { id: channel.id } });
       res.json({
         success: true,
         message: "Channel and its messages deleted successfully",
       });
     } catch (error) {
+      if (error.code === "P2025") return channelNotFound(res);
       next(error);
     }
   },
@@ -283,44 +363,25 @@ router.get(
   attachScope("societyId"),
   async (req, res, next) => {
     try {
-      const channel = await Channel.findById(req.params.id);
-      if (!channel) {
-        return res
-          .status(404)
-          .json({ success: false, message: "Channel not found" });
-      }
-      if (!isSocietyInScope(req, channel.societyId)) {
-        return res.status(403).json({
-          success: false,
-          message: "Access denied. You do not have access to this channel.",
-        });
-      }
-
-      const messages = await Message.find({
-        channelId: req.params.id,
-        parentMessageId: null,
-      })
-        .populate("authorId", "name email")
-        .sort({ createdAt: 1 });
-
-      // For each message, fetch its reactions
-      const messagesWithReactions = await Promise.all(
-        messages.map(async (msg) => {
-          const reactions = await Reaction.find({
-            messageId: msg._id,
-          }).populate("userId", "name email");
-          return {
-            ...msg.toJSON(),
-            reactions,
-          };
-        }),
-      );
-
-      res.json({
-        success: true,
-        count: messagesWithReactions.length,
-        data: messagesWithReactions,
+      if (!isValidId(req.params.id)) return invalidId(res);
+      const channel = await prisma.channel.findUnique({
+        where: { id: req.params.id },
       });
+      if (!channel) return channelNotFound(res);
+      if (!isSocietyInScope(req, channel.societyId)) return channelDenied(res);
+
+      const messages = await prisma.message.findMany({
+        where: { channelId: channel.id, parentMessageId: null },
+        include: MESSAGE_INCLUDE,
+        orderBy: { createdAt: "asc" },
+      });
+      const reactions = await reactionsByMessage(
+        prisma,
+        messages.map((m) => m.id),
+      );
+      const data = messages.map((m) => messageToApi(m, reactions.get(m.id)));
+
+      res.json({ success: true, count: data.length, data });
     } catch (error) {
       next(error);
     }
@@ -338,6 +399,8 @@ router.post(
   attachScope("societyId"),
   async (req, res, next) => {
     try {
+      if (!isValidId(req.params.id)) return invalidId(res);
+      const input = req.body && typeof req.body === "object" ? req.body : {};
       const {
         body,
         content,
@@ -348,19 +411,12 @@ router.post(
         poll,
         parentId,
         parentMessageId,
-      } = req.body;
-      const channel = await Channel.findById(req.params.id);
-      if (!channel) {
-        return res
-          .status(404)
-          .json({ success: false, message: "Channel not found" });
-      }
-      if (!isSocietyInScope(req, channel.societyId)) {
-        return res.status(403).json({
-          success: false,
-          message: "Access denied. You do not have access to this channel.",
-        });
-      }
+      } = input;
+      const channel = await prisma.channel.findUnique({
+        where: { id: req.params.id },
+      });
+      if (!channel) return channelNotFound(res);
+      if (!isSocietyInScope(req, channel.societyId)) return channelDenied(res);
 
       const messageContent = body || content;
       if (!messageContent) {
@@ -368,55 +424,64 @@ router.post(
           .status(400)
           .json({ success: false, message: "Message content is required" });
       }
+      const firstAttachment = Array.isArray(attachments)
+        ? attachments[0]
+        : null;
+      assertStrings({
+        body: messageContent,
+        plainText,
+        imageUrl,
+        "attachments[0]": firstAttachment,
+      });
+      const { calendarDate, calendarTime } = parseCalendar(calendarEvent);
+      const parsedPoll = parsePoll(poll);
 
       // A reply may only target a parent inside this same channel, otherwise a
       // caller could graft a message onto a thread in another channel/society.
       const requestedParentId = parentMessageId || parentId || null;
       let validatedParentId = null;
       if (requestedParentId) {
-        const parent = await Message.findById(requestedParentId);
-        if (
-          !parent ||
-          !parent.channelId ||
-          parent.channelId.toString() !== channel._id.toString()
-        ) {
+        const parent =
+          typeof requestedParentId === "string"
+            ? await findMessage(requestedParentId)
+            : null;
+        if (!parent || parent.channelId !== channel.id) {
           return res.status(400).json({
             success: false,
             message: "Parent message does not belong to this channel",
           });
         }
-        validatedParentId = parent._id;
+        validatedParentId = parent.id;
       }
 
-      const message = await Message.create({
-        body: messageContent,
-        plainText: plainText || messageContent,
-        imageUrl: imageUrl || (attachments && attachments[0]) || null,
-        authorId: req.user._id,
-        societyId: channel.societyId,
-        channelId: channel._id,
-        calendarEvent,
-        poll,
-        parentMessageId: validatedParentId,
+      const message = await prisma.message.create({
+        data: {
+          body: messageContent,
+          plainText: plainText || messageContent,
+          imageUrl: imageUrl || firstAttachment || null,
+          authorId: String(req.user.id),
+          societyId: channel.societyId,
+          channelId: channel.id,
+          calendarDate,
+          calendarTime,
+          parentMessageId: validatedParentId,
+          ...(parsedPoll
+            ? {
+                pollQuestion: parsedPoll.question,
+                pollOptions: { create: parsedPoll.create },
+              }
+            : {}),
+        },
+        include: MESSAGE_INCLUDE,
       });
 
-      const populated = await Message.findById(message._id).populate(
-        "authorId",
-        "name email",
-      );
-
+      const payload = messageToApi(message, []);
       const io = req.app.get("io");
       if (io) {
-        io.to(`channel_${channel._id}`).emit("message:new", {
-          ...populated.toJSON(),
-          reactions: [],
-        });
+        io.to(`channel_${channel.id}`).emit("message:new", payload);
       }
 
-      res.status(201).json({
-        success: true,
-        data: { ...populated.toJSON(), reactions: [] },
-      });
+      res.status(201).json({ success: true, data: payload });
     } catch (error) {
       next(error);
     }
@@ -434,43 +499,29 @@ router.get(
   attachScope("societyId"),
   async (req, res, next) => {
     try {
-      const parentMessage = await Message.findById(req.params.messageId);
+      if (!isValidId(req.params.messageId)) return invalidId(res);
+      const parentMessage = await findMessage(req.params.messageId);
       if (!parentMessage) {
         return res
           .status(404)
           .json({ success: false, message: "Parent message not found" });
       }
       if (!(await canAccessMessage(req, parentMessage))) {
-        return res.status(403).json({
-          success: false,
-          message:
-            "Access denied. You do not have access to this conversation.",
-        });
+        return conversationDenied(res);
       }
 
-      const replies = await Message.find({
-        parentMessageId: req.params.messageId,
-      })
-        .populate("authorId", "name email")
-        .sort({ createdAt: 1 });
-
-      const repliesWithReactions = await Promise.all(
-        replies.map(async (reply) => {
-          const reactions = await Reaction.find({
-            messageId: reply._id,
-          }).populate("userId", "name email");
-          return {
-            ...reply.toJSON(),
-            reactions,
-          };
-        }),
-      );
-
-      res.json({
-        success: true,
-        count: repliesWithReactions.length,
-        data: repliesWithReactions,
+      const replies = await prisma.message.findMany({
+        where: { parentMessageId: parentMessage.id },
+        include: MESSAGE_INCLUDE,
+        orderBy: { createdAt: "asc" },
       });
+      const reactions = await reactionsByMessage(
+        prisma,
+        replies.map((r) => r.id),
+      );
+      const data = replies.map((r) => messageToApi(r, reactions.get(r.id)));
+
+      res.json({ success: true, count: data.length, data });
     } catch (error) {
       next(error);
     }
@@ -488,19 +539,17 @@ router.post(
   attachScope("societyId"),
   async (req, res, next) => {
     try {
-      const { body, plainText, imageUrl } = req.body;
-      const parentMessage = await Message.findById(req.params.messageId);
+      const input = req.body && typeof req.body === "object" ? req.body : {};
+      const { body, plainText, imageUrl } = input;
+      if (!isValidId(req.params.messageId)) return invalidId(res);
+      const parentMessage = await findMessage(req.params.messageId);
       if (!parentMessage) {
         return res
           .status(404)
           .json({ success: false, message: "Parent message not found" });
       }
       if (!(await canAccessMessage(req, parentMessage))) {
-        return res.status(403).json({
-          success: false,
-          message:
-            "Access denied. You do not have access to this conversation.",
-        });
+        return conversationDenied(res);
       }
 
       if (!body) {
@@ -508,47 +557,48 @@ router.post(
           .status(400)
           .json({ success: false, message: "Message body is required" });
       }
+      assertStrings({ body, plainText, imageUrl });
 
-      const reply = await Message.create({
-        body,
-        plainText: plainText || body,
-        imageUrl,
-        authorId: req.user._id,
-        societyId: parentMessage.societyId,
-        channelId: parentMessage.channelId,
-        conversationId: parentMessage.conversationId,
-        parentMessageId: parentMessage._id,
+      // The reply and the parent's thread counters change together or not at all; the counter
+      // is incremented in the database so two simultaneous replies are both counted.
+      const { reply, parent } = await prisma.$transaction(async (tx) => {
+        const created = await tx.message.create({
+          data: {
+            body,
+            plainText: plainText || body,
+            imageUrl: imageUrl || null,
+            authorId: String(req.user.id),
+            societyId: parentMessage.societyId,
+            channelId: parentMessage.channelId,
+            conversationId: parentMessage.conversationId,
+            parentMessageId: parentMessage.id,
+          },
+          include: MESSAGE_INCLUDE,
+        });
+        const updatedParent = await tx.message.update({
+          where: { id: parentMessage.id },
+          data: {
+            replyCount: { increment: 1 },
+            lastReplyTime: created.createdAt,
+            lastReplyAuthorId: String(req.user.id),
+          },
+        });
+        return { reply: created, parent: updatedParent };
       });
 
-      // Update parent message thread stats
-      parentMessage.replyCount = (parentMessage.replyCount || 0) + 1;
-      parentMessage.lastReplyTime = reply.createdAt;
-      parentMessage.lastReplyAuthorId = req.user._id;
-      await parentMessage.save();
-
-      const populatedReply = await Message.findById(reply._id).populate(
-        "authorId",
-        "name email",
-      );
-
+      const payload = messageToApi(reply, []);
       const io = req.app.get("io");
       if (io) {
-        const room = parentMessage.channelId
-          ? `channel_${parentMessage.channelId}`
-          : `conversation_${parentMessage.conversationId}`;
-        io.to(room).emit("message:reply", {
-          parentMessageId: parentMessage._id,
-          reply: { ...populatedReply.toJSON(), reactions: [] },
-          replyCount: parentMessage.replyCount,
-          lastReplyTime: parentMessage.lastReplyTime,
-          lastReplyAuthorId: parentMessage.lastReplyAuthorId,
+        io.to(roomOf(parent)).emit("message:reply", {
+          parentMessageId: parent.id,
+          reply: payload,
+          replyCount: parent.replyCount,
+          lastReplyTime: parent.lastReplyTime,
+          lastReplyAuthorId: parent.lastReplyAuthorId,
         });
       }
 
-      res.status(201).json({
-        success: true,
-        data: { ...populatedReply.toJSON(), reactions: [] },
-      });
+      res.status(201).json({ success: true, data: payload });
     } catch (error) {
       next(error);
     }
@@ -566,56 +616,62 @@ router.post(
   attachScope("societyId"),
   async (req, res, next) => {
     try {
-      const { value } = req.body;
+      const value = req.body?.value;
       if (!value) {
         return res
           .status(400)
           .json({ success: false, message: "Reaction value is required" });
       }
+      if (typeof value !== "string") {
+        return res.status(400).json({
+          success: false,
+          message: "Validation Error",
+          errors: ["value must be a string"],
+        });
+      }
 
-      const message = await Message.findById(req.params.messageId);
+      if (!isValidId(req.params.messageId)) return invalidId(res);
+
+      const message = await findMessage(req.params.messageId);
       if (!message) {
         return res
           .status(404)
           .json({ success: false, message: "Message not found" });
       }
       if (!(await canAccessMessage(req, message))) {
-        return res.status(403).json({
-          success: false,
-          message:
-            "Access denied. You do not have access to this conversation.",
-        });
+        return conversationDenied(res);
       }
 
-      // Toggle reaction: if exists, remove it. Otherwise, create it.
-      const existingReaction = await Reaction.findOne({
-        messageId: message._id,
-        userId: req.user._id,
-        value,
+      // Toggle reaction: if exists, remove it. Otherwise, create it. The unique
+      // (message, user, value) key makes a double click safe: deleteMany reports whether a row
+      // was there, and a racing create that loses is simply a no-op.
+      const userId = String(req.user.id);
+      const removed = await prisma.reaction.deleteMany({
+        where: { messageId: message.id, userId, value },
       });
-
-      if (existingReaction) {
-        await Reaction.findByIdAndDelete(existingReaction._id);
-      } else {
-        await Reaction.create({
-          messageId: message._id,
-          userId: req.user._id,
-          value,
-        });
+      if (removed.count === 0) {
+        try {
+          await prisma.reaction.create({
+            data: { messageId: message.id, userId, value },
+          });
+        } catch (createError) {
+          if (createError.code !== "P2002") throw createError;
+        }
       }
 
       // Fetch all reactions for the message to emit/return
-      const allReactions = await Reaction.find({
-        messageId: message._id,
-      }).populate("userId", "name email");
+      const allReactions = (
+        await prisma.reaction.findMany({
+          where: { messageId: message.id },
+          include: REACTION_INCLUDE,
+          orderBy: { createdAt: "asc" },
+        })
+      ).map(reactionToApi);
 
       const io = req.app.get("io");
       if (io) {
-        const room = message.channelId
-          ? `channel_${message.channelId}`
-          : `conversation_${message.conversationId}`;
-        io.to(room).emit("message:reactions", {
-          messageId: message._id,
+        io.to(roomOf(message)).emit("message:reactions", {
+          messageId: message.id,
           reactions: allReactions,
         });
       }
@@ -638,72 +694,55 @@ router.post(
   attachScope("societyId"),
   async (req, res, next) => {
     try {
-      const { optionIndex } = req.body;
-      const message = await Message.findById(req.params.messageId);
-      if (!message || !message.poll || !message.poll.question) {
+      const { optionIndex } = req.body || {};
+      if (!isValidId(req.params.messageId)) return invalidId(res);
+      const message = await findMessage(req.params.messageId);
+      if (!message || !message.pollQuestion) {
         return res
           .status(404)
           .json({ success: false, message: "Poll message not found" });
       }
       if (!(await canAccessMessage(req, message))) {
-        return res.status(403).json({
-          success: false,
-          message:
-            "Access denied. You do not have access to this conversation.",
-        });
+        return conversationDenied(res);
       }
 
+      const options = await prisma.pollOption.findMany({
+        where: { messageId: message.id },
+        orderBy: { position: "asc" },
+        select: { id: true },
+      });
       if (
-        optionIndex === undefined ||
+        !Number.isInteger(optionIndex) ||
         optionIndex < 0 ||
-        optionIndex >= message.poll.options.length
+        optionIndex >= options.length
       ) {
         return res
           .status(400)
           .json({ success: false, message: "Invalid option index" });
       }
 
-      const userId = req.user._id;
-      const option = message.poll.options[optionIndex];
+      const userId = String(req.user.id);
+      const optionId = options[optionIndex].id;
 
-      const userVoteIdx = option.votes.findIndex(
-        (v) => v.toString() === userId.toString(),
-      );
-      if (userVoteIdx > -1) {
-        // User already voted for this option, remove vote
-        option.votes.splice(userVoteIdx, 1);
-      } else {
-        // Add vote (and optionally remove their vote from other options if single-choice style)
-        // Here we allow multi-option selection like standard Discord polls. To make it single-choice:
-        message.poll.options.forEach((opt) => {
-          const idx = opt.votes.findIndex(
-            (v) => v.toString() === userId.toString(),
-          );
-          if (idx > -1) opt.votes.splice(idx, 1);
+      // Single choice: voting for an option moves the user's vote there, and voting again for
+      // the same option withdraws it. Done in one transaction so the user never holds two votes.
+      await prisma.$transaction(async (tx) => {
+        const removed = await tx.pollVote.deleteMany({
+          where: { optionId, userId },
         });
-        option.votes.push(userId);
-      }
+        if (removed.count === 0) {
+          await tx.pollVote.deleteMany({
+            where: { userId, option: { messageId: message.id } },
+          });
+          await tx.pollVote.create({ data: { optionId, userId } });
+        }
+      });
 
-      await message.save();
-
-      const populated = await Message.findById(message._id).populate(
-        "authorId",
-        "name email",
-      );
-      const reactions = await Reaction.find({
-        messageId: message._id,
-      }).populate("userId", "name email");
-      const updatedMessage = {
-        ...populated.toJSON(),
-        reactions,
-      };
+      const updatedMessage = await loadMessageForApi(message.id);
 
       const io = req.app.get("io");
       if (io) {
-        const room = message.channelId
-          ? `channel_${message.channelId}`
-          : `conversation_${message.conversationId}`;
-        io.to(room).emit("message:poll:update", updatedMessage);
+        io.to(roomOf(message)).emit("message:poll:update", updatedMessage);
       }
 
       res.json({ success: true, data: updatedMessage });
