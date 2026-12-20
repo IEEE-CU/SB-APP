@@ -303,10 +303,10 @@ describe("cross-user checks by unprivileged callers", () => {
     assert.equal(res.body.error.code, "PERMISSION_DENIED");
   });
 
-  test("a differently-cased copy of another user's id is still another user", async () => {
+  test("a differently-cased copy of another user's id is rejected as invalid", async () => {
     const res = await check("chairA", request(users.chairB.id.toUpperCase()));
 
-    assert.equal(res.status, 403);
+    assert.equal(res.status, 400);
   });
 });
 
