@@ -17,6 +17,7 @@ const connectDB = require("../config/database");
 const {
   assertDestructiveTargetAllowed,
   assertConnectedToValidatedTarget,
+  refuseUntilPostgresPort,
   DestructiveOperationRefused,
 } = require("../utils/dbSafety");
 
@@ -240,6 +241,9 @@ function resolveBackupFile(requested) {
 }
 
 async function performRestore({ file, env = process.env } = {}) {
+  // Refuse before connecting: the guard validates a PostgreSQL URL, this still uses MongoDB.
+  refuseUntilPostgresPort("restore");
+
   // 1. Validate and authorize the target BEFORE anything else.
   const target = assertDestructiveTargetAllowed({
     operation: "restore",

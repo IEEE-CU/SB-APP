@@ -41,7 +41,8 @@ function useFakeDatabase(collectionsToDocs) {
   const fakeDb = {
     databaseName: DB_NAME,
     listCollections: () => ({
-      toArray: async () => Object.keys(collectionsToDocs).map((name) => ({ name })),
+      toArray: async () =>
+        Object.keys(collectionsToDocs).map((name) => ({ name })),
     }),
     collection: (name) => ({
       find: () => {
@@ -92,7 +93,8 @@ afterEach(() => {
   fs.mkdirSync = realMkdir;
   mongoose.connection.close = realClose;
   delete mongoose.connection.db;
-  if (dbDescriptor) Object.defineProperty(mongoose.connection, "db", dbDescriptor);
+  if (dbDescriptor)
+    Object.defineProperty(mongoose.connection, "db", dbDescriptor);
   fs.rmSync(tmpRoot, { recursive: true, force: true });
 });
 
@@ -122,11 +124,20 @@ test("a database with only approved collections is backed up", async () => {
 
 test("the backup file format is unchanged for approved collections", async () => {
   const docs = {
-    users: [{ _id: "64b7f8f2a1b2c3d4e5f60718", name: "Alice", email: "a@example.com" }],
+    users: [
+      {
+        _id: "64b7f8f2a1b2c3d4e5f60718",
+        name: "Alice",
+        email: "a@example.com",
+      },
+    ],
     events: [{ _id: "64b7f8f2a1b2c3d4e5f60719", title: "Talk" }],
   };
   useFakeDatabase(docs);
-  mock.timers.enable({ apis: ["Date"], now: new Date("2026-03-04T05:06:07.000Z") });
+  mock.timers.enable({
+    apis: ["Date"],
+    now: new Date("2026-03-04T05:06:07.000Z"),
+  });
   const { performBackup } = loadBackup();
 
   const file = await performBackup({ env: ENV, backupDir: tmpRoot });
@@ -162,14 +173,21 @@ test("system collections are still skipped, not treated as unsupported", async (
 test("a backup produced for approved collections is accepted by restore's validation", async () => {
   useFakeDatabase({
     users: [{ _id: "64b7f8f2a1b2c3d4e5f60718", name: "Alice" }],
-    projects: [{ _id: "64b7f8f2a1b2c3d4e5f60719", societyId: "64b7f8f2a1b2c3d4e5f6071a" }],
+    projects: [
+      {
+        _id: "64b7f8f2a1b2c3d4e5f60719",
+        societyId: "64b7f8f2a1b2c3d4e5f6071a",
+      },
+    ],
   });
   const { performBackup } = loadBackup();
   const { buildRestorePlan } = require("../../src/scripts/restore.js");
 
   const file = await performBackup({ env: ENV, backupDir: tmpRoot });
 
-  const { database, plan } = buildRestorePlan(JSON.parse(fs.readFileSync(file, "utf8")));
+  const { database, plan } = buildRestorePlan(
+    JSON.parse(fs.readFileSync(file, "utf8")),
+  );
   assert.equal(database, DB_NAME);
   assert.deepEqual(plan.map((p) => p.name).sort(), ["projects", "users"]);
 });
@@ -184,7 +202,10 @@ test("an unsupported collection aborts the backup with an actionable error", asy
     () => performBackup({ env: ENV, backupDir: tmpRoot }),
     (err) => {
       assert.equal(err.code, "UNSUPPORTED_COLLECTIONS");
-      assert.deepEqual([...err.collections].sort(), ["legacy_things", "reports"]);
+      assert.deepEqual([...err.collections].sort(), [
+        "legacy_things",
+        "reports",
+      ]);
       assert.match(err.message, /reports/);
       assert.match(err.message, /legacy_things/);
       assert.match(err.message, /no backup file was written/i);
@@ -199,11 +220,19 @@ test("an unsupported collection is never silently omitted", async () => {
 
   await assert.rejects(() => performBackup({ env: ENV, backupDir: tmpRoot }));
 
-  assert.deepEqual(listDir(), [], "a backup file was produced without the collection");
+  assert.deepEqual(
+    listDir(),
+    [],
+    "a backup file was produced without the collection",
+  );
 });
 
 test("validation happens before any document is read or any file is written", async () => {
-  useFakeDatabase({ users: [{ name: "a" }], reports: [{ x: 1 }], societies: [] });
+  useFakeDatabase({
+    users: [{ name: "a" }],
+    reports: [{ x: 1 }],
+    societies: [],
+  });
   const { performBackup } = loadBackup();
 
   await assert.rejects(() => performBackup({ env: ENV, backupDir: tmpRoot }));
@@ -215,20 +244,31 @@ test("validation happens before any document is read or any file is written", as
 });
 
 test("a failed validation leaves existing backups untouched", async () => {
-  const existing = path.join(tmpRoot, "backup-previous-2026-01-01T00-00-00-000Z.json");
+  const existing = path.join(
+    tmpRoot,
+    "backup-previous-2026-01-01T00-00-00-000Z.json",
+  );
   fs.writeFileSync(existing, "ORIGINAL CONTENT", "utf8");
   useFakeDatabase({ users: [], reports: [] });
   const { performBackup } = loadBackup();
 
   await assert.rejects(() => performBackup({ env: ENV, backupDir: tmpRoot }));
 
-  assert.deepEqual(listDir(), ["backup-previous-2026-01-01T00-00-00-000Z.json"]);
+  assert.deepEqual(listDir(), [
+    "backup-previous-2026-01-01T00-00-00-000Z.json",
+  ]);
   assert.equal(fs.readFileSync(existing, "utf8"), "ORIGINAL CONTENT");
 });
 
 test("an existing backup with the same name is not overwritten", async () => {
-  mock.timers.enable({ apis: ["Date"], now: new Date("2026-03-04T05:06:07.000Z") });
-  const clash = path.join(tmpRoot, `backup-${DB_NAME}-2026-03-04T05-06-07-000Z.json`);
+  mock.timers.enable({
+    apis: ["Date"],
+    now: new Date("2026-03-04T05:06:07.000Z"),
+  });
+  const clash = path.join(
+    tmpRoot,
+    `backup-${DB_NAME}-2026-03-04T05-06-07-000Z.json`,
+  );
   fs.writeFileSync(clash, "ORIGINAL CONTENT", "utf8");
   useFakeDatabase({ users: [{ name: "new" }] });
   const { performBackup } = loadBackup();
@@ -252,7 +292,12 @@ test("the error names collections but never exposes connection details", async (
   await assert.rejects(
     () => performBackup({ env: secretEnv, backupDir: tmpRoot }),
     (err) => {
-      for (const leaked of ["Sup3rS3cretPw", "svc_user", "QueryS3cret", "authSource"]) {
+      for (const leaked of [
+        "Sup3rS3cretPw",
+        "svc_user",
+        "QueryS3cret",
+        "authSource",
+      ]) {
         assert.equal(err.message.includes(leaked), false, `leaked ${leaked}`);
       }
       return true;
@@ -268,7 +313,8 @@ test("a missing database URI is still refused before connecting", async () => {
 
   await assert.rejects(
     () => performBackup({ env: {}, backupDir: tmpRoot }),
-    (err) => err.code === "MISSING_URI",
+    // Until backup is ported to PostgreSQL (phase 6) it refuses up front.
+    (err) => err.code === "NOT_AVAILABLE",
   );
   assert.equal(calls.connectDB, 0);
 });
@@ -278,7 +324,8 @@ test("a malformed database URI is still refused before connecting", async () => 
   const { performBackup } = loadBackup();
 
   await assert.rejects(
-    () => performBackup({ env: { MONGODB_URI: "not-a-uri" }, backupDir: tmpRoot }),
+    () =>
+      performBackup({ env: { MONGODB_URI: "not-a-uri" }, backupDir: tmpRoot }),
     (err) => err.code === "MALFORMED_URI",
   );
   assert.equal(calls.connectDB, 0);

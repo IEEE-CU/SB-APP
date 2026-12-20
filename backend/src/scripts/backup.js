@@ -16,7 +16,10 @@ const fs = require("fs");
 const path = require("path");
 const mongoose = require("mongoose");
 const connectDB = require("../config/database");
-const { assertExplicitTarget } = require("../utils/dbSafety");
+const {
+  assertExplicitTarget,
+  refuseUntilPostgresPort,
+} = require("../utils/dbSafety");
 // Single source of truth: restore.js decides which collections can be
 // restored, so a backup must contain only those.
 const { RESTORABLE_COLLECTIONS } = require("./restore");
@@ -57,6 +60,9 @@ const performBackup = async ({
   env = process.env,
   backupDir = BACKUP_DIR,
 } = {}) => {
+  // Refuse before connecting: the guard validates a PostgreSQL URL, this still uses MongoDB.
+  refuseUntilPostgresPort("backup");
+
   // Refuse a missing or malformed target before connecting.
   assertExplicitTarget({ operation: "backup", env });
 
@@ -109,11 +115,10 @@ const performBackup = async ({
     const backupFilePath = path.join(backupDir, backupFilename);
 
     // Flag "wx": fail instead of overwriting an existing backup.
-    fs.writeFileSync(
-      backupFilePath,
-      JSON.stringify(backupData, null, 2),
-      { encoding: "utf8", flag: "wx" },
-    );
+    fs.writeFileSync(backupFilePath, JSON.stringify(backupData, null, 2), {
+      encoding: "utf8",
+      flag: "wx",
+    });
 
     console.log(`\n✅ Backup completed successfully!`);
     console.log(`📂 Saved to: ${backupFilePath}`);
