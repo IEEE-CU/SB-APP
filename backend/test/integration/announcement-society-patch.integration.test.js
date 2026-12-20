@@ -33,8 +33,8 @@ describe("F4: announcement PATCH society handling", () => {
     return res.body.data.id || res.body.data._id;
   };
   const stored = (id) =>
-    withDatabase(target, (db, ObjectId) =>
-      db.collection("announcements").findOne({ _id: new ObjectId(id) }),
+    withDatabase(target, (prisma) =>
+      prisma.announcement.findUnique({ where: { id } }),
     );
 
   test("leaving SOCIETY clears the society", async () => {

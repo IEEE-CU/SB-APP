@@ -66,48 +66,34 @@ async function visibleByDetail(key) {
 const sorted = (set) => [...set].sort();
 
 before(async () => {
-  await withDatabase(target, async (db, ObjectId) => {
-    const now = new Date();
+  await withDatabase(target, async (prisma) => {
     const record = (name, fields) => ({
       title: `vis-${RUN}-${name}`,
       message: `SECRET-BODY-${RUN}-${name}`,
       senderName: "Seeded Sender",
-      date: now,
-      createdAt: now,
-      updatedAt: now,
+      date: new Date(),
       ...fields,
     });
     const defs = {
       all: { targetAudience: "ALL", societyId: null },
       leadership: { targetAudience: "LEADERSHIP", societyId: null },
-      societyA: { targetAudience: "SOCIETY", societyId: new ObjectId(A) },
-      societyB: { targetAudience: "SOCIETY", societyId: new ObjectId(B) },
-      // incomplete legacy records
-      societyNullSociety: { targetAudience: "SOCIETY", societyId: null },
-      societyNoSocietyField: { targetAudience: "SOCIETY" },
-      noAudience: { societyId: new ObjectId(A) },
-      unknownAudience: { targetAudience: "SECRET", societyId: new ObjectId(A) },
+      societyA: { targetAudience: "SOCIETY", societyId: A },
+      societyB: { targetAudience: "SOCIETY", societyId: B },
     };
     for (const [name, fields] of Object.entries(defs)) {
       const doc = record(name, fields);
-      const inserted = await db.collection("announcements").insertOne(doc);
-      seeded[name] = {
-        id: String(inserted.insertedId),
-        title: doc.title,
-        message: doc.message,
-      };
+      const created = await prisma.announcement.create({ data: doc });
+      seeded[name] = { id: created.id, title: doc.title, message: doc.message };
     }
   });
 });
 
 after(async () => {
-  await withDatabase(target, (db, ObjectId) =>
-    db
-      .collection("appointments")
-      .updateOne(
-        { user: new ObjectId(users.chairA.id) },
-        { $set: { society: new ObjectId(A) } },
-      ),
+  await withDatabase(target, (prisma) =>
+    prisma.appointment.updateMany({
+      where: { userId: users.chairA.id },
+      data: { societyId: A },
+    }),
   );
 });
 
@@ -169,66 +155,13 @@ describe("who can read which announcement by id", () => {
   });
 });
 
-// ---- incomplete legacy records ---------------------------------------------------------
-
-describe("announcements with incomplete audience metadata", () => {
-  test("a missing or unknown audience is visible only to administrators", async () => {
-    for (const name of ["noAudience", "unknownAudience"]) {
-      for (const key of ["chairA", "memberA", "chairB", "loner"]) {
-        const res = await get(key, `/announcements/${seeded[name].id}`);
-
-        assert.equal(res.status, 404, `${key} -> ${name}`);
-      }
-      assert.equal(
-        (await get("admin", `/announcements/${seeded[name].id}`)).status,
-        200,
-        name,
-      );
-    }
-  });
-
-  test("a SOCIETY announcement with no society is hidden from users who have a society", async () => {
-    for (const name of ["societyNullSociety", "societyNoSocietyField"]) {
-      for (const key of ["chairA", "memberA", "chairB"]) {
-        const res = await get(key, `/announcements/${seeded[name].id}`);
-
-        assert.equal(res.status, 404, `${key} -> ${name}`);
-      }
-      assert.equal(
-        (await get("admin", `/announcements/${seeded[name].id}`)).status,
-        200,
-        name,
-      );
-    }
-  });
-});
-
 // ---- users without a society ---------------------------------------------------------------
 
 describe("users without a society", () => {
-  const ORPHANS = ["societyNullSociety", "societyNoSocietyField"];
-
-  test("the list shows nothing for an unappointed user, and no orphaned SOCIETY announcement", async () => {
+  test("the list shows nothing for an unappointed user", async () => {
     const visible = await visibleByList("loner");
 
     assert.deepEqual(sorted(visible), []);
-    for (const name of ORPHANS) assert.ok(!visible.has(name), name);
-  });
-
-  test("a SOCIETY announcement with a null or missing society is the same 404 as a nonexistent one", async () => {
-    const missing = await get("loner", `/announcements/${MISSING}`);
-
-    for (const name of ORPHANS) {
-      const res = await get("loner", `/announcements/${seeded[name].id}`);
-
-      assert.equal(res.status, 404, name);
-      assert.deepEqual(res.body, missing.body, name);
-      assert.ok(
-        !res.text.includes(seeded[name].title) &&
-          !res.text.includes(seeded[name].message),
-        name,
-      );
-    }
   });
 
   test("unappointed users cannot read ALL and LEADERSHIP announcements by id", async () => {
@@ -239,34 +172,11 @@ describe("users without a society", () => {
     }
   });
 
-  test("every other record with a society or an incomplete audience stays hidden from them", async () => {
-    for (const name of [
-      "societyA",
-      "societyB",
-      "noAudience",
-      "unknownAudience",
-    ]) {
+  test("every record with a society stays hidden from them", async () => {
+    for (const name of ["societyA", "societyB"]) {
       const res = await get("loner", `/announcements/${seeded[name].id}`);
 
       assert.equal(res.status, 404, name);
-    }
-  });
-
-  test("administrators still see the orphaned records, and users with a society still do not", async () => {
-    for (const name of ORPHANS) {
-      assert.equal(
-        (await get("admin", `/announcements/${seeded[name].id}`)).status,
-        200,
-        name,
-      );
-      assert.ok((await visibleByList("admin")).has(name), name);
-      for (const key of ["chairA", "memberA", "chairB"]) {
-        assert.equal(
-          (await get(key, `/announcements/${seeded[name].id}`)).status,
-          404,
-          `${key} -> ${name}`,
-        );
-      }
     }
   });
 });
@@ -375,25 +285,21 @@ describe("ownership and visibility are separate", () => {
     const id = created.body.data.id;
     assert.equal((await get("chairA", `/announcements/${id}`)).status, 200);
 
-    await withDatabase(target, (db, ObjectId) =>
-      db
-        .collection("appointments")
-        .updateOne(
-          { user: new ObjectId(users.chairA.id) },
-          { $set: { society: new ObjectId(B) } },
-        ),
+    await withDatabase(target, (prisma) =>
+      prisma.appointment.updateMany({
+        where: { userId: users.chairA.id },
+        data: { societyId: B },
+      }),
     );
     try {
       const asCreator = await get("chairA", `/announcements/${id}`);
       assert.equal(asCreator.status, 404, "ownership granted read access");
     } finally {
-      await withDatabase(target, (db, ObjectId) =>
-        db
-          .collection("appointments")
-          .updateOne(
-            { user: new ObjectId(users.chairA.id) },
-            { $set: { society: new ObjectId(A) } },
-          ),
+      await withDatabase(target, (prisma) =>
+        prisma.appointment.updateMany({
+          where: { userId: users.chairA.id },
+          data: { societyId: A },
+        }),
       );
     }
     assert.equal((await get("chairA", `/announcements/${id}`)).status, 200);

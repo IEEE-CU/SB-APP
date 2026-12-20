@@ -63,19 +63,36 @@ async function post(key, body) {
 const titled = (label) => `create-${RUN}-${label}`;
 const withTitle = (label) => ({ title: titled(label), message: "Body text" });
 const storedByTitle = (label) =>
-  withDatabase(target, (db) => db.collection("announcements").find({ title: titled(label) }).toArray());
+  withDatabase(target, (prisma) =>
+    prisma.announcement.findMany({ where: { title: titled(label) } }),
+  );
 
 after(() =>
-  withDatabase(target, (db) => db.collection("announcements").deleteMany({ title: new RegExp(`^create-${RUN}-`) })),
+  withDatabase(target, (prisma) =>
+    prisma.announcement.deleteMany({
+      where: { title: { startsWith: `create-${RUN}-` } },
+    }),
+  ),
 );
 
 describe("administrators", () => {
   test("may create ALL, SOCIETY and LEADERSHIP announcements", async () => {
-    const all = await post("admin", { ...withTitle("admin-all"), targetAudience: "ALL" });
-    const society = await post("admin", { ...withTitle("admin-society"), targetAudience: "SOCIETY", societyId: B });
-    const leadership = await post("admin", { ...withTitle("admin-leadership"), targetAudience: "LEADERSHIP" });
+    const all = await post("admin", {
+      ...withTitle("admin-all"),
+      targetAudience: "ALL",
+    });
+    const society = await post("admin", {
+      ...withTitle("admin-society"),
+      targetAudience: "SOCIETY",
+      societyId: B,
+    });
+    const leadership = await post("admin", {
+      ...withTitle("admin-leadership"),
+      targetAudience: "LEADERSHIP",
+    });
 
-    for (const res of [all, society, leadership]) assert.equal(res.status, 201, res.text.slice(0, 300));
+    for (const res of [all, society, leadership])
+      assert.equal(res.status, 201, res.text.slice(0, 300));
 
     const [allDoc] = await storedByTitle("admin-all");
     const [societyDoc] = await storedByTitle("admin-society");
@@ -86,30 +103,52 @@ describe("administrators", () => {
     assert.equal(String(societyDoc.societyId), B);
     assert.equal(leadershipDoc.targetAudience, "LEADERSHIP");
     assert.equal(leadershipDoc.societyId, null);
-    for (const doc of [allDoc, societyDoc, leadershipDoc]) assert.equal(String(doc.createdBy), users.admin.id);
+    for (const doc of [allDoc, societyDoc, leadershipDoc])
+      assert.equal(doc.createdById, users.admin.id);
   });
 
   test("a societyId sent with ALL or LEADERSHIP is not stored", async () => {
-    const res = await post("admin", { ...withTitle("admin-all-with-society"), targetAudience: "ALL", societyId: A });
+    const res = await post("admin", {
+      ...withTitle("admin-all-with-society"),
+      targetAudience: "ALL",
+      societyId: A,
+    });
     assert.equal(res.status, 201, res.text.slice(0, 300));
-    assert.equal((await storedByTitle("admin-all-with-society"))[0].societyId, null);
+    assert.equal(
+      (await storedByTitle("admin-all-with-society"))[0].societyId,
+      null,
+    );
   });
 });
 
 describe("the legacy payload the UI used to send", () => {
   test("{ title, content, priority } without targetAudience is still refused (400) and stores nothing", async () => {
-    const res = await post("admin", { title: titled("no-audience"), content: "Body", priority: "medium" });
+    const res = await post("admin", {
+      title: titled("no-audience"),
+      content: "Body",
+      priority: "medium",
+    });
     assert.equal(res.status, 400);
     assert.equal(res.body.message, "Invalid target audience");
     assert.equal((await storedByTitle("no-audience")).length, 0);
   });
 
   test("an unknown audience and a SOCIETY announcement with no society are 400", async () => {
-    const unknown = await post("admin", { ...withTitle("unknown"), targetAudience: "EVERYONE" });
-    const noSociety = await post("admin", { ...withTitle("no-society"), targetAudience: "SOCIETY" });
+    const unknown = await post("admin", {
+      ...withTitle("unknown"),
+      targetAudience: "EVERYONE",
+    });
+    const noSociety = await post("admin", {
+      ...withTitle("no-society"),
+      targetAudience: "SOCIETY",
+    });
     assert.equal(unknown.status, 400);
     assert.equal(noSociety.status, 400);
-    assert.equal((await storedByTitle("unknown")).length + (await storedByTitle("no-society")).length, 0);
+    assert.equal(
+      (await storedByTitle("unknown")).length +
+        (await storedByTitle("no-society")).length,
+      0,
+    );
   });
 });
 
@@ -128,28 +167,46 @@ describe("a non-administrator (society chair)", () => {
     const [doc] = await storedByTitle("chair-own");
     assert.equal(doc.targetAudience, "SOCIETY");
     assert.equal(String(doc.societyId), A);
-    assert.equal(String(doc.createdBy), users.chairA.id);
+    assert.equal(doc.createdById, users.chairA.id);
     assert.equal(doc.message, "Body from the form");
   });
 
   test("cannot create ALL (403)", async () => {
-    const res = await post("chairA", { ...withTitle("chair-all"), targetAudience: "ALL" });
+    const res = await post("chairA", {
+      ...withTitle("chair-all"),
+      targetAudience: "ALL",
+    });
     assert.equal(res.status, 403);
     assert.equal((await storedByTitle("chair-all")).length, 0);
   });
 
   test("cannot create LEADERSHIP (403)", async () => {
-    const res = await post("chairA", { ...withTitle("chair-leadership"), targetAudience: "LEADERSHIP" });
+    const res = await post("chairA", {
+      ...withTitle("chair-leadership"),
+      targetAudience: "LEADERSHIP",
+    });
     assert.equal(res.status, 403, res.text.slice(0, 300));
     assert.equal((await storedByTitle("chair-leadership")).length, 0);
   });
 
   test("cannot target another society (403), and a chair of B cannot target A", async () => {
-    const foreign = await post("chairA", { ...withTitle("chair-foreign"), targetAudience: "SOCIETY", societyId: B });
-    const reverse = await post("chairB", { ...withTitle("chair-reverse"), targetAudience: "SOCIETY", societyId: A });
+    const foreign = await post("chairA", {
+      ...withTitle("chair-foreign"),
+      targetAudience: "SOCIETY",
+      societyId: B,
+    });
+    const reverse = await post("chairB", {
+      ...withTitle("chair-reverse"),
+      targetAudience: "SOCIETY",
+      societyId: A,
+    });
     assert.equal(foreign.status, 403);
     assert.equal(reverse.status, 403);
-    assert.equal((await storedByTitle("chair-foreign")).length + (await storedByTitle("chair-reverse")).length, 0);
+    assert.equal(
+      (await storedByTitle("chair-foreign")).length +
+        (await storedByTitle("chair-reverse")).length,
+      0,
+    );
   });
 
   test("a malformed societyId (object, array) is refused and stores nothing", async () => {
@@ -157,9 +214,20 @@ describe("a non-administrator (society chair)", () => {
       ["object", { $ne: null }],
       ["array", [A]],
     ]) {
-      const res = await post("chairA", { ...withTitle(`chair-bad-${label}`), targetAudience: "SOCIETY", societyId });
-      assert.ok(res.status === 403 || res.status === 400, `${label}: ${res.status} ${res.text.slice(0, 200)}`);
-      assert.equal((await storedByTitle(`chair-bad-${label}`)).length, 0, label);
+      const res = await post("chairA", {
+        ...withTitle(`chair-bad-${label}`),
+        targetAudience: "SOCIETY",
+        societyId,
+      });
+      assert.ok(
+        res.status === 403 || res.status === 400,
+        `${label}: ${res.status} ${res.text.slice(0, 200)}`,
+      );
+      assert.equal(
+        (await storedByTitle(`chair-bad-${label}`)).length,
+        0,
+        label,
+      );
     }
   });
 
@@ -173,7 +241,7 @@ describe("a non-administrator (society chair)", () => {
     });
     assert.equal(res.status, 201, res.text.slice(0, 300));
     const [doc] = await storedByTitle("chair-owner");
-    assert.equal(String(doc.createdBy), users.chairA.id);
+    assert.equal(doc.createdById, users.chairA.id);
     assert.equal(doc.senderName, "Integration Chair A");
   });
 });
@@ -181,20 +249,34 @@ describe("a non-administrator (society chair)", () => {
 async function patch(key, id, body) {
   const res = await fetch(`${target.baseUrl}/api/v1/announcements/${id}`, {
     method: "PATCH",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${await tokenFor(key)}` },
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${await tokenFor(key)}`,
+    },
     body: JSON.stringify(body),
   });
   const text = await res.text();
   return { status: res.status, text };
 }
 const storedById = (id) =>
-  withDatabase(target, (db, ObjectId) => db.collection("announcements").findOne({ _id: new ObjectId(String(id)) }));
+  withDatabase(target, (prisma) =>
+    prisma.announcement.findUnique({ where: { id: String(id) } }),
+  );
 const auditable = (doc) =>
-  JSON.stringify({ title: doc.title, message: doc.message, targetAudience: doc.targetAudience, societyId: doc.societyId });
+  JSON.stringify({
+    title: doc.title,
+    message: doc.message,
+    targetAudience: doc.targetAudience,
+    societyId: doc.societyId,
+  });
 
 describe("PATCH audience (D-A2)", () => {
   async function ownSocietyPost(label) {
-    const res = await post("chairA", { ...withTitle(label), targetAudience: "SOCIETY", societyId: A });
+    const res = await post("chairA", {
+      ...withTitle(label),
+      targetAudience: "SOCIETY",
+      societyId: A,
+    });
     assert.equal(res.status, 201, res.text.slice(0, 300));
     return res.body.data.id || res.body.data._id;
   }
@@ -218,48 +300,61 @@ describe("PATCH audience (D-A2)", () => {
   test("a non-administrator cannot retarget to another society (403) and the stored post is unchanged", async () => {
     const id = await ownSocietyPost("patch-to-foreign");
     const before = auditable(await storedById(id));
-    const res = await patch("chairA", id, { targetAudience: "SOCIETY", societyId: B });
+    const res = await patch("chairA", id, {
+      targetAudience: "SOCIETY",
+      societyId: B,
+    });
     assert.equal(res.status, 403, res.text.slice(0, 300));
     assert.equal(auditable(await storedById(id)), before);
   });
 
   test("a non-administrator may still edit text and keep their own society", async () => {
     const id = await ownSocietyPost("patch-own");
-    const res = await patch("chairA", id, { title: titled("patch-own-edited"), targetAudience: "SOCIETY", societyId: A });
+    const res = await patch("chairA", id, {
+      title: titled("patch-own-edited"),
+      targetAudience: "SOCIETY",
+      societyId: A,
+    });
     assert.equal(res.status, 200, res.text.slice(0, 300));
     assert.equal((await storedById(id)).title, titled("patch-own-edited"));
   });
 
   test("legacy: the creator of an old LEADERSHIP post can edit its title while the audience stays LEADERSHIP, but cannot change the audience", async () => {
-    const id = await withDatabase(target, async (db, ObjectId) => {
-      const now = new Date();
-      const inserted = await db.collection("announcements").insertOne({
-        title: titled("patch-legacy"),
-        message: "Created before D-A2",
-        senderName: "Integration Chair A",
-        targetAudience: "LEADERSHIP",
-        societyId: null,
-        createdBy: new ObjectId(users.chairA.id),
-        date: now,
-        createdAt: now,
-        updatedAt: now,
+    const id = await withDatabase(target, async (prisma) => {
+      const inserted = await prisma.announcement.create({
+        data: {
+          title: titled("patch-legacy"),
+          message: "Created before D-A2",
+          senderName: "Integration Chair A",
+          targetAudience: "LEADERSHIP",
+          societyId: null,
+          createdById: users.chairA.id,
+        },
       });
-      return String(inserted.insertedId);
+      return inserted.id;
     });
 
-    const edit = await patch("chairA", id, { title: titled("patch-legacy-edited") });
+    const edit = await patch("chairA", id, {
+      title: titled("patch-legacy-edited"),
+    });
     assert.equal(edit.status, 200, edit.text.slice(0, 300));
     let doc = await storedById(id);
     assert.equal(doc.title, titled("patch-legacy-edited"));
     assert.equal(doc.targetAudience, "LEADERSHIP");
 
     // Re-sending the unchanged audience is not a change either.
-    const same = await patch("chairA", id, { message: "Edited text", targetAudience: "LEADERSHIP" });
+    const same = await patch("chairA", id, {
+      message: "Edited text",
+      targetAudience: "LEADERSHIP",
+    });
     assert.equal(same.status, 200, same.text.slice(0, 300));
 
     const before = auditable(await storedById(id));
     const toAll = await patch("chairA", id, { targetAudience: "ALL" });
-    const toForeign = await patch("chairA", id, { targetAudience: "SOCIETY", societyId: B });
+    const toForeign = await patch("chairA", id, {
+      targetAudience: "SOCIETY",
+      societyId: B,
+    });
     assert.equal(toAll.status, 403);
     assert.equal(toForeign.status, 403);
     assert.equal(auditable(await storedById(id)), before);
@@ -273,7 +368,11 @@ describe("PATCH audience (D-A2)", () => {
       { targetAudience: "LEADERSHIP" },
     ]) {
       const res = await patch("admin", id, body);
-      assert.equal(res.status, 200, `${JSON.stringify(body)}: ${res.text.slice(0, 300)}`);
+      assert.equal(
+        res.status,
+        200,
+        `${JSON.stringify(body)}: ${res.text.slice(0, 300)}`,
+      );
       const doc = await storedById(id);
       assert.equal(doc.targetAudience, body.targetAudience);
       if (body.societyId) assert.equal(String(doc.societyId), body.societyId);
@@ -283,28 +382,55 @@ describe("PATCH audience (D-A2)", () => {
 
 describe("authorization that is unchanged", () => {
   test("a member without announcements:create gets 403 for every audience, and no token gets 401", async () => {
-    const own = await post("memberA", { ...withTitle("member"), targetAudience: "SOCIETY", societyId: A });
-    const anonymous = await post(null, { ...withTitle("anonymous"), targetAudience: "SOCIETY", societyId: A });
+    const own = await post("memberA", {
+      ...withTitle("member"),
+      targetAudience: "SOCIETY",
+      societyId: A,
+    });
+    const anonymous = await post(null, {
+      ...withTitle("anonymous"),
+      targetAudience: "SOCIETY",
+      societyId: A,
+    });
     assert.equal(own.status, 403);
     assert.equal(anonymous.status, 401);
-    assert.equal((await storedByTitle("member")).length + (await storedByTitle("anonymous")).length, 0);
+    assert.equal(
+      (await storedByTitle("member")).length +
+        (await storedByTitle("anonymous")).length,
+      0,
+    );
   });
 
   test("visibility follows the audience: the chair of A sees their own SOCIETY post, the chair of B does not; LEADERSHIP is seen by both", async () => {
-    const society = await post("admin", { ...withTitle("vis-society"), targetAudience: "SOCIETY", societyId: A });
-    const leadership = await post("admin", { ...withTitle("vis-leadership"), targetAudience: "LEADERSHIP" });
+    const society = await post("admin", {
+      ...withTitle("vis-society"),
+      targetAudience: "SOCIETY",
+      societyId: A,
+    });
+    const leadership = await post("admin", {
+      ...withTitle("vis-leadership"),
+      targetAudience: "LEADERSHIP",
+    });
     assert.equal(society.status, 201);
     assert.equal(leadership.status, 201);
 
     const list = async (key) => {
-      const res = await fetch(`${target.baseUrl}/api/v1/announcements?limit=200`, {
-        headers: { Authorization: `Bearer ${await tokenFor(key)}` },
-      });
+      const res = await fetch(
+        `${target.baseUrl}/api/v1/announcements?limit=200`,
+        {
+          headers: { Authorization: `Bearer ${await tokenFor(key)}` },
+        },
+      );
       return (await res.json()).data.map((a) => a.title);
     };
     const a = await list("chairA");
     const b = await list("chairB");
-    assert.ok(a.includes(titled("vis-society")) && a.includes(titled("vis-leadership")));
-    assert.ok(!b.includes(titled("vis-society")) && b.includes(titled("vis-leadership")));
+    assert.ok(
+      a.includes(titled("vis-society")) && a.includes(titled("vis-leadership")),
+    );
+    assert.ok(
+      !b.includes(titled("vis-society")) &&
+        b.includes(titled("vis-leadership")),
+    );
   });
 });

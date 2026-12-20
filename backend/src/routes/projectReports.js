@@ -64,7 +64,13 @@ function reportData(body) {
     "takeaways",
     "followUpPlan",
   ]) {
-    if (body[field] !== undefined) data[field] = body[field];
+    if (body[field] === undefined) continue;
+    // Only plain strings reach Prisma: an object such as { set: "APPROVED" }
+    // would be read as a write operator, not a value.
+    if (typeof body[field] !== "string") {
+      throw new ValidationError([`${field} must be a string`]);
+    }
+    data[field] = body[field];
   }
   for (const field of ["participants", "beneficiaries"]) {
     if (body[field] !== undefined) data[field] = toInt(body[field]);
@@ -310,7 +316,18 @@ router.patch(
       const data = reportData(body);
       if (description !== undefined) data.description = description;
       else if (content !== undefined) data.description = content;
-      if (status !== undefined) data.status = status;
+      if (status !== undefined) {
+        if (status !== "DRAFT" && status !== "SUBMITTED") {
+          throw new ValidationError(["status must be DRAFT or SUBMITTED"]);
+        }
+        data.status = status;
+      }
+      if (
+        (description !== undefined && typeof description !== "string") ||
+        (content !== undefined && typeof content !== "string")
+      ) {
+        throw new ValidationError(["description must be a string"]);
+      }
       const images =
         body.images !== undefined ? imageRows(body.images) : undefined;
 

@@ -90,13 +90,11 @@ async function call(key, method, route, body) {
 }
 
 const stored = (id) =>
-  withDatabase(target, (db, ObjectId) =>
-    db.collection("announcements").findOne({ _id: new ObjectId(String(id)) }),
+  withDatabase(target, (prisma) =>
+    prisma.announcement.findUnique({ where: { id: String(id) } }),
   );
 const announcementCount = () =>
-  withDatabase(target, (db) =>
-    db.collection("announcements").countDocuments({}),
-  );
+  withDatabase(target, (prisma) => prisma.announcement.count());
 
 let counter = 0;
 const draft = (extra = {}) => ({
@@ -122,7 +120,7 @@ const snapshot = (doc) =>
     title: doc.title,
     message: doc.message,
     senderName: doc.senderName,
-    createdBy: String(doc.createdBy),
+    createdBy: String(doc.createdById),
     targetAudience: doc.targetAudience,
     societyId: String(doc.societyId),
   });
@@ -130,32 +128,32 @@ const rename = (key, name) =>
   call(key, "PATCH", `/users/${idOf(key)}`, { name });
 
 before(async () => {
-  await withDatabase(target, async (db, ObjectId) => {
+  await withDatabase(target, async (prisma) => {
     const now = new Date();
     const hash = await bcrypt.hash(TEST_PASSWORD, 4);
-    const inserted = await db.collection("users").insertOne({
-      email: CHAIR_A2_EMAIL,
-      password: hash,
-      name: "Integration Chair A2",
-      societyId: new ObjectId(A),
-      createdAt: now,
-      updatedAt: now,
+    const created = await prisma.user.create({
+      data: {
+        email: CHAIR_A2_EMAIL,
+        password: hash,
+        name: "Integration Chair A2",
+        societyId: A,
+      },
     });
-    chairA2Id = String(inserted.insertedId);
-    const chairRole = await db
-      .collection("roles")
-      .findOne({ name: "society_chair" });
-    await db.collection("appointments").insertOne({
-      user: inserted.insertedId,
-      role: chairRole._id,
-      society: new ObjectId(A),
-      status: "approved",
-      termStart: now,
-      termEnd: null,
-      proposedBy: new ObjectId(users.admin.id),
-      approvedBy: new ObjectId(users.admin.id),
-      createdAt: now,
-      updatedAt: now,
+    chairA2Id = created.id;
+    const chairRole = await prisma.role.findFirst({
+      where: { name: "society_chair" },
+    });
+    await prisma.appointment.create({
+      data: {
+        userId: created.id,
+        roleId: chairRole.id,
+        societyId: A,
+        status: "approved",
+        termStart: now,
+        termEnd: null,
+        proposedById: users.admin.id,
+        approvedById: users.admin.id,
+      },
     });
 
     // Legacy announcements: created before createdBy existed, so only a display name.
@@ -165,28 +163,24 @@ before(async () => {
       senderName: CHAIR_A_NAME,
       targetAudience,
       date: new Date("2025-01-01T00:00:00Z"),
-      createdAt: new Date("2025-01-01T00:00:00Z"),
-      updatedAt: new Date("2025-01-01T00:00:00Z"),
+      createdById: null,
       ...extra,
     });
-    const society = await db
-      .collection("announcements")
-      .insertOne(legacyDoc("SOCIETY", { societyId: new ObjectId(A) }));
-    const leadership = await db
-      .collection("announcements")
-      .insertOne(legacyDoc("LEADERSHIP", { societyId: null }));
-    legacy = {
-      society: String(society.insertedId),
-      leadership: String(leadership.insertedId),
-    };
+    const society = await prisma.announcement.create({
+      data: legacyDoc("SOCIETY", { societyId: A }),
+    });
+    const leadership = await prisma.announcement.create({
+      data: legacyDoc("LEADERSHIP", { societyId: null }),
+    });
+    legacy = { society: society.id, leadership: leadership.id };
   });
 });
 
 after(async () => {
   // Leave the fixture users' names as they were found.
   await rename("chairB", CHAIR_B_NAME);
-  await withDatabase(target, (db, ObjectId) =>
-    db.collection("appointments").deleteOne({ user: new ObjectId(chairA2Id) }),
+  await withDatabase(target, (prisma) =>
+    prisma.appointment.deleteMany({ where: { userId: chairA2Id } }),
   );
   await deleteDisposableUser(target, chairA2Id, CHAIR_A2_EMAIL);
 });
@@ -250,7 +244,7 @@ describe("creation", () => {
 
     assert.equal(res.status, 201, res.text.slice(0, 300));
     const doc = await stored(res.body.data.id);
-    assert.equal(String(doc.createdBy), users.chairA.id);
+    assert.equal(doc.createdById, users.chairA.id);
     assert.equal(doc.senderName, CHAIR_A_NAME);
     assert.equal(doc.ownerId, undefined);
     assert.equal(doc.userId, undefined);
@@ -270,7 +264,7 @@ describe("creation", () => {
     assert.equal(res.status, 201, res.text.slice(0, 300));
     const doc = await stored(res.body.data.id);
     assert.equal(doc.senderName, CHAIR_B_NAME);
-    assert.equal(String(doc.createdBy), users.chairB.id);
+    assert.equal(doc.createdById, users.chairB.id);
   });
 
   test("an administrator may post under an institutional sender name and is still the recorded creator", async () => {
@@ -288,7 +282,7 @@ describe("creation", () => {
     assert.equal(res.status, 201, res.text.slice(0, 300));
     const doc = await stored(res.body.data.id);
     assert.equal(doc.senderName, "Dean of Engineering");
-    assert.equal(String(doc.createdBy), users.admin.id);
+    assert.equal(doc.createdById, users.admin.id);
   });
 
   test("the audience rules for office bearers are unchanged", async () => {
@@ -366,7 +360,7 @@ describe("the creator and administrators", () => {
     const doc = await stored(id);
     assert.equal(doc.title, "Edited by admin");
     assert.equal(
-      String(doc.createdBy),
+      doc.createdById,
       users.chairA.id,
       "an administrator's edit changed the owner",
     );
@@ -488,7 +482,7 @@ describe("a matching display name does not give ownership", () => {
     });
     assert.equal(byOwner.status, 200);
     assert.equal(
-      String((await stored(id)).createdBy),
+      (await stored(id)).createdById,
       users.chairA.id,
       "ownership was transferred through the body",
     );
@@ -630,7 +624,7 @@ describe("legacy announcements without a recorded owner", () => {
     assert.equal(update.status, 200, update.text.slice(0, 200));
     const doc = await stored(legacy.society);
     assert.equal(doc.title, "Fixed by admin");
-    assert.equal(doc.createdBy, undefined, "an owner was invented");
+    assert.equal(doc.createdById, null, "an owner was invented");
 
     const remove = await call(
       "admin",
