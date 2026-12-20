@@ -74,7 +74,14 @@ const authenticate = async (req, res, next) => {
     }
 
     const header = String(req.headers["x-unit-id"] || "");
-    const unitId = isValidId(header) ? header : "";
+    // A supplied but malformed unit id is rejected; it must not fall back to the default unit.
+    if (header && !isValidId(header)) {
+      return res.status(403).json({
+        success: false,
+        message: "You hold no current position in that unit.",
+      });
+    }
+    const unitId = header;
     if (!(await applyUnit(user, unitId))) {
       return res.status(403).json({
         success: false,

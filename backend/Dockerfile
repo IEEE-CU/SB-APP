@@ -7,6 +7,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY backend/package.json backend/
 COPY frontend/package.json frontend/
+# The schema must be present before the client is generated.
+COPY backend/prisma/ backend/prisma/
 # The Prisma CLI is a devDependency: install everything, generate the client, then prune.
 RUN npm ci -w backend --ignore-scripts \
  && npx prisma generate --schema backend/prisma/schema.prisma \
