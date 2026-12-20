@@ -24,11 +24,11 @@ jobs:
       # library prefers over ~/.cache/mongodb-binaries (defeating the cache + seed steps below).
       MONGOMS_DISABLE_POSTINSTALL: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       
-      - uses: dorny/paths-filter@v3
+      - uses: dorny/paths-filter@v4
         id: filter
         with:
           filters: |
@@ -46,7 +46,7 @@ jobs:
               - '.nvmrc'
               - 'package-lock.json'
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: 'npm'
@@ -70,7 +70,7 @@ jobs:
       # (the test server below does), otherwise each run downloads a binary from scratch.
       - name: Cache MongoDB test binary
         if: steps.filter.outputs.backend == 'true' && hashFiles('backend/package.json') != ''
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/mongodb-binaries
           key: mongodb-binary-7.0.24-${{ runner.os }}
@@ -125,11 +125,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - uses: dorny/paths-filter@v3
+      - uses: dorny/paths-filter@v4
         id: filter
         with:
           filters: |
@@ -141,7 +141,7 @@ jobs:
               - '.nvmrc'
               - 'package-lock.json'
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: steps.filter.outputs.changed == 'true'
         with:
           node-version-file: .nvmrc
@@ -163,7 +163,7 @@ jobs:
 
       - name: Cache MongoDB test binary
         if: steps.filter.outputs.changed == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/mongodb-binaries
           key: mongodb-binary-7.0.24-${{ runner.os }}
@@ -182,7 +182,7 @@ jobs:
 
       - name: Keep Playwright traces of failures
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-session-traces
           path: frontend/test-results/session
@@ -194,12 +194,12 @@ jobs:
     timeout-minutes: 15
     steps:
       # Full history: the secrets scan diffs base..head and needs more than the tip commit.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           fetch-depth: 0
 
-      - uses: dorny/paths-filter@v3
+      - uses: dorny/paths-filter@v4
         id: filter
         with:
           filters: |
@@ -217,13 +217,13 @@ jobs:
               - '.nvmrc'
               - 'package-lock.json'
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: 'npm'
 
       - name: Check for committed secrets (Repo-wide)
-        uses: trufflesecurity/trufflehog@v3.74.0
+        uses: trufflesecurity/trufflehog@v3.100.2
         with:
           extra_args: --only-verified
 
