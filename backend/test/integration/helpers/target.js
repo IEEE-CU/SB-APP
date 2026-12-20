@@ -180,6 +180,7 @@ const MODEL_OF = {
   rolepermissions: "rolePermission",
   appointments: "appointment",
   auditlogs: "auditLog",
+  files: "file",
   events: "event",
   eventregistrations: "eventRegistration",
   transactions: "transaction",
