@@ -15,18 +15,18 @@ const { test, beforeEach, afterEach, mock } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 
-const Channel = require("../../src/models/Channel");
-const Conversation = require("../../src/models/Conversation");
-const User = require("../../src/models/User");
+const Channel = require("./helpers/model-shims").Channel;
+const Conversation = require("./helpers/model-shims").Conversation;
+const User = require("./helpers/model-shims").User;
 
-const ALICE = "64b7f8f2a1b2c3d4e5f60aaa";
-const BOB = "64b7f8f2a1b2c3d4e5f60bbb";
-const CAROL = "64b7f8f2a1b2c3d4e5f60ccc"; // society B user
-const SOC_A = "64b7f8f2a1b2c3d4e5f60001";
-const SOC_B = "64b7f8f2a1b2c3d4e5f60002";
-const CH_A = "64b7f8f2a1b2c3d4e5f60a01";
-const CH_B = "64b7f8f2a1b2c3d4e5f60b01";
-const CONV = "64b7f8f2a1b2c3d4e5f60c01"; // ALICE <-> BOB
+const ALICE = "64b7f8f2-a1b2-43d4-85f6-0aaa00000000";
+const BOB = "64b7f8f2-a1b2-43d4-85f6-0bbb00000000";
+const CAROL = "64b7f8f2-a1b2-43d4-85f6-0ccc00000000"; // society B user
+const SOC_A = "64b7f8f2-a1b2-43d4-85f6-000100000000";
+const SOC_B = "64b7f8f2-a1b2-43d4-85f6-000200000000";
+const CH_A = "64b7f8f2-a1b2-43d4-85f6-0a0100000000";
+const CH_B = "64b7f8f2-a1b2-43d4-85f6-0b0100000000";
+const CONV = "64b7f8f2-a1b2-43d4-85f6-0c0100000000"; // ALICE <-> BOB
 
 const NAMES = { [ALICE]: "Alice A", [BOB]: "Bob B", [CAROL]: "Carol C" };
 
@@ -204,7 +204,11 @@ test("channel typing:start is relayed to other members with the server-derived i
   assert.equal(got[0].payload.userName, "Alice A");
   assert.deepEqual(got[0].payload.user, { id: ALICE, name: "Alice A" });
   assert.equal("conversationId" in got[0].payload, false);
-  assert.equal(h.deliveredTo(alice, "typing:start").length, 0, "echoed to sender");
+  assert.equal(
+    h.deliveredTo(alice, "typing:start").length,
+    0,
+    "echoed to sender",
+  );
 });
 
 test("conversation typing:start is relayed to the other participant", async () => {

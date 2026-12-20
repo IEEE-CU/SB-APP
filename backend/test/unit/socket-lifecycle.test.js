@@ -14,15 +14,15 @@ const { test, beforeEach, afterEach, mock } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 
-const Channel = require("../../src/models/Channel");
-const Conversation = require("../../src/models/Conversation");
-const User = require("../../src/models/User");
+const Channel = require("./helpers/model-shims").Channel;
+const Conversation = require("./helpers/model-shims").Conversation;
+const User = require("./helpers/model-shims").User;
 
-const USER = "64b7f8f2a1b2c3d4e5f60aaa";
-const PEER = "64b7f8f2a1b2c3d4e5f60bbb";
-const SOC = "64b7f8f2a1b2c3d4e5f60001";
-const CH = "64b7f8f2a1b2c3d4e5f60a01";
-const CONV = "64b7f8f2a1b2c3d4e5f60c01";
+const USER = "64b7f8f2-a1b2-43d4-85f6-0aaa00000000";
+const PEER = "64b7f8f2-a1b2-43d4-85f6-0bbb00000000";
+const SOC = "64b7f8f2-a1b2-43d4-85f6-000100000000";
+const CH = "64b7f8f2-a1b2-43d4-85f6-0a0100000000";
+const CONV = "64b7f8f2-a1b2-43d4-85f6-0c0100000000";
 
 let realChannel;
 let realConversation;
