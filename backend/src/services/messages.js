@@ -1,6 +1,10 @@
 "use strict";
 
 const { toApi } = require("../db/serialize");
+const { ValidationError } = require("../db/validation");
+const { toDate } = require("../db/coerce");
+
+const MAX_POLL_OPTIONS = 20;
 
 const USER_BRIEF = { select: { id: true, name: true, email: true } };
 
@@ -64,7 +68,61 @@ async function reactionsByMessage(prisma, messageIds) {
   return map;
 }
 
+/**
+ * Checks the free-form message fields that go straight into the database. Only plain strings
+ * are accepted, so a body such as { set: ... } can never be read as a Prisma write operator.
+ */
+function assertStrings(fields) {
+  for (const [field, value] of Object.entries(fields)) {
+    if (value !== undefined && value !== null && typeof value !== "string") {
+      throw new ValidationError([`${field} must be a string`]);
+    }
+  }
+}
+
+/** The request's calendarEvent as the two message columns. */
+function parseCalendar(calendarEvent) {
+  if (calendarEvent === undefined || calendarEvent === null) {
+    return { calendarDate: null, calendarTime: null };
+  }
+  if (typeof calendarEvent !== "object" || Array.isArray(calendarEvent)) {
+    throw new ValidationError(["calendarEvent must be an object"]);
+  }
+  assertStrings({ "calendarEvent.time": calendarEvent.time });
+  return {
+    calendarDate: calendarEvent.date ? toDate(calendarEvent.date) : null,
+    calendarTime: calendarEvent.time || null,
+  };
+}
+
+/** The request's poll as the question column and the nested option rows (or null). */
+function parsePoll(poll) {
+  if (poll === undefined || poll === null) return null;
+  if (typeof poll !== "object" || Array.isArray(poll)) {
+    throw new ValidationError(["poll must be an object"]);
+  }
+  assertStrings({ "poll.question": poll.question });
+  if (!poll.question || !poll.question.trim()) return null;
+  const options = Array.isArray(poll.options) ? poll.options : [];
+  if (options.length > MAX_POLL_OPTIONS) {
+    throw new ValidationError([
+      `poll can have at most ${MAX_POLL_OPTIONS} options`,
+    ]);
+  }
+  const create = options.map((option, position) => {
+    const text = typeof option === "string" ? option : option?.text;
+    if (typeof text !== "string" || !text.trim()) {
+      throw new ValidationError(["every poll option needs text"]);
+    }
+    return { text: text.trim(), position };
+  });
+  return { question: poll.question.trim(), create };
+}
+
 module.exports = {
+  assertStrings,
+  parseCalendar,
+  parsePoll,
   USER_BRIEF,
   MESSAGE_INCLUDE,
   REACTION_INCLUDE,

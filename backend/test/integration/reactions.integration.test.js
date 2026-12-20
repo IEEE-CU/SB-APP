@@ -41,11 +41,8 @@ const react = (key, messageId, body) =>
     body === undefined ? {} : { body },
   );
 const stored = (messageId) =>
-  withDatabase(target, (db, ObjectId) =>
-    db
-      .collection("reactions")
-      .find({ messageId: new ObjectId(messageId) })
-      .toArray(),
+  withDatabase(target, (prisma) =>
+    prisma.reaction.findMany({ where: { messageId } }),
   );
 const summary = (res) =>
   res.body.data.map((r) => `${r.userId.id}:${r.value}`).sort();
@@ -60,19 +57,18 @@ before(async () => {
   assert.equal(posted.status, 201, posted.text.slice(0, 160));
   channelMessageId = posted.body.data.id;
 
-  dmMessageId = await withDatabase(target, async (db, ObjectId) => {
-    const now = new Date();
-    const inserted = await db.collection("messages").insertOne({
-      body: `dm target ${RUN}`,
-      plainText: `dm target ${RUN}`,
-      authorId: new ObjectId(users.chairA.id),
-      societyId: new ObjectId(target.ready.fixtures.societies.A.id),
-      conversationId: new ObjectId(conversation.id),
-      parentMessageId: null,
-      createdAt: now,
-      updatedAt: now,
+  dmMessageId = await withDatabase(target, async (prisma) => {
+    const inserted = await prisma.message.create({
+      data: {
+        body: `dm target ${RUN}`,
+        plainText: `dm target ${RUN}`,
+        authorId: users.chairA.id,
+        societyId: target.ready.fixtures.societies.A.id,
+        conversationId: conversation.id,
+        parentMessageId: null,
+      },
     });
-    return String(inserted.insertedId);
+    return inserted.id;
   });
 });
 
