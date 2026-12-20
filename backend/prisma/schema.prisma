@@ -1,0 +1,1052 @@
+// PostgreSQL schema for the SB-APP backend (replaces the 32 Mongoose models).
+//
+// Conventions
+//  - Ids are UUIDs (@db.Uuid). The API still exposes them as the string `id`.
+//  - Money is numeric(14,2). The API serialiser converts it back to a JS number.
+//  - Embedded Mongo arrays became child tables (officeBearers, members, speakers,
+//    images, poll options/votes, assignees, blockers) so they can be constrained and indexed.
+//  - Delete behaviour is explicit on every relation (docs/postgres-migration-plan.md 4.6):
+//      Cascade  = the child is owned by the parent and means nothing without it
+//      SetNull  = optional pointer; keep the row, drop the link
+//      Restrict = history that must never vanish silently (finance, audit, authorship)
+//  - Constraints Prisma cannot express (partial unique indexes, CHECKs, Event.eventType
+//    values) live in the hand-written SQL of the first migration.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────── enums ─────────────
+
+enum SocietyType {
+  SOCIETY
+  COUNCIL
+  CHAPTER
+  AFFINITY_GROUP
+  BRANCH
+}
+
+enum TermStatus {
+  OPEN
+  TERM_CLOSING
+  ARCHIVED_TERM
+}
+
+enum RoleLevel {
+  super_admin
+  faculty_advisor
+  office_bearer
+  member
+}
+
+enum RoleScope {
+  global
+  society
+  student_branch
+  none
+}
+
+enum PermissionModule {
+  finance
+  events
+  projects
+  reports
+  community_hub
+  members
+  announcements
+  dashboard
+  settings
+  roles_access
+}
+
+enum PermissionAction {
+  view
+  create
+  edit
+  delete
+  approve
+  export
+  manage_settings
+}
+
+enum AccessLevel {
+  full
+  limited_own_scope
+  approval
+  none
+}
+
+enum AppointmentStatus {
+  pending
+  approved
+  ended
+}
+
+enum AnnouncementAudience {
+  ALL
+  LEADERSHIP
+  SOCIETY
+}
+
+enum CardStatus {
+  TODO
+  IN_PROGRESS
+  IN_REVIEW
+  DONE
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum CalendarStatus {
+  PROPOSED
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+}
+
+enum ChannelType {
+  chat
+  board
+}
+
+enum EventStatus {
+  DRAFT
+  PROPOSED
+  APPROVED
+  PUBLISHED
+  REGISTRATION_OPEN
+  ONGOING
+  COMPLETED
+  ARCHIVED
+  CANCELLED
+}
+
+enum RegistrationStatus {
+  REGISTERED
+  WAITLISTED
+  CANCELLED
+  ATTENDED
+}
+
+enum MilestoneStatus {
+  pending
+  in_progress
+  achieved
+}
+
+enum OpportunityBody {
+  GENERAL
+  WIE
+  AES
+  APS
+  CS
+  CIS
+  GRSS
+  SIGHT
+  MTTS
+  PELS
+  PES
+  RAS
+  VTS
+}
+
+enum ProjectCategory {
+  TECHNICAL_PROJECT
+  TRAVEL_GRANT
+  SCHOLARSHIP
+  AWARD
+}
+
+enum ProjectStatus {
+  PROPOSED
+  ONGOING
+  COMPLETED
+  CANCELLED
+  ANNOUNCED
+  AWARDED
+}
+
+enum ReportType {
+  financial
+  activity
+  general
+}
+
+enum ReportStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
+enum SnapshotStatus {
+  DRAFT
+  SUBMITTED
+  TREASURER_REVIEWED
+  COUNSELLOR_APPROVED
+  LOCKED
+}
+
+enum SprintStatus {
+  planned
+  active
+  completed
+}
+
+enum TaskStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+  ON_HOLD
+  CANCELLED
+}
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+// ───────────── identity and access ─────────────
+
+model User {
+  id                String    @id @default(uuid()) @db.Uuid
+  email             String    @unique
+  password          String
+  name              String
+  societyId         String?   @db.Uuid
+  avatarUrl         String    @default("")
+  passwordChangedAt DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  society Society? @relation("UserSociety", fields: [societyId], references: [id], onDelete: SetNull)
+
+  appointments           Appointment[]       @relation("AppointmentUser")
+  proposedAppointments   Appointment[]       @relation("AppointmentProposedBy")
+  approvedAppointments   Appointment[]       @relation("AppointmentApprovedBy")
+  announcements          Announcement[]
+  auditLogs              AuditLog[]
+  cardAssignments        BoardCardAssignee[]
+  communityMessages      CommunityMessage[]
+  conversationsAsOne     Conversation[]      @relation("ConversationUserOne")
+  conversationsAsTwo     Conversation[]      @relation("ConversationUserTwo")
+  registrations          EventRegistration[]
+  files                  File[]
+  messages               Message[]           @relation("MessageAuthor")
+  lastRepliedMessages    Message[]           @relation("MessageLastReplyAuthor")
+  pollVotes              PollVote[]
+  notes                  Note[]
+  notifications          Notification[]
+  projectReportsCreated  ProjectReport[]     @relation("ReportCreatedBy")
+  projectReportsApproved ProjectReport[]     @relation("ReportApprovedBy")
+  reactions              Reaction[]
+  snapshotsSubmitted     ReportSnapshot[]    @relation("SnapshotSubmittedBy")
+  snapshotsApproved      ReportSnapshot[]    @relation("SnapshotApprovedBy")
+  termsAsChair           SocietyTerm[]       @relation("TermChair")
+  termsAsTreasurer       SocietyTerm[]       @relation("TermTreasurer")
+  tasks                  Task[]
+  transactionsApproved   Transaction[]       @relation("TransactionApprovedBy")
+  transactionsCreated    Transaction[]       @relation("TransactionCreatedBy")
+  transactionsDecided    Transaction[]       @relation("TransactionDecidedBy")
+
+  @@map("users")
+}
+
+model Role {
+  id           String    @id @default(uuid()) @db.Uuid
+  name         String    @unique
+  displayName  String
+  level        RoleLevel
+  scope        RoleScope
+  description  String?
+  isSystemRole Boolean   @default(false)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  permissions  RolePermission[]
+  appointments Appointment[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String           @id @default(uuid()) @db.Uuid
+  module      PermissionModule
+  action      PermissionAction
+  // "<module>:<action>"; the migration adds a CHECK that keeps it consistent.
+  key         String           @unique
+  description String?
+
+  roles RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  id           String      @id @default(uuid()) @db.Uuid
+  roleId       String      @db.Uuid
+  permissionId String      @db.Uuid
+  accessLevel  AccessLevel
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model Appointment {
+  id           String            @id @default(uuid()) @db.Uuid
+  userId       String            @db.Uuid
+  roleId       String            @db.Uuid
+  // null only for branch-wide roles such as the Local Advisory Committee.
+  societyId    String?           @db.Uuid
+  termStart    DateTime          @default(now())
+  termEnd      DateTime?
+  status       AppointmentStatus @default(pending)
+  proposedById String            @db.Uuid
+  approvedById String?           @db.Uuid
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  user       User     @relation("AppointmentUser", fields: [userId], references: [id], onDelete: Restrict)
+  role       Role     @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  society    Society? @relation(fields: [societyId], references: [id], onDelete: Restrict)
+  proposedBy User     @relation("AppointmentProposedBy", fields: [proposedById], references: [id], onDelete: Restrict)
+  approvedBy User?    @relation("AppointmentApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  @@index([userId, status])
+  @@index([societyId, status])
+  @@map("appointments")
+}
+
+// ───────────── societies ─────────────
+
+model Society {
+  id                  String      @id @default(uuid()) @db.Uuid
+  name                String
+  description         String      @default("")
+  shortName           String      @unique
+  type                SocietyType @default(SOCIETY)
+  isActive            Boolean     @default(true)
+  budget              Decimal     @default(0) @db.Decimal(14, 2)
+  logoUrl             String?
+  advisorSignatureUrl String?
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+
+  officeBearers     OfficeBearer[]
+  members           SocietyMember[]
+  users             User[]             @relation("UserSociety")
+  terms             SocietyTerm[]
+  appointments      Appointment[]
+  announcements     Announcement[]
+  calendarEvents    CalendarEvent[]
+  channels          Channel[]
+  communityMessages CommunityMessage[]
+  conversations     Conversation[]
+  events            Event[]
+  messages          Message[]
+  milestones        Milestone[]
+  notes             Note[]
+  projects          Project[]
+  projectReports    ProjectReport[]
+  reportSnapshots   ReportSnapshot[]
+  sprints           Sprint[]
+  tasks             Task[]
+  transactions      Transaction[]
+
+  @@map("societies")
+}
+
+model OfficeBearer {
+  id        String   @id @default(uuid()) @db.Uuid
+  societyId String   @db.Uuid
+  name      String
+  position  String
+  email     String
+  phone     String   @default("")
+  termYear  Int
+  // Order in the society's list (replaces the array index of the embedded document).
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  society Society @relation(fields: [societyId], references: [id], onDelete: Cascade)
+
+  @@index([societyId, sortOrder])
+  @@map("office_bearers")
+}
+
+model SocietyMember {
+  id            String   @id @default(uuid()) @db.Uuid
+  societyId     String   @db.Uuid
+  ieeeId        String
+  name          String
+  email         String
+  contactNumber String   @default("")
+  grade         String
+  sortOrder     Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  society Society @relation(fields: [societyId], references: [id], onDelete: Cascade)
+
+  // One roster entry per IEEE id and society (the route used to check this, racily).
+  @@unique([societyId, ieeeId])
+  @@index([societyId, sortOrder])
+  @@map("society_members")
+}
+
+model SocietyTerm {
+  id                String     @id @default(uuid()) @db.Uuid
+  societyId         String     @db.Uuid
+  academicYear      String
+  chairId           String?    @db.Uuid
+  treasurerId       String?    @db.Uuid
+  allocatedBudget   Decimal    @default(0) @db.Decimal(14, 2)
+  openingBalance    Decimal    @default(0) @db.Decimal(14, 2)
+  closingBalance    Decimal    @default(0) @db.Decimal(14, 2)
+  status            TermStatus @default(OPEN)
+  reportsSubmitted  Boolean    @default(false)
+  balanceReconciled Boolean    @default(false)
+  assetsTransferred Boolean    @default(false)
+  handoverNotes     String     @default("")
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+
+  society   Society @relation(fields: [societyId], references: [id], onDelete: Restrict)
+  chair     User?   @relation("TermChair", fields: [chairId], references: [id], onDelete: SetNull)
+  treasurer User?   @relation("TermTreasurer", fields: [treasurerId], references: [id], onDelete: SetNull)
+
+  @@unique([societyId, academicYear])
+  @@map("society_terms")
+}
+
+model Institution {
+  // Singleton row; the migration adds a CHECK that pins the id.
+  id        String   @id @default("institution-settings")
+  name      String   @default("CHRIST (Deemed to be University)")
+  logoUrl   String   @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("institution")
+}
+
+// ───────────── communication ─────────────
+
+model Announcement {
+  id             String               @id @default(uuid()) @db.Uuid
+  societyId      String?              @db.Uuid
+  title          String
+  message        String
+  date           DateTime             @default(now())
+  senderName     String
+  createdById    String?              @db.Uuid
+  targetAudience AnnouncementAudience @default(ALL)
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  society   Society? @relation(fields: [societyId], references: [id], onDelete: Restrict)
+  createdBy User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([date(sort: Desc)])
+  @@index([targetAudience, societyId])
+  @@map("announcements")
+}
+
+model Channel {
+  id           String      @id @default(uuid()) @db.Uuid
+  name         String
+  societyId    String      @db.Uuid
+  icon         String      @default("💬")
+  categoryName String      @default("text channels")
+  type         ChannelType @default(chat)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  society  Society     @relation(fields: [societyId], references: [id], onDelete: Restrict)
+  messages Message[]
+  cards    BoardCard[]
+  notes    Note[]
+
+  @@unique([societyId, name])
+  @@map("channels")
+}
+
+model Conversation {
+  id        String   @id @default(uuid()) @db.Uuid
+  societyId String   @db.Uuid
+  userOneId String   @db.Uuid
+  userTwoId String   @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  society Society @relation(fields: [societyId], references: [id], onDelete: Restrict)
+  userOne User    @relation("ConversationUserOne", fields: [userOneId], references: [id], onDelete: Restrict)
+  userTwo User    @relation("ConversationUserTwo", fields: [userTwoId], references: [id], onDelete: Restrict)
+
+  messages Message[]
+
+  @@unique([societyId, userOneId, userTwoId])
+  @@map("conversations")
+}
+
+model Message {
+  id                String    @id @default(uuid()) @db.Uuid
+  body              String
+  plainText         String
+  imageUrl          String?
+  authorId          String    @db.Uuid
+  societyId         String    @db.Uuid
+  channelId         String?   @db.Uuid
+  conversationId    String?   @db.Uuid
+  parentMessageId   String?   @db.Uuid
+  replyCount        Int       @default(0)
+  lastReplyTime     DateTime?
+  lastReplyAuthorId String?   @db.Uuid
+  // calendarEvent subdocument
+  calendarDate      DateTime?
+  calendarTime      String?
+  // poll subdocument (options live in PollOption)
+  pollQuestion      String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  author          User          @relation("MessageAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  society         Society       @relation(fields: [societyId], references: [id], onDelete: Restrict)
+  channel         Channel?      @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  conversation    Conversation? @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  parent          Message?      @relation("MessageThread", fields: [parentMessageId], references: [id], onDelete: Cascade)
+  replies         Message[]     @relation("MessageThread")
+  lastReplyAuthor User?         @relation("MessageLastReplyAuthor", fields: [lastReplyAuthorId], references: [id], onDelete: SetNull)
+
+  pollOptions PollOption[]
+  reactions   Reaction[]
+
+  @@index([authorId])
+  @@index([societyId])
+  @@index([channelId])
+  @@index([conversationId])
+  @@index([parentMessageId])
+  @@index([societyId, parentMessageId])
+  @@index([channelId, parentMessageId])
+  @@map("messages")
+}
+
+model PollOption {
+  id        String @id @default(uuid()) @db.Uuid
+  messageId String @db.Uuid
+  text      String
+  position  Int    @default(0)
+
+  message Message    @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  votes   PollVote[]
+
+  @@index([messageId])
+  @@map("poll_options")
+}
+
+model PollVote {
+  optionId String @db.Uuid
+  userId   String @db.Uuid
+
+  option PollOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+  user   User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([optionId, userId])
+  @@index([userId])
+  @@map("poll_votes")
+}
+
+model Reaction {
+  id        String   @id @default(uuid()) @db.Uuid
+  messageId String   @db.Uuid
+  userId    String   @db.Uuid
+  value     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId, value])
+  @@map("reactions")
+}
+
+model CommunityMessage {
+  id        String   @id @default(uuid()) @db.Uuid
+  content   String
+  authorId  String   @db.Uuid
+  societyId String?  @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  author  User     @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  society Society? @relation(fields: [societyId], references: [id], onDelete: Restrict)
+
+  @@map("community_messages")
+}
+
+model Notification {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  title     String
+  message   String
+  type      String   @default("info")
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@map("notifications")
+}
+
+// ───────────── work management ─────────────
+
+model BoardCard {
+  id           String     @id @default(uuid()) @db.Uuid
+  title        String
+  description  String     @default("")
+  status       CardStatus @default(TODO)
+  priority     Priority   @default(MEDIUM)
+  order        Int        @default(0)
+  channelId    String     @db.Uuid
+  projectId    String?    @db.Uuid
+  dueDate      DateTime?
+  parentCardId String?    @db.Uuid
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  channel  Channel     @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  project  Project?    @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  parent   BoardCard?  @relation("CardParent", fields: [parentCardId], references: [id], onDelete: SetNull)
+  children BoardCard[] @relation("CardParent")
+
+  assignees BoardCardAssignee[]
+  blockedBy BoardCardBlocker[]  @relation("CardBlockedBy")
+  blocks    BoardCardBlocker[]  @relation("CardBlocks")
+
+  @@index([status])
+  @@index([channelId])
+  @@index([projectId])
+  @@index([channelId, status, order])
+  @@map("board_cards")
+}
+
+model BoardCardAssignee {
+  cardId String @db.Uuid
+  userId String @db.Uuid
+
+  card BoardCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  user User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([cardId, userId])
+  @@index([userId])
+  @@map("board_card_assignees")
+}
+
+model BoardCardBlocker {
+  cardId    String @db.Uuid
+  blockerId String @db.Uuid
+
+  card    BoardCard @relation("CardBlockedBy", fields: [cardId], references: [id], onDelete: Cascade)
+  blocker BoardCard @relation("CardBlocks", fields: [blockerId], references: [id], onDelete: Cascade)
+
+  @@id([cardId, blockerId])
+  @@index([blockerId])
+  @@map("board_card_blockers")
+}
+
+model Task {
+  id            String     @id @default(uuid()) @db.Uuid
+  title         String
+  description   String     @default("")
+  completed     Boolean    @default(false)
+  status        TaskStatus @default(NOT_STARTED)
+  dueDate       DateTime?
+  priority      Priority   @default(MEDIUM)
+  categoryName  String     @default("General")
+  categoryColor String     @default("#3b82f6")
+  userId        String     @db.Uuid
+  societyId     String     @db.Uuid
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  society Society @relation(fields: [societyId], references: [id], onDelete: Restrict)
+
+  blockedBy TaskBlocker[] @relation("TaskBlockedBy")
+  blocks    TaskBlocker[] @relation("TaskBlocks")
+
+  @@index([dueDate])
+  @@index([userId])
+  @@index([societyId])
+  @@index([userId, societyId, dueDate])
+  @@map("tasks")
+}
+
+model TaskBlocker {
+  taskId    String @db.Uuid
+  blockerId String @db.Uuid
+
+  task    Task @relation("TaskBlockedBy", fields: [taskId], references: [id], onDelete: Cascade)
+  blocker Task @relation("TaskBlocks", fields: [blockerId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, blockerId])
+  @@index([blockerId])
+  @@map("task_blockers")
+}
+
+model Milestone {
+  id          String          @id @default(uuid()) @db.Uuid
+  title       String
+  description String          @default("")
+  societyId   String          @db.Uuid
+  dueDate     DateTime
+  status      MilestoneStatus @default(pending)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  society Society @relation(fields: [societyId], references: [id], onDelete: Restrict)
+
+  @@index([societyId])
+  @@map("milestones")
+}
+
+model Sprint {
+  id              String       @id @default(uuid()) @db.Uuid
+  name            String
+  goal            String       @default("")
+  societyId       String       @db.Uuid
+  startDate       DateTime
+  endDate         DateTime
+  status          SprintStatus @default(planned)
+  totalPoints     Int          @default(0)
+  completedPoints Int          @default(0)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  society Society @relation(fields: [societyId], references: [id], onDelete: Restrict)
+
+  @@index([societyId])
+  @@map("sprints")
+}
+
+model Note {
+  id        String   @id @default(uuid()) @db.Uuid
+  title     String   @default("Untitled Note")
+  content   String   @default("")
+  societyId String   @db.Uuid
+  channelId String?  @db.Uuid
+  authorId  String   @db.Uuid
+  isPublic  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  society Society  @relation(fields: [societyId], references: [id], onDelete: Restrict)
+  channel Channel? @relation(fields: [channelId], references: [id], onDelete: SetNull)
+  author  User     @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([societyId])
+  @@map("notes")
+}
+
+// ───────────── events, calendar, projects ─────────────
+
+model CalendarEvent {
+  id          String         @id @default(uuid()) @db.Uuid
+  societyId   String         @db.Uuid
+  title       String
+  date        DateTime
+  time        String         @default("")
+  venue       String         @default("")
+  description String
+  status      CalendarStatus @default(PROPOSED)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  society Society @relation(fields: [societyId], references: [id], onDelete: Restrict)
+
+  @@index([societyId])
+  @@index([societyId, date])
+  @@index([date, status])
+  @@map("calendar_events")
+}
+
+model Event {
+  id                   String      @id @default(uuid()) @db.Uuid
+  societyId            String      @db.Uuid
+  title                String
+  date                 DateTime
+  time                 String      @default("")
+  venue                String      @default("")
+  // Workshop | Seminar | Conference | Competition | Field Trip | Outreach | Social Event | Other
+  // Kept as text because the values contain spaces; the migration adds a CHECK.
+  eventType            String
+  status               EventStatus @default(DRAFT)
+  participants         Int
+  description          String
+  outcome              String      @default("")
+  participantType      String      @default("")
+  highlights           String      @default("")
+  takeaways            String      @default("")
+  followUpPlan         String      @default("")
+  organizerName        String      @default("")
+  organizerDesignation String      @default("")
+  collaboration        String      @default("")
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
+
+  society Society @relation(fields: [societyId], references: [id], onDelete: Restrict)
+
+  speakers      EventSpeaker[]
+  images        EventImage[]
+  registrations EventRegistration[]
+
+  @@index([societyId])
+  @@index([societyId, date(sort: Desc)])
+  @@map("events")
+}
+
+model EventSpeaker {
+  id                String @id @default(uuid()) @db.Uuid
+  eventId           String @db.Uuid
+  name              String
+  designation       String
+  organization      String
+  presentationTitle String
+  profileText       String @default("")
+  position          Int    @default(0)
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([eventId])
+  @@map("event_speakers")
+}
+
+model EventImage {
+  id       String @id @default(uuid()) @db.Uuid
+  eventId  String @db.Uuid
+  url      String
+  position Int    @default(0)
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([eventId])
+  @@map("event_images")
+}
+
+model EventRegistration {
+  id           String             @id @default(uuid()) @db.Uuid
+  eventId      String             @db.Uuid
+  userId       String             @db.Uuid
+  status       RegistrationStatus @default(REGISTERED)
+  registeredAt DateTime           @default(now())
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
+  @@index([userId])
+  @@map("event_registrations")
+}
+
+model Project {
+  id               String          @id @default(uuid()) @db.Uuid
+  societyId        String          @db.Uuid
+  title            String
+  category         ProjectCategory
+  sanctioningBody  String
+  amountSanctioned Decimal         @db.Decimal(14, 2)
+  startDate        DateTime
+  status           ProjectStatus   @default(PROPOSED)
+  description      String
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  society Society @relation(fields: [societyId], references: [id], onDelete: Restrict)
+
+  reports ProjectReport[]
+  cards   BoardCard[]
+
+  @@index([societyId])
+  @@index([societyId, status])
+  @@map("projects")
+}
+
+model ProjectReport {
+  id                String       @id @default(uuid()) @db.Uuid
+  societyId         String       @db.Uuid
+  projectId         String?      @db.Uuid
+  title             String
+  description       String
+  type              ReportType   @default(general)
+  outcome           String       @default("")
+  participants      Int          @default(0)
+  highlights        String       @default("")
+  takeaways         String       @default("")
+  followUpPlan      String       @default("")
+  beneficiaries     Int          @default(0)
+  actualAmountSpent Decimal      @default(0) @db.Decimal(14, 2)
+  status            ReportStatus @default(DRAFT)
+  createdById       String?      @db.Uuid
+  approvedById      String?      @db.Uuid
+  approvedAt        DateTime?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  society    Society  @relation(fields: [societyId], references: [id], onDelete: Restrict)
+  project    Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  createdBy  User?    @relation("ReportCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  approvedBy User?    @relation("ReportApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  images ProjectReportImage[]
+
+  @@index([societyId])
+  @@index([societyId, status])
+  @@index([projectId])
+  @@map("project_reports")
+}
+
+model ProjectReportImage {
+  id       String @id @default(uuid()) @db.Uuid
+  reportId String @db.Uuid
+  url      String
+  position Int    @default(0)
+
+  report ProjectReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@index([reportId])
+  @@map("project_report_images")
+}
+
+model ReportSnapshot {
+  id            String         @id @default(uuid()) @db.Uuid
+  title         String
+  societyId     String         @db.Uuid
+  academicYear  String
+  // Frozen JSON (budget, transactions, balance). Genuinely schemaless, so jsonb.
+  snapshotData  Json
+  submittedById String         @db.Uuid
+  status        SnapshotStatus @default(DRAFT)
+  approvedById  String?        @db.Uuid
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  society     Society @relation(fields: [societyId], references: [id], onDelete: Restrict)
+  submittedBy User    @relation("SnapshotSubmittedBy", fields: [submittedById], references: [id], onDelete: Restrict)
+  approvedBy  User?   @relation("SnapshotApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  @@index([societyId])
+  @@map("report_snapshots")
+}
+
+// ───────────── finance ─────────────
+
+model Transaction {
+  id             String          @id @default(uuid()) @db.Uuid
+  societyId      String          @db.Uuid
+  type           TransactionType
+  amount         Decimal         @db.Decimal(14, 2)
+  category       String
+  description    String
+  date           DateTime        @default(now())
+  approvedById   String?         @db.Uuid
+  approvalStatus ApprovalStatus  @default(APPROVED)
+  attachmentUrl  String?
+  notes          String?
+  createdById    String?         @db.Uuid
+  decidedById    String?         @db.Uuid
+  decidedAt      DateTime?
+  reversalOfId   String?         @db.Uuid
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  society    Society       @relation(fields: [societyId], references: [id], onDelete: Restrict)
+  approvedBy User?         @relation("TransactionApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  createdBy  User?         @relation("TransactionCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  decidedBy  User?         @relation("TransactionDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+  reversalOf Transaction?  @relation("TransactionReversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
+  reversals  Transaction[] @relation("TransactionReversal")
+
+  @@index([societyId])
+  @@index([societyId, date(sort: Desc)])
+  @@index([societyId, type])
+  @@index([type, category])
+  @@index([approvalStatus])
+  @@index([createdById])
+  @@map("transactions")
+}
+
+// ───────────── misc ─────────────
+
+model AuditLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String?  @db.Uuid
+  action    String
+  module    String
+  details   Json     @default("{}")
+  ipAddress String   @default("")
+  userAgent String   @default("")
+  createdAt DateTime @default(now())
+
+  // The log outlives the user: removing a user must not erase their trail.
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt(sort: Desc)])
+  @@index([userId])
+  @@map("audit_logs")
+}
+
+model File {
+  id           String   @id @default(uuid()) @db.Uuid
+  filename     String
+  originalName String
+  mimeType     String
+  size         Int
+  url          String
+  uploadedById String   @db.Uuid
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  uploadedBy User @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  @@map("files")
+}
+
+model Opportunity {
+  id        String          @id @default(uuid()) @db.Uuid
+  society   OpportunityBody
+  title     String
+  link      String
+  sourceUrl String
+  scrapedAt DateTime        @default(now())
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  @@unique([society, link])
+  @@index([society])
+  @@map("opportunities")
+}

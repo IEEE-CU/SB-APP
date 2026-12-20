@@ -1,8 +1,12 @@
 const axios = require("axios");
 const cheerio = require("cheerio");
-const Opportunity = require("../models/Opportunity");
+const { prisma } = require("../config/prisma");
 const sources = require("../config/opportunitySources");
-const { safeWebUrl, isSafeWebUrl, createSafeFetchOptions } = require("../utils/urlSafety");
+const {
+  safeWebUrl,
+  isSafeWebUrl,
+  createSafeFetchOptions,
+} = require("../utils/urlSafety");
 
 // AUD-030: everything the scraper fetches goes through these options - the first URL and
 // every redirect hop must be a public http(s) address, and the address actually connected
@@ -135,26 +139,34 @@ async function scrapeAllSocieties(options) {
       // eslint-disable-next-line no-await-in-loop
       await Promise.all(
         result.items.map((item) =>
-          Opportunity.findOneAndUpdate(
-            { society: result.society, link: item.link },
-            {
+          prisma.opportunity.upsert({
+            where: {
+              society_link: { society: result.society, link: item.link },
+            },
+            create: {
               society: result.society,
               title: item.title,
               link: item.link,
               sourceUrl: result.sourceUrl,
               scrapedAt: new Date(),
             },
-            { upsert: true, new: true, runValidators: true },
-          ),
+            update: {
+              title: item.title,
+              sourceUrl: result.sourceUrl,
+              scrapedAt: new Date(),
+            },
+          }),
         ),
       );
 
       // Drop listings the society page no longer shows. Only done on a
       // successful, non-empty scrape so a failure or broken selector never
       // wipes valid listings.
-      await Opportunity.deleteMany({
-        society: result.society,
-        link: { $nin: result.items.map((item) => item.link) },
+      await prisma.opportunity.deleteMany({
+        where: {
+          society: result.society,
+          link: { notIn: result.items.map((item) => item.link) },
+        },
       });
     }
   }

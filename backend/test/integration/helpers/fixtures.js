@@ -7,14 +7,14 @@
  * values that only ever exist inside the harness's in-memory database; they
  * are never printed and never written to the readiness file.
  *
- * This module has no top-level dependency on mongoose or the application, so
+ * This module has no top-level dependency on Prisma or the application, so
  * the launcher process can load the constants without touching either.
  */
 
 const HARNESS_HOST = "127.0.0.1";
 const HARNESS_PORT = 5057;
-const HARNESS_DB_NAME = "sbapp_integration";
-const MONGOD_VERSION = "7.0.24";
+// The database name is generated per run (sbapp_it_<hex>); see scripts/lib/test-db.js.
+const HARNESS_DB_NAME_PATTERN = /^sbapp_it_[0-9a-f]{12}$/;
 
 // Test-only values (not used by any other configuration).
 const TEST_JWT_SECRET =
@@ -139,61 +139,68 @@ const members = (label) => [
  * users with society-scoped RBAC roles, the permission matrix they depend on,
  * one project report and one channel per society, and one conversation.
  *
- * @param {object} models - { User, Society, Role, Permission, RolePermission,
- *   UserRole, Channel, Conversation, ProjectReport }
+ * @param {object} prisma - the application's Prisma client (config/prisma.js)
  * @returns {Promise<object>} Identifiers only (no credentials).
  */
-async function createFixtures(models) {
-  const {
-    User,
-    Society,
-    Role,
-    Permission,
-    RolePermission,
-    Appointment,
-    Channel,
-    Conversation,
-    ProjectReport,
-  } = models;
+async function createFixtures(prisma) {
+  // Loaded here so the launcher process can import the constants without the app.
+  const { createUser } = require("../../../src/services/users");
 
-  // Societies
+  // Societies, with their office bearers and members as child rows.
   const societies = {};
   for (const [key, def] of Object.entries(SOCIETIES)) {
-    societies[key] = await Society.create({
-      name: def.name,
-      shortName: def.shortName,
-      description: `${def.name} (integration fixture)`,
-      type: "SOCIETY",
-      budget: 1000,
-      officeBearers: officeBearers(def.shortName),
-      members: members(def.shortName),
+    societies[key] = await prisma.society.create({
+      data: {
+        name: def.name,
+        shortName: def.shortName,
+        description: `${def.name} (integration fixture)`,
+        type: "SOCIETY",
+        budget: 1000,
+        officeBearers: {
+          create: officeBearers(def.shortName).map((o, i) => ({
+            ...o,
+            sortOrder: i,
+          })),
+        },
+        members: {
+          create: members(def.shortName).map((m, i) => ({
+            ...m,
+            sortOrder: i,
+          })),
+        },
+      },
     });
   }
 
   // RBAC: roles, permissions, role-permissions
   const roles = {};
   for (const def of ROLES) {
-    roles[def.name] = await Role.create({
-      ...def,
-      description: "Integration harness fixture role",
-      isSystemRole: false,
+    roles[def.name] = await prisma.role.create({
+      data: {
+        ...def,
+        description: "Integration harness fixture role",
+        isSystemRole: false,
+      },
     });
   }
 
   const permissions = {};
   for (const module of PERMISSION_MODULES) {
     for (const action of PERMISSION_ACTIONS) {
-      const doc = await Permission.create({ module, action });
-      permissions[`${module}:${action}`] = doc;
+      permissions[`${module}:${action}`] = await prisma.permission.create({
+        data: { module, action, key: `${module}:${action}` },
+      });
     }
   }
 
   const grant = async (roleName, keys) => {
     for (const key of keys) {
-      await RolePermission.create({
-        role: roles[roleName]._id,
-        permission: permissions[key]._id,
-        accessLevel: "limited_own_scope",
+      await prisma.rolePermission.create({
+        data: {
+          roleId: roles[roleName].id,
+          permissionId: permissions[key].id,
+          accessLevel: "limited_own_scope",
+        },
       });
     }
   };
@@ -203,22 +210,24 @@ async function createFixtures(models) {
   // Users + their RBAC appointment
   const users = {};
   for (const [key, def] of Object.entries(USERS)) {
-    users[key] = await User.create({
+    users[key] = await createUser({
       email: def.email,
       password: TEST_PASSWORD,
       name: def.name,
-      societyId: def.society ? societies[def.society]._id : null,
+      societyId: def.society ? societies[def.society].id : null,
     });
   }
   for (const [key, def] of Object.entries(USERS)) {
     if (!def.roleName) continue;
-    await Appointment.create({
-      user: users[key]._id,
-      role: roles[def.roleName]._id,
-      society: def.society ? societies[def.society]._id : null,
-      status: "approved",
-      proposedBy: users.admin._id,
-      approvedBy: users.admin._id,
+    await prisma.appointment.create({
+      data: {
+        userId: users[key].id,
+        roleId: roles[def.roleName].id,
+        societyId: def.society ? societies[def.society].id : null,
+        status: "approved",
+        proposedById: users.admin.id,
+        approvedById: users.admin.id,
+      },
     });
   }
 
@@ -226,62 +235,57 @@ async function createFixtures(models) {
   const channels = {};
   const reports = {};
   for (const key of Object.keys(SOCIETIES)) {
-    channels[key] = await Channel.create({
-      name: "general",
-      societyId: societies[key]._id,
-      type: "chat",
+    channels[key] = await prisma.channel.create({
+      data: { name: "general", societyId: societies[key].id, type: "chat" },
     });
-    reports[key] = await ProjectReport.create({
-      societyId: societies[key]._id,
-      title: `Society ${key} integration report`,
-      description: "Fixture report used by authorization tests",
-      type: "general",
-      status: "SUBMITTED",
+    reports[key] = await prisma.projectReport.create({
+      data: {
+        societyId: societies[key].id,
+        title: `Society ${key} integration report`,
+        description: "Fixture report used by authorization tests",
+        type: "general",
+        status: "SUBMITTED",
+      },
     });
   }
 
   // A direct conversation between chair A and member A (same society)
-  const [first, second] = [users.chairA._id, users.memberA._id].sort((a, b) =>
-    String(a) < String(b) ? -1 : 1,
-  );
-  const conversation = await Conversation.create({
-    societyId: societies.A._id,
-    userOneId: first,
-    userTwoId: second,
+  const [first, second] = [users.chairA.id, users.memberA.id].sort();
+  const conversation = await prisma.conversation.create({
+    data: {
+      societyId: societies.A.id,
+      userOneId: first,
+      userTwoId: second,
+    },
   });
 
-  const id = (doc) => String(doc._id);
   return {
     societies: Object.fromEntries(
       Object.entries(societies).map(([k, v]) => [
         k,
-        { id: id(v), name: v.name },
+        { id: v.id, name: v.name },
       ]),
     ),
     users: Object.fromEntries(
       Object.entries(users).map(([k, v]) => [
         k,
-        { id: id(v), email: USERS[k].email },
+        { id: v.id, email: USERS[k].email },
       ]),
     ),
     channels: Object.fromEntries(
-      Object.entries(channels).map(([k, v]) => [
-        k,
-        { id: id(v), name: v.name },
-      ]),
+      Object.entries(channels).map(([k, v]) => [k, { id: v.id, name: v.name }]),
     ),
     reports: Object.fromEntries(
-      Object.entries(reports).map(([k, v]) => [k, { id: id(v) }]),
+      Object.entries(reports).map(([k, v]) => [k, { id: v.id }]),
     ),
-    conversation: { id: id(conversation) },
+    conversation: { id: conversation.id },
   };
 }
 
 module.exports = {
   HARNESS_HOST,
   HARNESS_PORT,
-  HARNESS_DB_NAME,
-  MONGOD_VERSION,
+  HARNESS_DB_NAME_PATTERN,
   TEST_JWT_SECRET,
   TEST_PASSWORD,
   USERS,
