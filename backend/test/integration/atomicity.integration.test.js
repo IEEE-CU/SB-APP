@@ -116,6 +116,9 @@ before(async () => {
     for (const action of ["view", "create", "edit", "delete", "approve"]) {
       await ensurePermission(prisma, `finance:${action}`);
     }
+    // Created before any request is made: the permission resolver caches each user's set briefly.
+    await ensurePermission(prisma, "roles_access:create");
+    await ensurePermission(prisma, "events:export");
   });
   const mk = async () => {
     const res = await admin("POST", "/transactions", {
@@ -266,7 +269,6 @@ describe("RBAC: role and permission changes commit together with their audit row
   });
 
   test("creating a role", async () => {
-    await db((p) => ensurePermission(p, "roles_access:create"));
     const name = `atomic-role-${RUN}`;
     await assertAtomic({
       action: "role_created",
@@ -282,7 +284,6 @@ describe("RBAC: role and permission changes commit together with their audit row
   });
 
   test("changing the permission matrix", async () => {
-    await db((p) => ensurePermission(p, "events:export"));
     const readLevel = () =>
       db(async (p) => {
         const role = await p.role.findUnique({
