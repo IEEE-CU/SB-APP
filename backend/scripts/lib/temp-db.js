@@ -1,0 +1,36 @@
+"use strict";
+
+// Starts a disposable PostgreSQL database (cloned from the migrated template, see
+// ./test-db.js), points DATABASE_URL at it and authorizes exactly that loopback
+// target for the destructive scripts. The caller owns it: call stop() when done.
+// Replaces the former in-memory MongoDB servers used by the dev/test runners.
+const { createTestDatabase, dropTestDatabase } = require("./test-db");
+const { registerEphemeralTarget } = require("../../src/utils/dbSafety");
+
+async function startTempDatabase() {
+  const db = await createTestDatabase();
+  process.env.DATABASE_URL = db.url;
+  registerEphemeralTarget(db.url);
+
+  let stopped = false;
+  async function stop() {
+    if (stopped) return;
+    stopped = true;
+    try {
+      await require("../../src/config/prisma").disconnectDB();
+    } catch {
+      /* already closed */
+    }
+    await dropTestDatabase(db.name);
+  }
+
+  // Ctrl+C / kill must not leak the database.
+  for (const signal of ["SIGINT", "SIGTERM"]) {
+    process.once(signal, () => {
+      stop().finally(() => process.exit(0));
+    });
+  }
+  return { ...db, stop };
+}
+
+module.exports = { startTempDatabase };

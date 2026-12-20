@@ -4,14 +4,14 @@
 /**
  * Checks that docs/rbac-matrix.json matches what the seed actually grants.
  *
- * Starts a throwaway in-memory MongoDB, runs src/scripts/seed.js against it, then compares each
+ * Creates a disposable PostgreSQL database (see scripts/lib/temp-db.js), runs src/scripts/seed.js against it, then compares each
  * role's `<module>:view` accessLevel (missing grant = "none") with the matrix document. Reads the
  * database directly, so there is no HTTP and no access-check rate limit. Nothing persistent is
  * touched. Exit code 0 = in sync, 1 = mismatch or failure.
  *
  *   node scripts/verify-rbac-seed.js
  *
- * Uses MONGOMS_VERSION from the environment if set (CI pins 7.0.24).
+ * Needs the dev Postgres reachable (TEST_DATABASE_ADMIN_URL or the docker-compose default).
  */
 
 const path = require("path");
@@ -23,28 +23,11 @@ const BACKEND = path.join(__dirname, "..");
 const matrix = require(path.join(BACKEND, "..", "docs", "rbac-matrix.json"));
 
 async function main() {
-  const { MongoMemoryServer } = require("mongodb-memory-server");
-  // Same pinned version and cache dir as the integration harness and CI's cache step, so this
-  // never triggers a fresh mongod download when the cached binary is present.
-  const { MONGOD_VERSION } = require(
-    path.join(BACKEND, "test", "integration", "helpers", "fixtures"),
+  const { startTempDatabase } = require(
+    path.join(BACKEND, "scripts", "lib", "temp-db"),
   );
-  const downloadDir = path.join(
-    require("os").homedir(),
-    ".cache",
-    "mongodb-binaries",
-  );
-  const mongoServer = await MongoMemoryServer.create({
-    binary: { version: MONGOD_VERSION, downloadDir },
-  });
-  const uri = mongoServer.getUri();
-  process.env.MONGODB_URI = uri;
-  require(
-    path.join(BACKEND, "src", "utils", "dbSafety"),
-  ).registerEphemeralTarget(uri);
-  const mongoose = require("mongoose");
+  const db = await startTempDatabase();
   try {
-    await mongoose.connect(uri);
     const log = console.log;
     console.log = () => {};
     try {
@@ -53,20 +36,20 @@ async function main() {
       console.log = log;
     }
 
-    const db = mongoose.connection.db;
-    const roles = await db.collection("roles").find({}).toArray();
-    const perms = await db
-      .collection("permissions")
-      .find({ action: "view" })
-      .toArray();
-    const grants = await db.collection("rolepermissions").find({}).toArray();
-    const moduleByPerm = new Map(perms.map((p) => [String(p._id), p.module]));
-    const nameByRole = new Map(roles.map((r) => [String(r._id), r.name]));
+    const { getPrisma } = require(
+      path.join(BACKEND, "src", "config", "prisma"),
+    );
+    const prisma = getPrisma();
+    const roles = await prisma.role.findMany();
+    const grants = await prisma.rolePermission.findMany({
+      where: { permission: { action: "view" } },
+      include: { permission: true },
+    });
+    const nameByRole = new Map(roles.map((r) => [r.id, r.name]));
     const actual = Object.fromEntries(roles.map((r) => [r.name, {}]));
     for (const g of grants) {
-      const roleName = nameByRole.get(String(g.role));
-      const mod = moduleByPerm.get(String(g.permission));
-      if (roleName && mod) actual[roleName][mod] = g.accessLevel;
+      const roleName = nameByRole.get(g.roleId);
+      if (roleName) actual[roleName][g.permission.module] = g.accessLevel;
     }
 
     const problems = [];
@@ -98,8 +81,7 @@ async function main() {
     );
     return 0;
   } finally {
-    await mongoose.disconnect().catch(() => {});
-    await mongoServer.stop().catch(() => {});
+    await db.stop().catch(() => {});
   }
 }
 

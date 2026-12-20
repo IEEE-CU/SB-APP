@@ -23,10 +23,11 @@ const testConnection = async () => {
 
     await disconnectDB();
     console.log("📡 Connection closed. Test successful!");
-    process.exit(0);
+    if (require.main === module) process.exit(0);
   } catch (err) {
     console.error("❌ Connection test failed:", err);
-    process.exit(1);
+    if (require.main === module) process.exit(1);
+    throw err;
   }
 };
 
