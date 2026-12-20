@@ -44,7 +44,9 @@ function transactionToApi(row) {
   if (createdById) out.createdBy = createdById;
   if (decidedById) out.decidedBy = decidedById;
   if (reversalOfId) out.reversalOf = reversalOfId;
-  for (const field of OPTIONAL) delete out[field];
+  for (const field of OPTIONAL) {
+    if (out[field] === null || out[field] === undefined) delete out[field];
+  }
   return out;
 }
 

@@ -46,8 +46,9 @@ async function logAudit({
   try {
     const actorIsId = Boolean(user) && isValidId(user);
     const details = { route, method, result, reason, metadata };
-    // An actor that is not a valid id is kept as text, not lost.
-    if (user && !actorIsId) details.actor = String(user).slice(0, 100);
+    // The actor is always kept as text too: userId is set to null when the user is deleted,
+    // and the trail must still say who acted.
+    if (user) details.actor = String(user).slice(0, 100);
 
     const auditEntry = await (tx || prisma).auditLog.create({
       data: {

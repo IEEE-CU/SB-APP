@@ -1,3 +1,4 @@
+import "dotenv/config";
 import { defineConfig } from "prisma/config";
 
 // DATABASE_URL comes from the environment (backend/.env locally, compose or CI elsewhere).

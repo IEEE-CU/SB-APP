@@ -40,8 +40,9 @@ function messageToApi(row, reactions = []) {
     ...rest
   } = row;
   const out = { ...toApi(rest), authorId: author || authorId, reactions };
-  if (calendarDate)
+  if (calendarDate || calendarTime) {
     out.calendarEvent = { date: calendarDate, time: calendarTime };
+  }
   if (pollQuestion) {
     out.poll = {
       question: pollQuestion,
@@ -90,7 +91,12 @@ function parseCalendar(calendarEvent) {
   }
   assertStrings({ "calendarEvent.time": calendarEvent.time });
   return {
-    calendarDate: calendarEvent.date ? toDate(calendarEvent.date) : null,
+    calendarDate:
+      calendarEvent.date === undefined ||
+      calendarEvent.date === null ||
+      calendarEvent.date === ""
+        ? null
+        : toDate(calendarEvent.date),
     calendarTime: calendarEvent.time || null,
   };
 }

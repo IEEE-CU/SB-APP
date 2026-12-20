@@ -103,6 +103,34 @@ function parseDatabaseUrl(url) {
     );
   }
 
+  // These query parameters change where the driver connects, so the authority part alone would
+  // not describe the real target (postgresql://localhost/x?host=db.example.com). Refuse them.
+  if (match[5]) {
+    const TARGET_PARAMS = new Set([
+      "host",
+      "hostaddr",
+      "port",
+      "dbname",
+      "database",
+      "service",
+      "servicefile",
+    ]);
+    for (const pair of match[5].split("&")) {
+      let key = pair.split("=")[0];
+      try {
+        key = decodeURIComponent(key);
+      } catch {
+        /* keep raw key */
+      }
+      if (TARGET_PARAMS.has(key.trim().toLowerCase())) {
+        refuse(
+          "MALFORMED_URI",
+          "The configured database URL overrides its host or database in the query string. Refusing to proceed.",
+        );
+      }
+    }
+  }
+
   const hosts = match[3]
     .split(",")
     .map((h) => h.trim())

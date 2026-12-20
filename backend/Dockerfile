@@ -7,7 +7,10 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY backend/package.json backend/
 COPY frontend/package.json frontend/
-RUN npm ci -w backend --omit=dev --ignore-scripts
+# The Prisma CLI is a devDependency: install everything, generate the client, then prune.
+RUN npm ci -w backend --ignore-scripts \
+ && npx prisma generate --schema backend/prisma/schema.prisma \
+ && npm prune --omit=dev -w backend
 COPY backend/ backend/
 RUN mkdir -p /app/backups && chown -R node:node /app
 USER node

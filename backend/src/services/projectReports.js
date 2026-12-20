@@ -22,6 +22,8 @@ function reportToApi(row) {
   } = row;
   return {
     ...toApi(rest),
+    // The old API returned the description under both names.
+    content: rest.description,
     societyId: society || societyId,
     projectId: project || projectId || null,
     images: (images || []).map((image) => image.url),

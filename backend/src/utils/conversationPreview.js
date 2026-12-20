@@ -1,5 +1,6 @@
 "use strict";
 
+const { Prisma } = require("@prisma/client");
 const { prisma } = require("../config/prisma");
 
 const PREVIEW_MAX_LENGTH = 200;
@@ -74,23 +75,16 @@ function conversationToApi(conversation) {
  */
 async function withLastMessages(conversations) {
   if (!conversations.length) return [];
-  const latest = await prisma.message.findMany({
-    where: {
-      conversationId: { in: conversations.map((c) => c.id) },
-      parentMessageId: null,
-    },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    distinct: ["conversationId"],
-    select: {
-      id: true,
-      conversationId: true,
-      authorId: true,
-      body: true,
-      plainText: true,
-      createdAt: true,
-      updatedAt: true,
-    },
-  });
+  // DISTINCT ON keeps one row per conversation in the database. Prisma's own `distinct` would
+  // read every message of every listed conversation and filter in memory.
+  const ids = conversations.map((c) => c.id);
+  const latest = await prisma.$queryRaw(Prisma.sql`
+    SELECT DISTINCT ON ("conversationId")
+      "id", "conversationId", "authorId", "body", "plainText", "createdAt", "updatedAt"
+    FROM "messages"
+    WHERE "conversationId" = ANY(${ids}::uuid[]) AND "parentMessageId" IS NULL
+    ORDER BY "conversationId", "createdAt" DESC, "id" DESC
+  `);
   const byConversation = new Map(
     latest.map((message) => [message.conversationId, message]),
   );
