@@ -1,5 +1,5 @@
 /**
- * Clears the main application collections.
+ * Clears the main application tables.
  *
  * DESTRUCTIVE. Importing this module does nothing; the wipe only runs when the
  * file is executed directly (`node src/scripts/clearData.js`) or when
@@ -8,52 +8,59 @@
  * authorized (see utils/dbSafety.js).
  */
 require("dotenv").config();
-const mongoose = require("mongoose");
+const { getPrisma, disconnectDB } = require("../config/prisma");
 const {
   assertDestructiveTargetAllowed,
   assertConnectedToValidatedTarget,
 } = require("../utils/dbSafety");
 
-const COLLECTION_LABELS = [
-  ["User", "Users"],
-  ["Society", "Societies"],
-  ["Transaction", "Transactions"],
-  ["Event", "Events"],
-  ["Project", "Projects"],
-  ["CalendarEvent", "CalendarEvents"],
-  ["Announcement", "Announcements"],
+// CASCADE also clears every table that references these (tasks, messages, ...).
+const TABLES = [
+  ["users", "Users"],
+  ["societies", "Societies"],
+  ["transactions", "Transactions"],
+  ["events", "Events"],
+  ["projects", "Projects"],
+  ["calendar_events", "CalendarEvents"],
+  ["announcements", "Announcements"],
 ];
 
 async function clearAllData({ env = process.env } = {}) {
-  // Validate and authorize BEFORE connecting or touching any collection.
+  // Validate and authorize BEFORE connecting or touching any table.
   const target = assertDestructiveTargetAllowed({
     operation: "clearData",
     env,
   });
 
-  const models = require("../models");
-
+  const prisma = getPrisma();
   try {
-    await mongoose.connect(env.MONGODB_URI);
-    assertConnectedToValidatedTarget(target, mongoose.connection.name);
-    console.log(`Connected to database "${mongoose.connection.name}"`);
+    const [{ name }] =
+      await prisma.$queryRaw`SELECT current_database() AS name`;
+    assertConnectedToValidatedTarget(target, name);
+    console.log(`Connected to database "${name}"`);
 
-    console.log("\nClearing all collections...\n");
-
-    const results = await Promise.all(
-      COLLECTION_LABELS.map(([modelName]) => models[modelName].deleteMany({})),
-    );
-
-    results.forEach((result, index) => {
-      console.log(
-        `✅ ${COLLECTION_LABELS[index][1]}: ${result.deletedCount} documents deleted`,
+    console.log("\nClearing all tables...\n");
+    const counts = [];
+    await prisma.$transaction(async (tx) => {
+      for (const [table] of TABLES) {
+        const rows = await tx.$queryRawUnsafe(
+          `SELECT count(*)::int AS n FROM "${table}"`,
+        );
+        counts.push(rows[0].n);
+      }
+      await tx.$executeRawUnsafe(
+        `TRUNCATE TABLE ${TABLES.map(([t]) => `"${t}"`).join(", ")} RESTART IDENTITY CASCADE`,
       );
     });
 
+    counts.forEach((n, i) => {
+      console.log(`✅ ${TABLES[i][1]}: ${n} rows deleted`);
+    });
+
     console.log("\n✅ All data cleared successfully!");
-    return results;
+    return counts;
   } finally {
-    await mongoose.connection.close();
+    await disconnectDB();
     console.log("\nDatabase connection closed.");
   }
 }
