@@ -34,4 +34,16 @@ async function lockTransaction(tx, transactionId) {
   await tx.$queryRaw`SELECT id FROM transactions WHERE id = ${transactionId}::uuid FOR UPDATE`;
 }
 
-module.exports = { lockUser, lockEvent, lockSociety, lockTransaction };
+/** SELECT ... FOR UPDATE on one channel row (serialises card ordering on a board). */
+async function lockChannel(tx, channelId) {
+  assertId(channelId);
+  await tx.$queryRaw`SELECT id FROM channels WHERE id = ${channelId}::uuid FOR UPDATE`;
+}
+
+module.exports = {
+  lockUser,
+  lockEvent,
+  lockSociety,
+  lockTransaction,
+  lockChannel,
+};
