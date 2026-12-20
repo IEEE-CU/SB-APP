@@ -1,5 +1,6 @@
 const { resolvePermissions } = require("../services/resolvePermissions");
 const { logAudit } = require("../services/auditLogger");
+const { NO_SOCIETY } = require("../utils/societyScope");
 
 // Access levels (RolePermission.accessLevel) that grant the permission key
 // being checked. "none" and anything unrecognized do not grant access.
@@ -228,7 +229,7 @@ const attachScope = (fieldName = "society") => {
         // the appointment names one.
         req.scopeFilter = { [fieldName]: userScope.societyId };
       } else {
-        req.scopeFilter = { [fieldName]: "000000000000000000000000" };
+        req.scopeFilter = { [fieldName]: NO_SOCIETY };
       }
 
       next();
