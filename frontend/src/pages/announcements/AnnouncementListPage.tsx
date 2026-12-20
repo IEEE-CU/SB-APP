@@ -38,6 +38,7 @@ export default function AnnouncementListPage() {
     rows: allData,
     meta,
     loading,
+    stale,
     error,
     reload,
   } = listView(listQuery, page, limit, "Failed to load announcements.");
@@ -154,6 +155,7 @@ export default function AnnouncementListPage() {
           columns={columns}
           data={data}
           loading={loading}
+          stale={stale}
           onRowClick={(item: Announcement) =>
             navigate(`/announcements/${slugify(item.title)}`)
           }

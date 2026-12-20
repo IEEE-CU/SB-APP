@@ -17,6 +17,8 @@ interface DataTableProps {
   sortDirection?: "asc" | "desc";
   onSort?: (key: string) => void;
   loading?: boolean;
+  /** Rows shown are from the previous page or filter while the new one loads. */
+  stale?: boolean;
   emptyState?: ReactNode;
 }
 
@@ -28,6 +30,7 @@ export default function DataTable({
   sortDirection,
   onSort,
   loading = false,
+  stale = false,
   emptyState,
 }: DataTableProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -46,7 +49,10 @@ export default function DataTable({
   }, [data, columns, loading]);
 
   return (
-    <div className="relative bg-surface rounded-md border border-hairline overflow-hidden">
+    <div
+      aria-busy={stale || undefined}
+      className={`relative bg-surface rounded-md border border-hairline overflow-hidden transition-opacity ${stale ? "opacity-60" : ""}`}
+    >
       <div
         ref={scrollRef}
         onScroll={updateScrollFade}

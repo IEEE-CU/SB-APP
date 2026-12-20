@@ -125,6 +125,7 @@ export default function SocietyListPage() {
     rows: allData,
     meta,
     loading,
+    stale,
     error,
     reload,
   } = listView(listQuery, page, limit, "Failed to load societies.");
@@ -332,6 +333,7 @@ export default function SocietyListPage() {
           columns={columns}
           data={data}
           loading={loading}
+          stale={stale}
           onRowClick={(item: Society) =>
             navigate(`/societies/${slugify(item.shortName || item.name)}`)
           }

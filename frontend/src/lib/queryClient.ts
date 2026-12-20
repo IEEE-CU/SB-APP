@@ -124,3 +124,16 @@ export function clearQueryCache(client: QueryClient = queryClient) {
   void client.cancelQueries();
   client.clear();
 }
+
+/**
+ * Keep the previous page's rows on screen while the next page loads, but only inside one scope
+ * (same login, same society). Across scopes the rows belong to someone else's view, so the
+ * result is undefined and the page shows loading.
+ */
+export function keepWithinScope<T>(
+  scope: string,
+  previous: T | undefined,
+  previousQuery: { queryKey: readonly unknown[] } | undefined,
+): T | undefined {
+  return previousQuery?.queryKey[1] === scope ? previous : undefined;
+}

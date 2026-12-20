@@ -4,6 +4,7 @@ import type { PaginationMeta } from "@/types/api";
 interface ListQueryLike<T> {
   data?: { data?: T[]; meta?: PaginationMeta };
   isLoading: boolean;
+  isPlaceholderData?: boolean;
   error: unknown;
   isError: boolean;
   refetch: () => unknown;
@@ -12,7 +13,8 @@ interface ListQueryLike<T> {
 /**
  * Shape a paginated list query the way the list pages render it:
  * rows, pagination meta (a single-page fallback when the server sent none), loading, error text.
- * A page or society change is a different key, so it shows loading rather than stale rows.
+ * A page or filter change keeps the previous rows on screen (`stale` is true) until the new ones
+ * arrive. A society or account change never does (see keepWithinScope): that shows loading.
  */
 export function listView<T>(
   query: ListQueryLike<T>,
@@ -31,6 +33,7 @@ export function listView<T>(
     rows,
     meta,
     loading: query.isLoading,
+    stale: query.isPlaceholderData === true,
     error: query.isError
       ? extractServerError(query.error, errorFallback)
       : null,

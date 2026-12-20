@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { queryKey, staleTimeFor } from "@/lib/queryClient";
+import { keepWithinScope, queryKey, staleTimeFor } from "@/lib/queryClient";
 import { useScope } from "./useScope";
 import { eventService } from "@/services/events";
 import { projectService } from "@/services/projects";
@@ -28,6 +28,8 @@ export function useEventList(page = 1, limit = 20, opts: QueryOpts = {}) {
       eventService.getEvents(page, limit, signal).then(body),
     enabled: enabled && (opts.enabled ?? true),
     staleTime: staleTimeFor("events"),
+    placeholderData: (previous, previousQuery) =>
+      keepWithinScope(scope, previous, previousQuery),
   });
 }
 export function useEventDetail(id: string | null | undefined) {
@@ -49,6 +51,8 @@ export function useProjectList(page = 1, limit = 20, opts: QueryOpts = {}) {
       projectService.getProjects(page, limit, signal).then(body),
     enabled: enabled && (opts.enabled ?? true),
     staleTime: staleTimeFor("projects"),
+    placeholderData: (previous, previousQuery) =>
+      keepWithinScope(scope, previous, previousQuery),
   });
 }
 export function useProjectDetail(id: string | null | undefined) {
@@ -70,6 +74,8 @@ export function useReportList(page = 1, limit = 20, opts: QueryOpts = {}) {
       reportService.getReports(page, limit, signal).then(body),
     enabled: enabled && (opts.enabled ?? true),
     staleTime: staleTimeFor("reports"),
+    placeholderData: (previous, previousQuery) =>
+      keepWithinScope(scope, previous, previousQuery),
   });
 }
 export function useReportDetail(id: string | null | undefined) {
@@ -95,6 +101,8 @@ export function useAnnouncementList(
       announcementService.getAnnouncements(page, limit, signal).then(body),
     enabled: enabled && (opts.enabled ?? true),
     staleTime: staleTimeFor("announcements"),
+    placeholderData: (previous, previousQuery) =>
+      keepWithinScope(scope, previous, previousQuery),
   });
 }
 export function useAnnouncementDetail(id: string | null | undefined) {
@@ -162,6 +170,8 @@ export function useUserList(page = 1, limit = 20, opts: QueryOpts = {}) {
       userService.getUsers(page, limit, signal).then(body),
     enabled: enabled && (opts.enabled ?? true),
     staleTime: staleTimeFor("users"),
+    placeholderData: (previous, previousQuery) =>
+      keepWithinScope(scope, previous, previousQuery),
   });
 }
 export function useUserDetail(id: string | null | undefined) {
@@ -221,6 +231,8 @@ export function useCalendarEvents(
         .then(body),
     enabled: enabled && (opts.enabled ?? true),
     staleTime: staleTimeFor("calendar"),
+    placeholderData: (previous, previousQuery) =>
+      keepWithinScope(scope, previous, previousQuery),
   });
 }
 export function useOpportunitySocieties() {

@@ -70,6 +70,7 @@ export default function ReportListPage() {
     rows: allData,
     meta,
     loading,
+    stale,
     error,
     reload,
   } = listView(listQuery, page, limit, "Failed to load reports.");
@@ -224,6 +225,7 @@ export default function ReportListPage() {
           columns={columns}
           data={data}
           loading={loading}
+          stale={stale}
           onRowClick={(item: Report) =>
             navigate(`/reports/${item.slug || slugify(item.title)}`)
           }

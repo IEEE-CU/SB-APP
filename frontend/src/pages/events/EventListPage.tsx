@@ -63,6 +63,7 @@ export default function EventListPage() {
     rows: allData,
     meta,
     loading,
+    stale,
     error,
     reload,
   } = listView(listQuery, page, limit, "Failed to load events.");
@@ -180,6 +181,7 @@ export default function EventListPage() {
           columns={columns}
           data={data}
           loading={loading}
+          stale={stale}
           onRowClick={(item: Event) =>
             navigate(`/events/${item.slug || slugify(item.title)}`)
           }

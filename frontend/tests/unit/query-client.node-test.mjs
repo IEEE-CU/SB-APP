@@ -344,3 +344,25 @@ test("refetchActive:false marks an observed read stale without refetching it; de
   assert.equal(n, 2);
   unsubscribe();
 });
+
+test("keepWithinScope keeps the previous rows inside one scope and drops them across scopes", async () => {
+  const { keepWithinScope } = await import("../../src/lib/queryClient.ts");
+  const rows = { data: [1] };
+  assert.equal(
+    keepWithinScope("t|s", rows, { queryKey: ["events", "t|s", "list", 1] }),
+    rows,
+  );
+  // another society or another login: never show the old view while loading
+  assert.equal(
+    keepWithinScope("t|other", rows, {
+      queryKey: ["events", "t|s", "list", 1],
+    }),
+    undefined,
+  );
+  assert.equal(
+    keepWithinScope("u|s", rows, { queryKey: ["events", "t|s", "list", 1] }),
+    undefined,
+  );
+  // nothing before it
+  assert.equal(keepWithinScope("t|s", undefined, undefined), undefined);
+});

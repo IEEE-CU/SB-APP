@@ -60,6 +60,7 @@ export default function ProjectListPage() {
     rows: allData,
     meta,
     loading,
+    stale,
     error,
     reload,
   } = listView(listQuery, page, limit, "Failed to load projects.");
@@ -190,6 +191,7 @@ export default function ProjectListPage() {
           columns={columns}
           data={data}
           loading={loading}
+          stale={stale}
           onRowClick={(item: Project) =>
             navigate(`/projects/${item.slug || slugify(item.title)}`)
           }
