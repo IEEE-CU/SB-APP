@@ -26,6 +26,7 @@ class ValidationError extends Error {
 //   required           must be a non-empty string after trimming
 //   max                { field: maxLength }
 //   assetUrl / webUrl  must pass utils/urlSafety
+//   oneOf              { field: [allowed values] } for text columns that are not enums
 const RULES = {
   User: {
     trim: ["name", "email"],
@@ -57,7 +58,22 @@ const RULES = {
     required: ["name"],
   },
   CommunityMessage: { required: ["content"] },
-  Event: { trim: ["title"], required: ["title", "description", "eventType"] },
+  Event: {
+    trim: ["title"],
+    required: ["title", "description", "eventType"],
+    oneOf: {
+      eventType: [
+        "Workshop",
+        "Seminar",
+        "Conference",
+        "Competition",
+        "Field Trip",
+        "Outreach",
+        "Social Event",
+        "Other",
+      ],
+    },
+  },
   EventSpeaker: {
     required: ["name", "designation", "organization", "presentationTitle"],
   },
@@ -145,6 +161,20 @@ function normalizeWrite(model, data, { isCreate }) {
     if (typeof v === "string" && v.length > max) {
       problems.push(
         `Path \`${field}\` (length ${v.length}) is longer than the maximum allowed length (${max}).`,
+      );
+    }
+  }
+
+  for (const [field, allowed] of Object.entries(rules.oneOf || {})) {
+    const v = plain(out[field]);
+    if (
+      v !== undefined &&
+      typeof v === "string" &&
+      v !== "" &&
+      !allowed.includes(v)
+    ) {
+      problems.push(
+        `\`${v}\` is not a valid enum value for path \`${field}\`.`,
       );
     }
   }

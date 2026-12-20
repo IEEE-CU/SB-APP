@@ -47,7 +47,7 @@ RBAC (roles, permissions, appointments, society scope) is the most security-crit
 
 ### Gate 2: atomicity must be proven
 
-Each operation below runs in one database transaction, and has a test that forces a failure halfway and checks nothing was written: transaction approval plus its audit row, role assignment plus its audit row, event registration with the capacity check (two parallel requests for the last seat: exactly one wins), society creation with its default channels and roles, and any other route that writes more than one row.
+Each operation below runs in one database transaction, and has a test that forces a failure halfway and checks nothing was written: transaction approval plus its audit row, role assignment plus its audit row, event registration plus its audit row (the app has no seat limit today, so the race that matters is the same person registering twice: eight parallel requests, exactly one wins; `event-registration-index.integration.test.js`; a real capacity limit would be a new feature and is not part of this migration), society creation with its default channels and roles, and any other route that writes more than one row.
 
 ### Gate 3: the rest
 

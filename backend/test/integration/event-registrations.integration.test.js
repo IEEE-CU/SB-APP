@@ -76,23 +76,20 @@ async function asToken(account, method, route, body) {
   return { status: res.status, body: parsed, text };
 }
 
+// Registration rows in the shape these tests compare: event and user as ids.
 const registrationsOf = (eventId) =>
-  withDatabase(target, (db, ObjectId) =>
-    db
-      .collection("eventregistrations")
-      .find({ event: new ObjectId(eventId) })
-      .toArray(),
+  withDatabase(target, async (prisma) =>
+    (await prisma.eventRegistration.findMany({ where: { eventId } })).map(
+      ({ eventId: event, userId: user, ...rest }) => ({ ...rest, event, user }),
+    ),
   );
 const totalRegistrations = () =>
-  withDatabase(target, (db) =>
-    db.collection("eventregistrations").countDocuments({}),
-  );
+  withDatabase(target, (prisma) => prisma.eventRegistration.count());
 const registerAudits = (filter = {}) =>
-  withDatabase(target, (db) =>
-    db
-      .collection("auditlogs")
-      .find({ action: "EVENT_REGISTER", ...filter })
-      .toArray(),
+  withDatabase(target, (prisma) =>
+    prisma.auditLog.findMany({
+      where: { action: "EVENT_REGISTER", ...filter },
+    }),
   );
 
 /** Counts that must not change across a denied or invalid request. */
@@ -104,25 +101,22 @@ async function snapshot() {
 }
 
 before(async () => {
-  await withDatabase(target, async (db, ObjectId) => {
-    const now = new Date();
+  await withDatabase(target, async (prisma) => {
     const event = (societyId, title) => ({
-      societyId: new ObjectId(societyId),
+      societyId,
       title,
       date: new Date("2026-06-01T10:00:00Z"),
       eventType: "Workshop",
       participants: 10,
       description: "Integration event",
-      createdAt: now,
-      updatedAt: now,
     });
-    const a = await db
-      .collection("events")
-      .insertOne(event(societies.A.id, `Event A ${RUN}`));
-    const b = await db
-      .collection("events")
-      .insertOne(event(societies.B.id, `Event B ${RUN}`));
-    events = { A: String(a.insertedId), B: String(b.insertedId) };
+    const a = await prisma.event.create({
+      data: event(societies.A.id, `Event A ${RUN}`),
+    });
+    const b = await prisma.event.create({
+      data: event(societies.B.id, `Event B ${RUN}`),
+    });
+    events = { A: a.id, B: b.id };
 
     const register = await target.registerAccount({
       name: "Disposable Organizer Without Society",
@@ -136,28 +130,26 @@ before(async () => {
       "could not register the disposable organizer",
     );
     const id = registered.data.user.id;
-    const stored = await db
-      .collection("users")
-      .findOne({ _id: new ObjectId(id) });
+    const stored = await prisma.user.findUnique({ where: { id } });
     assert.ok(
       !stored.societyId,
       "the disposable organizer unexpectedly has a society",
     );
 
-    const chairRole = await db
-      .collection("roles")
-      .findOne({ name: "society_chair" });
-    await db.collection("appointments").insertOne({
-      user: new ObjectId(id),
-      role: chairRole._id,
-      society: null,
-      status: "approved",
-      termStart: now,
-      termEnd: null,
-      proposedBy: new ObjectId(users.admin.id),
-      approvedBy: new ObjectId(users.admin.id),
-      createdAt: now,
-      updatedAt: now,
+    const chairRole = await prisma.role.findUnique({
+      where: { name: "society_chair" },
+    });
+    await prisma.appointment.create({
+      data: {
+        userId: id,
+        roleId: chairRole.id,
+        societyId: null,
+        status: "approved",
+        termStart: new Date(),
+        termEnd: null,
+        proposedById: users.admin.id,
+        approvedById: users.admin.id,
+      },
     });
     const login = await target.api("/auth/login", {
       method: "POST",
@@ -172,10 +164,8 @@ before(async () => {
 
 after(async () => {
   if (!organizer) return;
-  await withDatabase(target, (db, ObjectId) =>
-    db
-      .collection("appointments")
-      .deleteOne({ user: new ObjectId(organizer.id) }),
+  await withDatabase(target, (prisma) =>
+    prisma.appointment.deleteMany({ where: { userId: organizer.id } }),
   );
   await deleteDisposableUser(target, organizer.id, ORGANIZER_EMAIL);
 });
@@ -198,7 +188,7 @@ describe("register: society scope", () => {
   test("a user from another society gets 404 and no row or audit entry is created", async () => {
     const rowsBefore = await registrationsOf(events.A);
     const auditsBefore = await registerAudits({
-      userId: await userObjectId(users.chairB.id),
+      userId: users.chairB.id,
     });
 
     const res = await registerAs("chairB", events.A);
@@ -207,8 +197,7 @@ describe("register: society scope", () => {
     assert.equal(res.body.message, "Event not found");
     assert.equal((await registrationsOf(events.A)).length, rowsBefore.length);
     assert.equal(
-      (await registerAudits({ userId: await userObjectId(users.chairB.id) }))
-        .length,
+      (await registerAudits({ userId: users.chairB.id })).length,
       auditsBefore.length,
     );
   });
@@ -238,7 +227,7 @@ describe("register: society scope", () => {
 
     assert.equal(res.status, 201, res.text.slice(0, 200));
     const audits = await registerAudits({
-      userId: await userObjectId(users.chairB.id),
+      userId: users.chairB.id,
     });
     const entry = audits.find((a) => a.details.eventId === events.B);
     assert.ok(entry, "no audit entry for the registration");
@@ -265,10 +254,6 @@ describe("register: society scope", () => {
     );
   });
 });
-
-function userObjectId(id) {
-  return withDatabase(target, (_db, ObjectId) => new ObjectId(id));
-}
 
 describe("register: identity comes from the authenticated user", () => {
   test("body fields cannot register someone else or change the status or event", async () => {

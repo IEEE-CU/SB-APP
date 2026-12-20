@@ -36,4 +36,4 @@ async function canSeeSociety(user, societyId) {
   return own === null || String(societyId) === own;
 }
 
-module.exports = { visibleSocietyId, societyFilter, canSeeSociety };
+module.exports = { visibleSocietyId, societyFilter, canSeeSociety, NO_SOCIETY };
