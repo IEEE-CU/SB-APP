@@ -1,14 +1,10 @@
 const express = require("express");
-const mongoose = require("mongoose");
 const router = express.Router({ mergeParams: true });
 const { authenticate, societyAccessByParam } = require("../middleware/auth");
 const { requirePermission } = require("../middleware/rbac");
-const Channel = require("../models/Channel");
-const Message = require("../models/Message");
-const Task = require("../models/Task");
-const Society = require("../models/Society");
-
-const OBJECT_ID_PATTERN = /^[0-9a-fA-F]{24}$/;
+const { prisma } = require("../config/prisma");
+const { isValidId } = require("../db/ids");
+const { normalizeWrite, ValidationError } = require("../db/validation");
 
 // AUD-019: the target society comes only from the URL. Before any write the
 // caller must hold community_hub:create, belong to that society (ADMIN is
@@ -16,12 +12,17 @@ const OBJECT_ID_PATTERN = /^[0-9a-fA-F]{24}$/;
 const requireExistingSociety = async (req, res, next) => {
   try {
     const { societyId } = req.params;
-    if (!OBJECT_ID_PATTERN.test(societyId)) {
+    if (!isValidId(societyId)) {
       return res
         .status(400)
         .json({ success: false, message: "Invalid ID format." });
     }
-    if (!(await Society.exists({ _id: societyId }))) {
+    if (
+      !(await prisma.society.findUnique({
+        where: { id: societyId.toLowerCase() },
+        select: { id: true },
+      }))
+    ) {
       return res
         .status(404)
         .json({ success: false, message: "Society not found." });
@@ -47,7 +48,7 @@ const isPlainObject = (value) =>
 
 /**
  * Validates the whole Slack payload and every channel and message document
- * against the real Channel and Message schemas, without touching the database.
+ * against the same write rules the database client applies, without touching the database.
  * Nothing is written unless this returns no errors, so a validation failure can
  * no longer leave a channel (or any message) behind.
  *
@@ -69,9 +70,16 @@ function buildSlackImportPlan(body, societyId, authorId) {
   if (!Array.isArray(messages)) errors.push("messages must be an array.");
   if (errors.length) return { errors, plan: [] };
 
-  const schemaErrors = (doc) => {
-    const failure = doc.validateSync();
-    return failure ? Object.values(failure.errors).map((e) => e.message) : [];
+  const schemaErrors = (model, data) => {
+    try {
+      return {
+        data: normalizeWrite(model, data, { isCreate: true }),
+        errors: [],
+      };
+    } catch (err) {
+      if (err instanceof ValidationError) return { data, errors: err.errors };
+      throw err;
+    }
   };
 
   const parsedMessages = messages.map((m, i) => {
@@ -88,14 +96,9 @@ function buildSlackImportPlan(body, societyId, authorId) {
       errors.push(`${label} needs non-empty text (or content) as a string.`);
       return null;
     }
-    const doc = new Message({
-      body: text,
-      plainText: text,
-      authorId,
-      societyId,
-      channelId: new mongoose.Types.ObjectId(),
-    });
-    schemaErrors(doc).forEach((message) => errors.push(`${label}: ${message}`));
+    schemaErrors("Message", { body: text, plainText: text }).errors.forEach(
+      (message) => errors.push(`${label}: ${message}`),
+    );
     return { channel: m.channel, text };
   });
 
@@ -109,15 +112,13 @@ function buildSlackImportPlan(body, societyId, authorId) {
       errors.push(`${label}.name must be a string.`);
       return null;
     }
-    const doc = new Channel({
+    const checked = schemaErrors("Channel", {
       name: ch.name || DEFAULT_SLACK_CHANNEL_NAME,
-      type: "chat",
-      societyId,
     });
-    schemaErrors(doc).forEach((message) => errors.push(`${label}: ${message}`));
+    checked.errors.forEach((message) => errors.push(`${label}: ${message}`));
     return {
-      // The schema lowercases names; look up and create by the stored form.
-      name: doc.name,
+      // Names are trimmed and lowercased; look up and create by the stored form.
+      name: checked.data.name,
       messages: parsedMessages.filter((m) => m && m.channel === ch.name),
     };
   });
@@ -146,30 +147,35 @@ router.post("/slack", importGuards, async (req, res, next) => {
 
     let importedChannels = 0;
     let importedMessages = 0;
+    const sid = societyId.toLowerCase();
 
-    // Batch process channels
-    for (const entry of plan) {
-      let existing = await Channel.findOne({ societyId, name: entry.name });
-      if (!existing) {
-        existing = await Channel.create({
-          name: entry.name,
-          type: "chat",
-          societyId,
+    // One transaction: a failure part-way leaves no channel and no message behind.
+    await prisma.$transaction(async (tx) => {
+      for (const entry of plan) {
+        let existing = await tx.channel.findUnique({
+          where: { societyId_name: { societyId: sid, name: entry.name } },
         });
-        importedChannels++;
-      }
+        if (!existing) {
+          existing = await tx.channel.create({
+            data: { name: entry.name, type: "chat", societyId: sid },
+          });
+          importedChannels++;
+        }
 
-      for (const m of entry.messages) {
-        await Message.create({
-          body: m.text,
-          plainText: m.text,
-          authorId,
-          societyId,
-          channelId: existing._id,
-        });
-        importedMessages++;
+        for (const m of entry.messages) {
+          await tx.message.create({
+            data: {
+              body: m.text,
+              plainText: m.text,
+              authorId,
+              societyId: sid,
+              channelId: existing.id,
+            },
+          });
+          importedMessages++;
+        }
       }
-    }
+    });
 
     res.json({
       success: true,
@@ -186,22 +192,35 @@ router.post("/slack", importGuards, async (req, res, next) => {
 router.post("/todoist", importGuards, async (req, res, next) => {
   try {
     const { societyId } = req.params;
-    const { tasks = [] } = req.body;
-
-    let importedTasks = 0;
-
-    for (const t of tasks) {
-      await Task.create({
-        title: t.content || t.title || "Imported Task",
-        description: t.description || "",
-        societyId,
-        userId: req.user.id || req.user.id,
-        status: t.is_completed ? "COMPLETED" : "NOT_STARTED",
+    const tasks = req.body?.tasks ?? [];
+    if (!Array.isArray(tasks) || !tasks.every(isPlainObject)) {
+      return res.status(400).json({
+        success: false,
+        message: "Validation Error",
+        errors: ["tasks must be an array of objects."],
+      });
+    }
+    // Only strings reach the database: an object here would be read as a write operator.
+    const text = (v) => (typeof v === "string" ? v : "");
+    const rows = tasks.map((t) => {
+      const title = text(t.content).trim() || text(t.title).trim();
+      const completed = Boolean(t.is_completed);
+      return {
+        title: title || "Imported Task",
+        description: text(t.description),
+        societyId: societyId.toLowerCase(),
+        userId: req.user.id,
+        status: completed ? "COMPLETED" : "NOT_STARTED",
+        completed,
         priority:
           t.priority === 4 ? "HIGH" : t.priority === 3 ? "MEDIUM" : "LOW",
-      });
-      importedTasks++;
-    }
+      };
+    });
+
+    // One statement: all tasks are imported or none.
+    const { count: importedTasks } = await prisma.task.createMany({
+      data: rows,
+    });
 
     res.json({
       success: true,
