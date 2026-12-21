@@ -101,7 +101,7 @@ router.post('/expenses',
 ```
 
 ### 3.2 Dynamic Data Scoping (Isolation)
-For society-scoped roles (e.g. Society Treasurer, Society Chair), their access is restricted to their assigned society. Use `attachScope(fieldName)` to auto-inject the correct Mongoose query filter into `req.scopeFilter`.
+For society-scoped roles (e.g. Society Treasurer, Society Chair), their access is restricted to their assigned society. Use `attachScope(fieldName)` to auto-inject the correct query filter (a Prisma `where` fragment) into `req.scopeFilter`.
 
 ```js
 const { attachScope } = require('../rbac/middleware/rbac');
