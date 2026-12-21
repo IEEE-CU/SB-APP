@@ -1,26 +1,12 @@
 # DEV stack: infrastructure only. The apps run on the host (npm workspaces):
-#   docker compose up -d      -> mongo :27017, garage S3 :3900
+#   docker compose up -d      -> postgres :5432, garage S3 :3900
 #   npm run storage:init      (one time: garage layout + bucket + dev key)
-#   npm run dev -w backend    (API against this Mongo; or `npm run dev` for in-memory DB + frontend)
+#   npm run dev -w backend    (API against this Postgres; `npm run dev` at the root also starts the frontend)
 # Production lives in docker-compose.prod.yml (draft).
 name: sb-app-dev
 
 services:
-  mongo:
-    image: mongo:7.0
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:${MONGO_PORT:-27017}:27017"
-    volumes:
-      - mongo-data:/data/db
-    healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-
-  # PostgreSQL: the database the app is moving to (see docs/postgres-migration-plan.md).
-  # Dev-only credentials, bound to localhost.
+  # PostgreSQL: the app's database. Dev-only credentials, bound to localhost.
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
@@ -43,7 +29,18 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    command:
+      [
+        "redis-server",
+        "--save",
+        "",
+        "--appendonly",
+        "no",
+        "--maxmemory",
+        "128mb",
+        "--maxmemory-policy",
+        "noeviction",
+      ]
     ports:
       - "127.0.0.1:6379:6379"
     healthcheck:
@@ -70,8 +67,5 @@ services:
 
 volumes:
   postgres-data:
-  mongo-data:
-    # Pre-rename project was `sb-app`; keep that volume so existing local data is not orphaned.
-    name: sb-app_mongo-data
   garage-meta:
   garage-data:

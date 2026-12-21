@@ -1,6 +1,6 @@
 "use strict";
 
-// Keeps API responses identical to the MongoDB era:
+// Keeps API responses identical to the earlier API:
 //   - money columns are Prisma Decimal objects; clients expect JSON numbers
 //   - Date objects serialise to ISO strings through JSON.stringify as before
 //   - password hashes and passwordChangedAt never leave the server

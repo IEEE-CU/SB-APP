@@ -23,21 +23,21 @@ test.describe("officers", () => {
     const A = target.ready.fixtures.societies.A.id;
     // The disposable admin holds a super-admin role, which is who approves. Plant a pending
     // report straight in the database, as a unit would have filed it.
-    await withDatabase(target, async (db: any, ObjectId: any) => {
-      const chair = await db
-        .collection("roles")
-        .findOne({ name: "society_chair" });
+    await withDatabase(target, async (prisma: any) => {
+      const chair = await prisma.role.findUnique({
+        where: { name: "society_chair" },
+      });
       expect(chair, "seeded society_chair role").toBeTruthy();
-      await db.collection("appointments").insertOne({
-        user: new ObjectId(member.id),
-        role: chair._id,
-        society: new ObjectId(A),
-        status: "pending",
-        proposedBy: new ObjectId(target.ready.fixtures.users.chairA.id),
-        termStart: new Date(),
-        termEnd: null,
-        createdAt: new Date(),
-        updatedAt: new Date(),
+      await prisma.appointment.create({
+        data: {
+          userId: member.id,
+          roleId: chair.id,
+          societyId: A,
+          status: "pending",
+          proposedById: target.ready.fixtures.users.chairA.id,
+          termStart: new Date(),
+          termEnd: null,
+        },
       });
     });
 
@@ -76,18 +76,16 @@ test.describe("users and roles", () => {
   // The harness seeds only a few permission rows; the roles page needs roles_access:view, which a
   // super admin gets only if the row exists (the real seed creates it).
   test.beforeAll(async () => {
-    await withDatabase(target, async (db: any) => {
-      await db.collection("permissions").updateOne(
-        { key: "roles_access:view" },
-        {
-          $setOnInsert: {
-            module: "roles_access",
-            action: "view",
-            key: "roles_access:view",
-          },
+    await withDatabase(target, async (prisma: any) => {
+      await prisma.permission.upsert({
+        where: { key: "roles_access:view" },
+        update: {},
+        create: {
+          module: "roles_access",
+          action: "view",
+          key: "roles_access:view",
         },
-        { upsert: true },
-      );
+      });
     });
   });
 

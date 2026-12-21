@@ -2,7 +2,7 @@
 
 > Start from the [root README](../README.md): install once at the repo root and run `npm run dev`. Sections below predate the monorepo; where they disagree with the root README or the code, trust those.
 
-RESTful API backend for the IEEE Student Branch app, built with Node.js, Express, and MongoDB.
+RESTful API backend for the IEEE Student Branch app, built with Node.js, Express, and PostgreSQL (Prisma).
 
 ---
 
@@ -10,7 +10,7 @@ RESTful API backend for the IEEE Student Branch app, built with Node.js, Express
 
 ### Prerequisites
 - Node.js 24 (see `.nvmrc`)
-- MongoDB 6+ (optional; `npm run dev` from the root uses an in-memory one)
+- PostgreSQL 16 (`docker compose up -d postgres` from the repo root; `npm run dev` from the root uses a temporary database)
 
 ### Installation
 
@@ -20,7 +20,7 @@ npm install
 
 # Configure environment
 cp .env.example .env
-# Edit .env with your MongoDB URI and JWT secret
+# Edit .env with your DATABASE_URL and JWT secret
 
 # Seed database with sample data
 npm run seed
@@ -36,7 +36,7 @@ npm run dev
 ```env
 PORT=5000
 NODE_ENV=development
-MONGODB_URI=mongodb://localhost:27017/ieee_finance
+DATABASE_URL=postgresql://sbapp:sbapp_dev_only@127.0.0.1:5432/sbapp
 JWT_SECRET=your-secret-key-change-in-production
 JWT_EXPIRES_IN=8h
 ```
@@ -396,7 +396,7 @@ npm run seed
 - **Input Validation**: express-validator for all inputs
 - **CORS**: Configured for allowed origins
 - **Error Handling**: Centralized middleware
-- **SQL Injection Protection**: MongoDB parameterized queries
+- **SQL Injection Protection**: Prisma parameterized queries; request values are type-checked before they reach a query
 - **XSS Protection**: Input sanitization
 
 ---
@@ -415,7 +415,7 @@ npm run seed
 
 ### Production
 - `express` - Web framework
-- `mongoose` - MongoDB ODM
+- `@prisma/client`, `pg` - PostgreSQL access
 - `bcryptjs` - Password hashing
 - `jsonwebtoken` - JWT authentication
 - `express-validator` - Input validation
@@ -433,7 +433,7 @@ npm run seed
 ### Production Checklist
 - [ ] Set `NODE_ENV=production`
 - [ ] Use strong `JWT_SECRET`
-- [ ] Configure MongoDB Atlas or production database
+- [ ] Configure the production PostgreSQL database and run `prisma migrate deploy`
 - [ ] Set up proper CORS origins
 - [ ] Enable HTTPS
 - [ ] Set up monitoring and logging
@@ -444,7 +444,7 @@ npm run seed
 
 ## 📊 Performance
 
-- MongoDB indexing on frequently queried fields
+- Database indexes on frequently queried columns
 - Pagination support for large datasets
 - Efficient query optimization
 - Connection pooling

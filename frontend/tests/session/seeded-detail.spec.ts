@@ -50,7 +50,7 @@ test("row click opens the detail from the cache without waiting for the 100-row 
     .poll(
       () =>
         watch.requests.filter(
-          (r) => r.method === "GET" && /\/events\/[a-f0-9]{24}$/.test(r.path),
+          (r) => r.method === "GET" && /\/events\/[a-f0-9-]{36}$/.test(r.path),
         ).length,
     )
     .toBe(1);
@@ -60,7 +60,7 @@ test("row click opens the detail from the cache without waiting for the 100-row 
   });
   await expect(page.getByText("full description text").first()).toBeVisible();
   const detailGets = watch.requests.filter(
-    (r) => r.method === "GET" && /\/events\/[a-f0-9]{24}$/.test(r.path),
+    (r) => r.method === "GET" && /\/events\/[a-f0-9-]{36}$/.test(r.path),
   );
   // hover warmed it; the page used that copy instead of asking a second time
   expect(detailGets.length).toBe(1);

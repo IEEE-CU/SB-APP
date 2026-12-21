@@ -113,8 +113,7 @@ test("the active backend entry point and the shared RBAC modules the legacy tree
     "src/services/auditLogger.js",
     "src/routes/rbac.js",
     "src/controllers/rbac/roles.controller.js",
-    "src/models/User.js",
-    "src/models/Society.js",
+    "src/config/prisma.js",
   ]) {
     assert.ok(fs.existsSync(path.join(BACKEND, relative)), relative);
   }

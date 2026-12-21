@@ -197,7 +197,7 @@ const requireSuperAdmin = async (req, res, next) => {
 };
 
 /**
- * Middleware helper that automatically injects a Mongoose filter query into `req.scopeFilter`
+ * Middleware helper that automatically injects a scope filter into `req.scopeFilter`
  * based on the user's role scope.
  *
  * @param {string} fieldName - The database field name for society filtering (default: 'society')

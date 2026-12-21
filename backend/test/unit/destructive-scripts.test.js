@@ -2,9 +2,8 @@
 // to touch a database unless the target is validated and explicitly
 // authorized.
 //
-// Everything here runs against stubs. `mongoose.connect`, the database
-// connection helper, model `deleteMany` calls and `process.exit` are replaced
-// before the scripts are loaded, so no database is ever contacted. The
+// Everything here runs against stubs. The Prisma client and `process.exit` are
+// replaced before the scripts are loaded, so no database is ever contacted. The
 // connection strings used are inert placeholders.
 const { test, beforeEach, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
@@ -12,25 +11,15 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
-const mongoose = require("mongoose");
-
-const FAKE_TARGET = "mongodb://127.0.0.1:27017/sbapp_unit_fixture";
-const AUTHORIZED_ENV = {
-  MONGODB_URI: FAKE_TARGET, // restore.js/backup.js are still Mongo until the pg_dump port
-  ALLOW_DESTRUCTIVE_DB_OPS: "sbapp_unit_fixture",
-};
-// seed.js / clearData.js are PostgreSQL.
 const PG_TARGET = "postgresql://u:p@127.0.0.1:5432/sbapp_unit_fixture";
 const PG_AUTHORIZED_ENV = {
   DATABASE_URL: PG_TARGET,
   ALLOW_DESTRUCTIVE_DB_OPS: "sbapp_unit_fixture",
 };
 
-const calls = { connect: 0, connectDB: 0, deleteMany: 0, exit: [], mkdir: [] };
-let realConnect;
+const calls = { connect: 0, connectDB: 0, exit: [], mkdir: [] };
 let realExit;
 let realMkdirSync;
-const modelStubs = [];
 
 // Lets any asynchronous work started by an import settle while the stubs are
 // still installed (an unguarded script otherwise reaches the real
@@ -50,7 +39,6 @@ function stubModuleExports(relPath, exportsValue) {
 function installStubs() {
   calls.connect = 0;
   calls.connectDB = 0;
-  calls.deleteMany = 0;
   calls.exit = [];
   calls.mkdir = [];
 
@@ -58,12 +46,6 @@ function installStubs() {
   realMkdirSync = fs.mkdirSync;
   fs.mkdirSync = (target) => {
     calls.mkdir.push(String(target));
-  };
-
-  realConnect = mongoose.connect;
-  mongoose.connect = async () => {
-    calls.connect += 1;
-    throw new Error("blocked: test must never connect to a database");
   };
 
   realExit = process.exit;
@@ -84,45 +66,12 @@ function installStubs() {
     },
     disconnectDB: async () => {},
   });
-
-  // The legacy connection helper must not be reached in any of these tests.
-  stubModuleExports("../../src/config/database.js", async () => {
-    calls.connectDB += 1;
-    throw new Error("blocked: connectDB must not be reached");
-  });
-
-  // Count (and neutralize) every bulk delete on the real models.
-  for (const name of [
-    "User",
-    "Society",
-    "Project",
-    "CalendarEvent",
-    "Announcement",
-    "Role",
-    "Permission",
-    "RolePermission",
-    "Appointment",
-    "Transaction",
-    "Event",
-  ]) {
-    const Model = require(`../../src/models/${name}.js`);
-    const original = Model.deleteMany;
-    Model.deleteMany = async () => {
-      calls.deleteMany += 1;
-      return { deletedCount: 0 };
-    };
-    modelStubs.push(() => {
-      Model.deleteMany = original;
-    });
-  }
 }
 
 function restoreStubs() {
-  mongoose.connect = realConnect;
   delete require.cache[require.resolve("../../src/config/prisma.js")];
   process.exit = realExit;
   fs.mkdirSync = realMkdirSync;
-  while (modelStubs.length) modelStubs.pop()();
 }
 
 beforeEach(installStubs);
@@ -146,8 +95,7 @@ test("importing clearData.js does not connect or delete anything", async () => {
     if (savedUri !== undefined) process.env.DATABASE_URL = savedUri;
   }
 
-  assert.equal(calls.connect, 0, "mongoose.connect was called at import time");
-  assert.equal(calls.deleteMany, 0, "deleteMany was called at import time");
+  assert.equal(calls.connect, 0, "the database was contacted at import time");
   assert.deepEqual(calls.exit, [], "process.exit was called at import time");
 });
 
@@ -159,7 +107,6 @@ test("clearAllData refuses without authorization and performs no database operat
     /authorization|refus/i,
   );
   assert.equal(calls.connect, 0);
-  assert.equal(calls.deleteMany, 0);
 });
 
 test("clearAllData refuses a NODE_ENV=test-only configuration", async () => {
@@ -173,7 +120,6 @@ test("clearAllData refuses a NODE_ENV=test-only configuration", async () => {
     /authorization|refus/i,
   );
   assert.equal(calls.connect, 0);
-  assert.equal(calls.deleteMany, 0);
 });
 
 test("clearAllData does not delete when the connection cannot be established", async () => {
@@ -189,7 +135,6 @@ test("clearAllData does not delete when the connection cannot be established", a
     else process.env.DATABASE_URL = saved;
   }
   assert.equal(calls.connect, 1);
-  assert.equal(calls.deleteMany, 0);
 });
 
 test("clearAllData refuses an env URL that differs from the process DATABASE_URL", async () => {
@@ -218,7 +163,6 @@ test("seed refuses without authorization before connecting or deleting", async (
     /authorization|refus/i,
   );
   assert.equal(calls.connectDB, 0, "connectDB was reached before validation");
-  assert.equal(calls.deleteMany, 0);
 });
 
 test("seed refuses a production environment even with an authorization token", async () => {
@@ -232,7 +176,6 @@ test("seed refuses a production environment even with an authorization token", a
     /production|refus/i,
   );
   assert.equal(calls.connectDB, 0);
-  assert.equal(calls.deleteMany, 0);
 });
 
 test("seed refuses a missing database URI before connecting", async () => {
@@ -240,7 +183,6 @@ test("seed refuses a missing database URI before connecting", async () => {
 
   await assert.rejects(() => seed({ env: {} }), /url|refus/i);
   assert.equal(calls.connectDB, 0);
-  assert.equal(calls.deleteMany, 0);
 });
 
 // ---- restore -------------------------------------------------------------
@@ -261,76 +203,4 @@ test("importing backup.js does not run a backup or create directories", async ()
   assert.equal(calls.connectDB, 0, "connectDB was called at import time");
   assert.deepEqual(calls.exit, [], "process.exit was called at import time");
   assert.deepEqual(calls.mkdir, [], "a directory was created at import time");
-});
-
-function writeTempBackup(content) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sbapp-restore-test-"));
-  const file = path.join(dir, "backup-test.json");
-  fs.writeFileSync(file, content, "utf8");
-  return { dir, file };
-}
-
-test("restore rejects a malformed backup before connecting or deleting", async () => {
-  const restore = freshRequire("../../src/scripts/restore.js");
-  const { dir, file } = writeTempBackup("{ this is not json");
-  try {
-    await assert.rejects(() =>
-      restore.performRestore({ file, env: AUTHORIZED_ENV }),
-    );
-    assert.equal(calls.connectDB, 0);
-    assert.equal(calls.deleteMany, 0);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("restore rejects a structurally invalid backup before connecting", async () => {
-  const restore = freshRequire("../../src/scripts/restore.js");
-  const invalidBackups = [
-    {},
-    { database: "sbapp_unit_fixture" },
-    { database: "sbapp_unit_fixture", collections: [] },
-    { database: "sbapp_unit_fixture", collections: { users: "not-an-array" } },
-    { database: "sbapp_unit_fixture", collections: { "system.users": [] } },
-    { database: "sbapp_unit_fixture", collections: { bad$name: [] } },
-    { database: "sbapp_unit_fixture", collections: { users: [1, 2] } },
-    {
-      database: "sbapp_unit_fixture",
-      collections: { users: [{ _id: "not-an-object-id" }] },
-    },
-  ];
-
-  for (const data of invalidBackups) {
-    const { dir, file } = writeTempBackup(JSON.stringify(data));
-    try {
-      await assert.rejects(
-        () => restore.performRestore({ file, env: AUTHORIZED_ENV }),
-        undefined,
-        `backup ${JSON.stringify(data)} was accepted`,
-      );
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  }
-  assert.equal(calls.connectDB, 0);
-  assert.equal(calls.deleteMany, 0);
-});
-
-test("restore refuses without authorization even for a valid backup", async () => {
-  const restore = freshRequire("../../src/scripts/restore.js");
-  const { dir, file } = writeTempBackup(
-    JSON.stringify({
-      database: "sbapp_unit_fixture",
-      collections: { users: [] },
-    }),
-  );
-  try {
-    await assert.rejects(
-      () => restore.performRestore({ file, env: { MONGODB_URI: FAKE_TARGET } }),
-      /authorization|refus/i,
-    );
-    assert.equal(calls.connectDB, 0);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
 });

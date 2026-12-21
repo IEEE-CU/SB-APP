@@ -9,7 +9,7 @@
 If you are a coding agent working on this repository, you **MUST** follow these rules without exception:
 1. **Locked API Contract**: Follow the request/response envelopes, field names, and status codes in Section 2. Do not invent alternate schemas or return raw un-enveloped arrays/objects, as doing so will break front-to-back integration.
 2. **Framework & Dependencies**:
-   - Backend: Node.js, Express, MongoDB/Mongoose.
+   - Backend: Node.js, Express, PostgreSQL (Prisma).
    - Frontend: React 19, TypeScript, TailwindCSS, Vite.
 3. **Route Prefix**: All endpoints MUST reside under `/api/v1/...`.
 4. **Git Branching**: Commit only to your team's designated branch (e.g., Team 5 works and commits on `T5` branch).
@@ -65,7 +65,7 @@ List endpoints must accept `?page=1&limit=20` and return:
 ```
 
 ### 2.5 ID & Timestamps
-- MongoDB ObjectIds must be returned as `"id"` (not `"_id"`) in every API response. Do this using Mongoose toJSON transforms.
+- Record ids (UUIDs, lowercase) must be returned as `"id"` in every API response; the serializers in `backend/src/db/serialize.js` do this.
 - Timestamps must be ISO 8601 UTC strings: `"2026-07-07T10:32:00.000Z"`.
 
 ### 2.6 Standard Error Codes Reference
@@ -129,10 +129,10 @@ const listEvents = async (req, res) => {
 
 ## 🗃️ 4. Shared Data Models
 
-* **`User`** (`backend/src/models/User.js`): Shared model.
-* **`Society`** (`backend/src/models/Society.js`): Shared model.
+* **`User`** (`model User` in `backend/prisma/schema.prisma`): Shared model.
+* **`Society`** (`model Society` in `backend/prisma/schema.prisma`): Shared model.
 * **`Role` / `Permission` / `RolePermission`**: Managed via the RBAC matrices.
-* **`AuditLog`**: Stored in MongoDB. Can be written to using the helper:
+* **`AuditLog`**: Stored in PostgreSQL. Can be written to using the helper:
   ```js
   const { logAudit } = require('../rbac/services/auditLogger');
   ```
@@ -268,7 +268,7 @@ Schedule the same Postman collection (5.2) against the live staging URL every fe
 Every team is responsible for its own module passing this section — this is not just Team 5's job. A permission check (Section 3) is worthless if the request that reaches it was already exploitable at a lower layer.
 
 ### 6.1 Secrets & environment variables
-- **No secret ever committed to the repo** — JWT signing key, MongoDB URI, SendGrid/Gemini keys, Cloudinary/S3 credentials all live in `.env` (git-ignored) locally and in Render/Netlify/Railway's secret manager in deployed environments.
+- **No secret ever committed to the repo** — JWT signing key, database URL, SendGrid/Gemini keys, Cloudinary/S3 credentials all live in `.env` (git-ignored) locally and in Render/Netlify/Railway's secret manager in deployed environments.
 - Add a pre-commit check: `.env` and `*.pem`/`*.key` must be in `.gitignore` from commit #1, not added after a leak.
 - Never `console.log` a full request/response object on auth or payment-adjacent routes — it's the most common way a token or password ends up in logs.
 
@@ -292,11 +292,11 @@ jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
 - Never accept `roleId`/`societyId`/`isAdmin` from the request body on register or profile-update routes — these are server-assigned only, never client-writable (see 6.4, mass assignment).
 
 ### 6.3 NoSQL injection & input validation
-Mongoose does not automatically stop operator injection (`{ "email": { "$ne": null } }` in a login body). Sanitize and validate every input.
+Object-shaped values (`{ "email": { "$ne": null } }` in a login body) must never reach a Prisma `where` or `data` clause. Validate every input and only pass values whose `typeof` is `string` (or that are on an allowlist).
 ```js
-// app.js — strips any key starting with $ or containing . from req.body/query/params
-const mongoSanitize = require('express-mongo-sanitize');
-app.use(mongoSanitize());
+// server.js — drops duplicate query params (HTTP parameter pollution)
+const hpp = require('hpp');
+app.use(hpp());
 ```
 ```js
 // Every route validates its body against a schema before touching the DB — use zod or joi, not manual if-checks
@@ -435,7 +435,7 @@ app.use((err, req, res, next) => {
 ```
 
 ### 6.14 Security checkpoints tied to the 3-day sprint
-- **End of Day 1**: helmet, CORS allow-list, mongo-sanitize, rate limiter on auth routes, and the global error handler are in place on the base Express app — before any team builds routes on top of it.
+- **End of Day 1**: helmet, CORS allow-list, hpp, rate limiter on auth routes, and the global error handler are in place on the base Express app — before any team builds routes on top of it.
 - **End of Day 2**: every route merged so far has been checked against 6.12's checklist — do a 15-minute group pass, not a solo one, since IDOR/scope bugs are easiest to catch when someone other than the author reviews.
 - **Day 3 (integration)**: run `npm audit` and the Trufflehog secret scan against the full merged codebase once, not per-branch, to catch anything that slipped through individual PRs.
 
@@ -476,7 +476,7 @@ Branch convention: each team commits only to its own branch — `T1`, `T2`, `T3`
 
 ### 7.3 Team 3 — Database & Storage
 - **Branch**: `T3`
-- **Owns**: All Mongoose schemas, indexes, relationships, seed scripts (`npm run seed`), backup/recovery strategy, migration scripts.
+- **Owns**: The Prisma schema and migrations, indexes, relationships, seed scripts (`npm run seed`), backup/recovery strategy, migration scripts.
 - **Depends on**: Nothing — this is a true Day-1 starting point.
 - **Blocks**: Team 2 (models) and Team 5 (User/Role schema fields).
 - **Do**:
@@ -528,19 +528,19 @@ Branch convention: each team commits only to its own branch — `T1`, `T2`, `T3`
   • Node.js & Express: The foundation runtime and framework for serving the API routes.
   • JWT ( jsonwebtoken ): Generates secure tokens for user session management (authentication) without needing
   stateful sessions.
-  • Security Middleware ( helmet ,  cors ,  mongo-sanitize ):
+  • Security Middleware ( helmet ,  cors ,  hpp ):
       •  helmet : Sets secure HTTP headers to prevent attacks.
       •  cors : Controls which external domains can talk to the backend.
-      •  mongo-sanitize : Prevents NoSQL Injection attacks.
+      •  hpp : Drops duplicate query parameters (parameter pollution).
   • Jest & Supertest: Used for writing automated tests to verify that API endpoints respond correctly.
   ──────
   ### 🗄️ 3. Database & Storage (Team 3) — Data Management
 
-  • MongoDB: A NoSQL document database ideal for flexible data schemas.
-  • Mongoose: A library that maps MongoDB documents to JavaScript objects and enforces schemas.
+  • PostgreSQL: A relational database with transactions and constraints.
+  • Prisma: A library that maps tables to JavaScript objects and runs the migrations.
   • Idempotent Seeding Scripts: Populate the database with default roles, permissions, and settings safely (without
   duplicates) when the server starts.
-  • MongoDB Memory Server: Runs a temporary database completely in memory. This is highly useful for unit tests so
+  • Temporary Postgres databases: Each test run clones a throwaway database. This is highly useful for unit tests so
   they run fast and don't overwrite real data.
   ──────
   ### ☁️ 4. External Services (Team 4) — Heavy Integrations
@@ -556,5 +556,5 @@ Branch convention: each team commits only to its own branch — `T1`, `T2`, `T3`
 
   • Custom Middleware ( requirePermission ,  attachScope ): Express functions that intercept incoming requests to
   ensure the authenticated user has the permissions needed to perform that action.
-  • Mongoose RBAC Models: Schemas ( Role ,  Permission ,  RolePermission ) stored in the database to map what each
+  • RBAC tables: Models ( Role ,  Permission ,  RolePermission ) stored in the database to map what each
   user role is allowed to do dynamically.

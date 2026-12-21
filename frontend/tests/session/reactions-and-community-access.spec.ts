@@ -42,15 +42,13 @@ const { withDatabase } = nodeRequire(
 
 const stamp = () => `rx-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 const REACTION_PATH =
-  /^\/api\/v1\/channels\/messages\/[0-9a-f]{24}\/reactions$/;
+  /^\/api\/v1\/channels\/messages\/[0-9a-f-]{36}\/reactions$/;
 const reactionCount = (text: string) =>
-  withDatabase(target, async (db: any) => {
-    const message = await db
-      .collection("messages")
-      .findOne({ plainText: text });
-    return db
-      .collection("reactions")
-      .countDocuments({ messageId: message._id });
+  withDatabase(target, async (prisma: any) => {
+    const message = await prisma.message.findFirst({
+      where: { plainText: text },
+    });
+    return prisma.reaction.count({ where: { messageId: message.id } });
   });
 
 test.describe.configure({ mode: "serial" });
