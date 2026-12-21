@@ -44,7 +44,11 @@ const checkFields = (body) => {
     errors.push(`priority must be one of ${PRIORITIES.join(", ")}`);
   if (body.completed !== undefined && typeof body.completed !== "boolean")
     errors.push("completed must be a boolean");
-  if (body.dueDate !== undefined && body.dueDate !== null) {
+  if (
+    body.dueDate !== undefined &&
+    body.dueDate !== null &&
+    body.dueDate !== ""
+  ) {
     const d = toDate(body.dueDate);
     if (!(d instanceof Date) || Number.isNaN(d.getTime()))
       errors.push("dueDate must be a valid date");
@@ -282,6 +286,8 @@ const updateTask = async (req, res, next) => {
 
     // The task and its blocker list change together or not at all.
     const row = await prisma.$transaction(async (tx) => {
+      // Lock the task so two concurrent blocker replacements do not merge into a union.
+      await tx.$queryRaw`SELECT id FROM tasks WHERE id = ${id}::uuid FOR UPDATE`;
       if (blockers) {
         await tx.taskBlocker.deleteMany({ where: { taskId: id } });
         if (blockers.length)

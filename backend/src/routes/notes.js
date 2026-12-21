@@ -56,6 +56,8 @@ const checkText = (body) => {
     if (body[f] !== undefined && typeof body[f] !== "string")
       errors.push(`${f} must be a string`);
   }
+  if (typeof body.title === "string" && !body.title.trim())
+    errors.push("title must not be blank");
   if (errors.length) throw new ValidationError(errors);
 };
 
@@ -222,7 +224,9 @@ router.put(
       const data = {};
       if (title !== undefined) data.title = title;
       if (content !== undefined) data.content = content;
-      if (isPublic !== undefined) data.isPublic = isPublic;
+      // Unchanged visibility is left out so a stale request cannot undo the author's change.
+      if (isPublic !== undefined && isPublic !== note.isPublic)
+        data.isPublic = isPublic;
 
       const updated = await prisma.note.update({
         where: { id: note.id },

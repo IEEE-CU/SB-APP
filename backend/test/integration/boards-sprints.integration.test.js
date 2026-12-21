@@ -315,9 +315,10 @@ describe("sprints and milestones", () => {
     const list = await call("chairA", "GET", `/societies/${A}/roadmap/sprints`);
     assert.equal(list.status, 200);
     const ids = list.body.data.map((s) => s.id);
-    assert.ok(
-      ids.indexOf(second.body.data.id) < ids.indexOf(first.body.data.id),
-    );
+    const secondAt = ids.indexOf(second.body.data.id);
+    const firstAt = ids.indexOf(first.body.data.id);
+    assert.ok(secondAt >= 0 && firstAt >= 0, "both sprints are listed");
+    assert.ok(secondAt < firstAt);
 
     const upd = await call(
       "chairA",
@@ -429,7 +430,10 @@ describe("sprints and milestones", () => {
       `/societies/${A}/roadmap/milestones`,
     );
     const ids = list.body.data.map((m) => m.id);
-    assert.ok(ids.indexOf(early.body.data.id) < ids.indexOf(late.body.data.id));
+    const earlyAt = ids.indexOf(early.body.data.id);
+    const lateAt = ids.indexOf(late.body.data.id);
+    assert.ok(earlyAt >= 0 && lateAt >= 0, "both milestones are listed");
+    assert.ok(earlyAt < lateAt);
     assert.equal(
       (await call("chairA", "GET", `/societies/${B}/roadmap/milestones`))
         .status,

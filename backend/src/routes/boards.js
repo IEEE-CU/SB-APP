@@ -330,6 +330,9 @@ router.put(
 
       // The change and the "done" announcement are committed together.
       const updated = await prisma.$transaction(async (tx) => {
+        // Serialise card updates on the board so concurrent relation rewrites
+        // replace one another instead of merging into a union.
+        await lockChannel(tx, channel.id);
         // The status change is decided on the row as it is now, not as it was read.
         const current = await tx.boardCard.findUnique({
           where: { id },
@@ -358,10 +361,15 @@ router.put(
 
         // Auto-post an announcement to the board's channel when a card becomes DONE.
         if (data.status === "DONE" && current.status !== "DONE") {
+          // A long title is shortened so the announcement stays within the message limits.
+          const title =
+            row.title.length > 200
+              ? `${row.title.slice(0, 197)}...`
+              : row.title;
           await tx.message.create({
             data: {
-              body: `🎉 Task Completed: **${row.title}** has been marked as DONE on board #${channel.name}!`,
-              plainText: `🎉 Task Completed: ${row.title} has been marked as DONE on board #${channel.name}!`,
+              body: `🎉 Task Completed: **${title}** has been marked as DONE on board #${channel.name}!`,
+              plainText: `🎉 Task Completed: ${title} has been marked as DONE on board #${channel.name}!`,
               authorId: req.user.id,
               societyId: channel.societyId,
               channelId: channel.id,

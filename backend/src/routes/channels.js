@@ -727,6 +727,8 @@ router.post(
       // Single choice: voting for an option moves the user's vote there, and voting again for
       // the same option withdraws it. Done in one transaction so the user never holds two votes.
       await prisma.$transaction(async (tx) => {
+        // Lock the poll message so two overlapping votes from one user run one after the other.
+        await tx.$queryRaw`SELECT id FROM messages WHERE id = ${message.id}::uuid FOR UPDATE`;
         const removed = await tx.pollVote.deleteMany({
           where: { optionId, userId },
         });
