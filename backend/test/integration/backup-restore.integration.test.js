@@ -131,17 +131,27 @@ describe("backup and restore", () => {
     });
   });
 
-  test("a second backup in the same second never overwrites an existing file", async () => {
-    const before = fs.readdirSync(dir).filter((n) => n.endsWith(".dump"));
-    assert.ok(before.length >= 1);
-    const again = script(a, BACKUP, dir);
-    const after = fs.readdirSync(dir).filter((n) => n.endsWith(".dump"));
-    for (const n of before) assert.ok(after.includes(n));
-    assert.deepEqual(
-      fs.readdirSync(dir).filter((n) => n.endsWith(".partial")),
-      [],
-    );
-    assert.ok(again.status === 0 || /already exists/i.test(again.stderr));
+  test("a second backup with the same timestamp is refused and never overwrites", async () => {
+    const sameDir = fs.mkdtempSync(path.join(os.tmpdir(), "sbapp-bk-same-"));
+    try {
+      // Freeze the clock so both backups pick the same final file name.
+      const FROZEN = `Date.prototype.toISOString = () => "2030-01-01T00:00:00.000Z";\n${BACKUP}`;
+      const first = script(a, FROZEN, sameDir);
+      assert.equal(first.status, 0, first.stdout + first.stderr);
+      const file = JSON.parse(first.stdout.trim().split("\n").pop()).file;
+      const original = fs.readFileSync(file);
+
+      // Change the database so a replacement would differ from the original.
+      await withClient(a, (c) => insert(c, "same-stamp@example.test"));
+
+      const again = script(a, FROZEN, sameDir);
+      assert.notEqual(again.status, 0);
+      assert.match(again.stderr, /BACKUP_EXISTS/);
+      assert.ok(fs.readFileSync(file).equals(original));
+      assert.deepEqual(fs.readdirSync(sameDir), [path.basename(file)]);
+    } finally {
+      fs.rmSync(sameDir, { recursive: true, force: true });
+    }
   });
 
   test("a backup of one database is refused for another, and nothing changes", async () => {

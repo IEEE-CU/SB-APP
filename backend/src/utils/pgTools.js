@@ -18,7 +18,9 @@ const { spawn, spawnSync } = require("child_process");
 const path = require("path");
 const { DestructiveOperationRefused } = require("./dbSafety");
 
-const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+// "localhost" is deliberately absent: it can resolve to 127.0.0.1 or ::1, so
+// it cannot be tied to the address a container publishes.
+const LOOPBACK = new Set(["127.0.0.1", "::1"]);
 const CONTAINER_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const MAX_STDERR = 4000;
 const TOOL_ENV_VAR = { pg_dump: "PG_DUMP_BIN", pg_restore: "PG_RESTORE_BIN" };
@@ -36,7 +38,7 @@ function connectionFromUrl(rawUrl) {
   );
   const dbName = decodeURIComponent(url.pathname.replace(/^\//, ""));
   return {
-    host: url.hostname,
+    host: url.hostname.replace(/^\[(.*)\]$/, "$1"),
     port: url.port || "5432",
     user: decodeURIComponent(url.username || ""),
     password: decodeURIComponent(url.password || ""),
@@ -53,15 +55,25 @@ function probeOnPath(tool) {
   return !result.error && result.status === 0;
 }
 
-function containerPublishesPort(container, port) {
+/** True when a published address ("127.0.0.1", "0.0.0.0", "::", "::1") serves host. */
+function publishedAddressServes(address, host) {
+  if (address === host) return true;
+  if (address === "0.0.0.0") return host === "127.0.0.1";
+  if (address === "::") return host === "::1";
+  return false;
+}
+
+function containerPublishes(container, host, port) {
   const result = spawnSync("docker", ["port", container, "5432/tcp"], {
     encoding: "utf8",
     windowsHide: true,
   });
   if (result.error || result.status !== 0) return false;
-  return result.stdout
-    .split(/\r?\n/)
-    .some((line) => line.trim().endsWith(`:${port}`));
+  return result.stdout.split(/\r?\n/).some((line) => {
+    const m = /^\s*(?:\[([^\]]+)\]|([^:\s]+)):(\d+)\s*$/.exec(line);
+    if (!m || m[3] !== String(port)) return false;
+    return publishedAddressServes(m[1] || m[2], host);
+  });
 }
 
 /**
@@ -84,12 +96,12 @@ function resolveTool(tool, connection, env = process.env) {
     }
     if (!LOOPBACK.has(connection.host)) {
       unavailable(
-        "PG_DOCKER_CONTAINER can only be used for a loopback database host.",
+        "PG_DOCKER_CONTAINER can only be used when DATABASE_URL names 127.0.0.1 or [::1] explicitly (not localhost).",
       );
     }
-    if (!containerPublishesPort(container, connection.port)) {
+    if (!containerPublishes(container, connection.host, connection.port)) {
       unavailable(
-        `The container "${container}" is not running or does not publish port ${connection.port}, so it is not the server DATABASE_URL points at.`,
+        `The container "${container}" is not running or does not publish ${connection.host}:${connection.port}, so it is not the server DATABASE_URL points at.`,
       );
     }
     return {
@@ -173,6 +185,12 @@ function runTool({
       if (stderr.length < MAX_STDERR) stderr += chunk.toString("utf8");
     });
     if (stdout) {
+      // A failing destination (disk full, closed file) must stop the child and
+      // reject, so the caller's cleanup runs.
+      stdout.on("error", (error) => {
+        child.kill();
+        reject(error);
+      });
       child.stdout.pipe(stdout);
     } else {
       child.stdout.on("data", (chunk) => {

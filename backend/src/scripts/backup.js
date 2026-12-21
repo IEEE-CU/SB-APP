@@ -59,8 +59,12 @@ const performBackup = async ({
 
   // Flag "wx": fail instead of overwriting anything.
   const out = fs.createWriteStream(partialPath, { flags: "wx", mode: 0o600 });
+  // Only remove the partial file if THIS invocation created it; an EEXIST
+  // refusal means it belongs to a competing backup.
+  let createdPartial = false;
   try {
     await once(out, "open");
+    createdPartial = true;
     const result = await runTool({
       tool: "pg_dump",
       connection,
@@ -89,13 +93,19 @@ const performBackup = async ({
       );
     }
 
-    if (fs.existsSync(finalPath)) {
-      failed("BACKUP_EXISTS", "Backup file already exists; not overwriting.");
+    // linkSync fails if the destination exists (atomic no-replace publish).
+    try {
+      fs.linkSync(partialPath, finalPath);
+    } catch (error) {
+      if (error.code === "EEXIST") {
+        failed("BACKUP_EXISTS", "Backup file already exists; not overwriting.");
+      }
+      throw error;
     }
-    fs.renameSync(partialPath, finalPath);
+    fs.rmSync(partialPath, { force: true });
   } catch (error) {
     out.destroy();
-    fs.rmSync(partialPath, { force: true });
+    if (createdPartial) fs.rmSync(partialPath, { force: true });
     throw error;
   }
 

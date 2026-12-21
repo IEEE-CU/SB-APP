@@ -95,8 +95,12 @@ function assertLooksLikeThisApp(tableData) {
 }
 
 function resolveBackupFile(requested, backupDir = BACKUP_DIR) {
-  let targetFile = requested;
-  if (targetFile && !targetFile.endsWith(".dump")) targetFile = undefined;
+  const targetFile = requested;
+  if (targetFile && !targetFile.endsWith(".dump")) {
+    throw new Error(
+      `Unsupported backup file "${targetFile}": expected a .dump file made by npm run backup. Omit the argument to use the newest backup.`,
+    );
+  }
 
   if (!targetFile) {
     if (!fs.existsSync(backupDir)) {

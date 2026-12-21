@@ -59,7 +59,9 @@ services:
     environment:
       NODE_ENV: production
       PORT: 5000
-      DATABASE_URL: postgresql://${POSTGRES_USER:-sbapp}:${POSTGRES_PASSWORD}@postgres:5432/${DB_NAME:-sbapp}
+      # Compose cannot URL-encode, so this is set explicitly in .env with the
+      # password percent-encoded (see docker/env.example).
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env (copy docker/env.example)}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (copy docker/env.example)}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-8h}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}

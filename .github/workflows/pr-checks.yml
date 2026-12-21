@@ -118,7 +118,7 @@ jobs:
       - name: Validate docker compose files
         run: |
           docker compose -f docker-compose.yml config -q
-          JWT_SECRET=ci-validation-only POSTGRES_PASSWORD=ci-validation-only docker compose -f docker-compose.prod.yml --env-file docker/env.example config -q
+          JWT_SECRET=ci-validation-only POSTGRES_PASSWORD=ci-validation-only DATABASE_URL=postgresql://ci:ci@postgres:5432/ci docker compose -f docker-compose.prod.yml --env-file docker/env.example config -q
 
   # Browser (Playwright) session specs, one spec per fresh isolated harness. Separate job so the
   # browser download and the long run do not delay the fast checks above.

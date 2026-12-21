@@ -10,7 +10,9 @@ npm run storage:init          # one time, idempotent: garage layout + bucket + d
 npm run dev                   # temporary Postgres database + frontend (needs the postgres container)
 ```
 
-`npm run dev -w backend` (nodemon, uses `backend/.env`) against the compose Postgres: set `DATABASE_URL=postgresql://sbapp:sbapp_dev_only@127.0.0.1:5432/sbapp` (use the port you set in `POSTGRES_PORT` if 5432 was taken) and `JWT_SECRET` in `backend/.env`.
+If you set `POSTGRES_PORT=5433`, `npm run dev` still connects to 5432 for its temporary database. Also set `TEST_DATABASE_ADMIN_URL=postgresql://sbapp:sbapp_dev_only@127.0.0.1:5433/postgres`.
+
+`npm run dev -w backend` (nodemon, uses `backend/.env`) against the compose Postgres: set `DATABASE_URL=postgresql://sbapp:sbapp_dev_only@127.0.0.1:5432/sbapp` (use the port you set in `POSTGRES_PORT` if 5432 was taken) and `JWT_SECRET` in `backend/.env`. The compose database starts empty, so create its tables once first: `cd backend && npx prisma migrate deploy` (it reads `DATABASE_URL`). Without it, queries such as login fail.
 Garage config is `docker/garage/garage.toml` (dev secrets only). Deleted objects free disk after ~10 min (lazy GC).
 
 ## Storage

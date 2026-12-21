@@ -129,8 +129,8 @@ const listEvents = async (req, res) => {
 
 ## 🗃️ 4. Shared Data Models
 
-* **`User`** (`backend/src/models/User.js`): Shared model.
-* **`Society`** (`backend/src/models/Society.js`): Shared model.
+* **`User`** (`model User` in `backend/prisma/schema.prisma`): Shared model.
+* **`Society`** (`model Society` in `backend/prisma/schema.prisma`): Shared model.
 * **`Role` / `Permission` / `RolePermission`**: Managed via the RBAC matrices.
 * **`AuditLog`**: Stored in PostgreSQL. Can be written to using the helper:
   ```js
