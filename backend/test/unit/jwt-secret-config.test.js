@@ -176,7 +176,7 @@ function childEnv(extra) {
   return {
     ...env,
     NODE_ENV: "production",
-    MONGODB_URI: "mongodb://127.0.0.1:1/unused",
+    DATABASE_URL: "postgresql://nobody:nothing@127.0.0.1:1/unused",
     PORT: "0",
     ...extra,
   };
@@ -274,14 +274,27 @@ test("production start-up with a valid secret listens, and never prints the secr
 
 // ---- one environment's tokens are not another's -------------------------------------------------------
 
+const UID = "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f0001";
+
 test("a token signed with one secret is rejected by an environment configured with another", async () => {
-  const User = require("../../src/models/User");
-  const realFindById = User.findById;
   const savedSecret = process.env.JWT_SECRET;
+  // A user lookup that always finds the same account; the appointment lookup finds none.
+  const prismaFile = require.resolve("../../src/config/prisma.js");
+  const realPrisma = require.cache[prismaFile];
+  require.cache[prismaFile] = {
+    id: prismaFile,
+    filename: prismaFile,
+    loaded: true,
+    exports: {
+      prisma: {
+        user: { findUnique: async () => ({ id: UID }) },
+        appointment: { findMany: async () => [] },
+      },
+    },
+  };
+  const authFile = require.resolve("../../src/middleware/auth.js");
+  delete require.cache[authFile];
   const { authenticate } = require("../../src/middleware/auth");
-  User.findById = () => ({
-    populate: async () => ({ _id: "u1", role: "OFFICE_BEARER" }),
-  });
   const secretA = `${GOOD_SECRET}-A`;
   const secretB = `${GOOD_SECRET}-B`;
   const run = async (secret, token) => {
@@ -309,7 +322,7 @@ test("a token signed with one secret is rejected by an environment configured wi
     return { passed, res };
   };
   try {
-    const token = jwt.sign({ id: "u1", role: "ADMIN" }, secretA, {
+    const token = jwt.sign({ id: UID, role: "ADMIN" }, secretA, {
       expiresIn: "1h",
     });
 
@@ -321,7 +334,9 @@ test("a token signed with one secret is rejected by an environment configured wi
     assert.equal(otherEnvironment.res.statusCode, 401);
     assert.equal(otherEnvironment.res.body.message, "Invalid token.");
   } finally {
-    User.findById = realFindById;
+    delete require.cache[prismaFile];
+    if (realPrisma) require.cache[prismaFile] = realPrisma;
+    delete require.cache[authFile];
     if (savedSecret === undefined) delete process.env.JWT_SECRET;
     else process.env.JWT_SECRET = savedSecret;
   }

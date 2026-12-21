@@ -1,28 +1,24 @@
 /**
  * Database Seeding Script
- * Seeds the MongoDB database with IEEE societies and admin users
+ * Seeds the PostgreSQL database with IEEE societies, the RBAC matrix and admin users.
+ *
+ * DESTRUCTIVE: it wipes users, societies, projects, calendar events, announcements,
+ * roles, permissions and appointments (and everything that references them) first.
+ * The target database must be authorized explicitly (see utils/dbSafety.js).
  *
  * Usage: npm run seed
  */
 
 require("dotenv").config();
-const mongoose = require("mongoose");
-const connectDB = require("../config/database");
+const crypto = require("crypto");
+const bcrypt = require("bcryptjs");
+const { getPrisma, disconnectDB } = require("../config/prisma");
+const { BCRYPT_ROUNDS } = require("../services/users");
+const { truncatePreservingAudit } = require("../utils/truncatePreservingAudit");
 const {
   assertDestructiveTargetAllowed,
   assertConnectedToValidatedTarget,
 } = require("../utils/dbSafety");
-
-// Import models
-const User = require("../models/User");
-const Society = require("../models/Society");
-const Project = require("../models/Project");
-const CalendarEvent = require("../models/CalendarEvent");
-const Announcement = require("../models/Announcement");
-const Role = require("../models/Role");
-const Permission = require("../models/Permission");
-const RolePermission = require("../models/RolePermission");
-const Appointment = require("../models/Appointment");
 
 // IEEE Societies data (from frontend constants)
 const IEEE_SOCIETIES = [
@@ -645,308 +641,325 @@ for (const prefix of ["society", "sb"]) {
 defaultMatrixMapping.society_faculty_advisor = everything;
 defaultMatrixMapping.local_advisory_committee = { "*": "full" };
 
+// Tables wiped before seeding. CASCADE also clears everything that references them
+// (tasks, messages, reports, transactions, ...), so no foreign key can block the wipe.
+const WIPED_TABLES = [
+  "users",
+  "societies",
+  "projects",
+  "calendar_events",
+  "announcements",
+  "roles",
+  "permissions",
+  "role_permissions",
+  "appointments",
+];
+
 async function seed({ env = process.env } = {}) {
   // Seeding wipes users, societies, roles and permissions. Validate and
-  // authorize the target BEFORE connecting or modifying any collection.
+  // authorize the target BEFORE connecting or modifying any table.
   const target = assertDestructiveTargetAllowed({ operation: "seed", env });
 
+  // getPrisma() connects with process.env.DATABASE_URL, so an explicit env that names
+  // another server would be validated but never used.
+  if (env.DATABASE_URL !== process.env.DATABASE_URL) {
+    throw new Error("seed must target the process DATABASE_URL");
+  }
+
+  const prisma = getPrisma();
   try {
-    const conn = await connectDB();
-    if (!conn) {
-      throw new Error("Database connection failed; seeding aborted.");
-    }
-    assertConnectedToValidatedTarget(target, mongoose.connection.name);
+    const [{ name: connectedName }] =
+      await prisma.$queryRaw`SELECT current_database() AS name`;
+    assertConnectedToValidatedTarget(target, connectedName);
     console.log("🌱 Starting database seeding...\n");
 
-    // Clear existing data
-    console.log("🗑️  Clearing existing data...");
-    await User.deleteMany({});
-    await Society.deleteMany({});
-    await Project.deleteMany({});
-    await CalendarEvent.deleteMany({});
-    await Announcement.deleteMany({});
-    await Role.deleteMany({});
-    await Permission.deleteMany({});
-    await RolePermission.deleteMany({});
-    await Appointment.deleteMany({});
+    // One hash per distinct seed password (bcrypt at cost 12 is slow, and the
+    // seeded accounts are development fixtures, so sharing a hash is fine).
+    const adminHash = await bcrypt.hash("admin1234", BCRYPT_ROUNDS);
+    const officeHash = await bcrypt.hash("office1234", BCRYPT_ROUNDS);
 
-    // Seed Roles
-    console.log("Seeding system roles...");
-    const dbRoles = {};
-    for (const r of systemRoles) {
-      const roleDoc = new Role({
-        ...r,
-        isSystemRole: true,
-      });
-      await roleDoc.save();
-      dbRoles[r.name] = roleDoc;
-    }
-    console.log(`   ✅ Seeded ${systemRoles.length} system roles`);
+    // Everything below is ONE transaction: a failure leaves the previous data untouched.
+    await prisma.$transaction(
+      async (tx) => {
+        console.log("🗑️  Clearing existing data...");
+        // The audit log survives a wipe (users are removed, their trail is not).
+        await truncatePreservingAudit(tx, WIPED_TABLES);
 
-    // Seed Permissions
-    console.log("Seeding system permissions...");
-    const dbPermissions = {};
-    for (const mod of rbacModules) {
-      for (const act of rbacActions) {
-        const key = `${mod}:${act}`;
-        const permDoc = new Permission({
-          module: mod,
-          action: act,
-          description: `Allows ${act} actions in ${mod} module`,
-        });
-        await permDoc.save();
-        dbPermissions[key] = permDoc;
-      }
-    }
-    console.log(
-      `   ✅ Seeded ${rbacModules.length * rbacActions.length} system permissions`,
-    );
-
-    // Seed Role-Permissions (Matrix)
-    console.log("Seeding Role-Permission Matrix...");
-    let matrixCount = 0;
-    for (const [roleName, mapping] of Object.entries(defaultMatrixMapping)) {
-      const roleDoc = dbRoles[roleName];
-      if (!roleDoc) continue;
-
-      for (const [permPattern, level] of Object.entries(mapping)) {
-        let matchingKeys = [];
-
-        if (permPattern === "*") {
-          matchingKeys = Object.keys(dbPermissions);
-        } else if (permPattern.endsWith(":*")) {
-          const modPrefix = permPattern.split(":")[0];
-          matchingKeys = Object.keys(dbPermissions).filter((k) =>
-            k.startsWith(`${modPrefix}:`),
-          );
-        } else {
-          matchingKeys = [permPattern];
+        // Seed Roles
+        console.log("Seeding system roles...");
+        const dbRoles = {};
+        for (const r of systemRoles) {
+          dbRoles[r.name] = await tx.role.create({
+            data: { ...r, isSystemRole: true },
+          });
         }
+        console.log(`   ✅ Seeded ${systemRoles.length} system roles`);
 
-        for (const key of matchingKeys) {
-          const permDoc = dbPermissions[key];
-          if (!permDoc) continue;
-
-          await RolePermission.findOneAndUpdate(
-            { role: roleDoc._id, permission: permDoc._id },
-            { accessLevel: level },
-            { upsert: true, new: true },
-          );
-          matrixCount++;
+        // Seed Permissions
+        console.log("Seeding system permissions...");
+        const dbPermissions = {};
+        for (const mod of rbacModules) {
+          for (const act of rbacActions) {
+            const key = `${mod}:${act}`;
+            dbPermissions[key] = await tx.permission.create({
+              data: {
+                module: mod,
+                action: act,
+                key,
+                description: `Allows ${act} actions in ${mod} module`,
+              },
+            });
+          }
         }
-      }
-    }
-    console.log(
-      `   ✅ Configured role-permission matrix (${matrixCount} mappings ensured)`,
-    );
-
-    // Combine all societies
-    const allSocieties = [
-      ...IEEE_SOCIETIES,
-      ...AFFINITY_GROUPS,
-      ...IEEE_COUNCILS,
-    ];
-
-    // Create societies
-    console.log("🏛️  Creating societies...");
-    const createdSocieties = await Society.insertMany(allSocieties);
-    console.log(`   ✅ Created ${createdSocieties.length} societies`);
-
-    // Create society ID map
-    const societyMap = {};
-    createdSocieties.forEach((s) => {
-      societyMap[s.shortName] = s._id;
-    });
-
-    // Create admin users
-    console.log("👤 Creating admin users...");
-    const createdAdmins = [];
-    for (const admin of ADMIN_USERS) {
-      const u = await User.create(admin);
-      createdAdmins.push(u);
-    }
-    console.log(`   ✅ Created ${ADMIN_USERS.length} admin users`);
-
-    // Assign Super Admin appointments
-    const sbAdvisorRole = await Role.findOne({ name: "sb_branch_counselor" });
-    const committeeRole = await Role.findOne({
-      name: "local_advisory_committee",
-    });
-    if (sbAdvisorRole) {
-      for (const admin of createdAdmins) {
-        await Appointment.create({
-          user: admin._id,
-          // admin@ is the Branch Counselor; the rest are the advisory committee.
-          role:
-            admin.email === "admin@ieee.org"
-              ? sbAdvisorRole._id
-              : committeeRole._id,
-          status: "approved",
-          proposedBy: admin._id,
-          approvedBy: admin._id,
-        });
-      }
-      console.log(
-        `   ✅ Assigned SB Branch Counselor appointments to all admin users`,
-      );
-    }
-
-    // Create office bearer users for each society
-    console.log("👥 Creating office bearer users...");
-    const societyChairRole = await Role.findOne({ name: "society_chair" });
-    const firstAdmin = createdAdmins[0];
-    let obCount = 0;
-    const createdEmails = new Set();
-
-    for (const society of createdSocieties) {
-      const email = generateEmail(society.shortName);
-
-      // Check for duplicate emails
-      if (createdEmails.has(email)) {
         console.log(
-          `   ⚠️  WARNING: Duplicate email ${email} for ${society.shortName} - skipping`,
+          `   ✅ Seeded ${rbacModules.length * rbacActions.length} system permissions`,
         );
-        continue;
-      }
 
-      const obUser = await User.create({
-        email,
-        password: "office1234",
-        name: `${society.shortName} Chair`,
-        societyId: society._id,
-      });
+        // Seed Role-Permissions (Matrix)
+        console.log("Seeding Role-Permission Matrix...");
+        const matrixRows = new Map(); // "roleId:permId" -> row (later entries override earlier)
+        for (const [roleName, mapping] of Object.entries(
+          defaultMatrixMapping,
+        )) {
+          const roleDoc = dbRoles[roleName];
+          if (!roleDoc) continue;
 
-      if (societyChairRole) {
-        await Appointment.create({
-          user: obUser._id,
-          role: societyChairRole._id,
-          society: society._id,
-          status: "approved",
-          proposedBy: firstAdmin._id,
-          approvedBy: firstAdmin._id,
+          for (const [permPattern, level] of Object.entries(mapping)) {
+            let matchingKeys = [];
+            if (permPattern === "*") {
+              matchingKeys = Object.keys(dbPermissions);
+            } else if (permPattern.endsWith(":*")) {
+              const modPrefix = permPattern.split(":")[0];
+              matchingKeys = Object.keys(dbPermissions).filter((k) =>
+                k.startsWith(`${modPrefix}:`),
+              );
+            } else {
+              matchingKeys = [permPattern];
+            }
+
+            for (const key of matchingKeys) {
+              const permDoc = dbPermissions[key];
+              if (!permDoc) continue;
+              matrixRows.set(`${roleDoc.id}:${permDoc.id}`, {
+                roleId: roleDoc.id,
+                permissionId: permDoc.id,
+                accessLevel: level,
+              });
+            }
+          }
+        }
+        await tx.rolePermission.createMany({
+          data: [...matrixRows.values()],
         });
-      }
+        console.log(
+          `   ✅ Configured role-permission matrix (${matrixRows.size} mappings)`,
+        );
 
-      createdEmails.add(email);
-      console.log(
-        `   ✅ ${email.padEnd(25)} → ${society.shortName.padEnd(10)} (${society.name})`,
-      );
-      obCount++;
-    }
+        // Create societies
+        console.log("🏛️  Creating societies...");
+        const allSocieties = [
+          ...IEEE_SOCIETIES,
+          ...AFFINITY_GROUPS,
+          ...IEEE_COUNCILS,
+        ];
+        const createdSocieties = await tx.society.createManyAndReturn({
+          data: allSocieties,
+        });
+        console.log(`   ✅ Created ${createdSocieties.length} societies`);
 
-    console.log(`   ✅ Created ${obCount} office bearer users`);
+        const societyMap = {};
+        createdSocieties.forEach((s) => {
+          societyMap[s.shortName] = s.id;
+        });
 
-    // Create sample projects
-    console.log("📁 Creating sample projects...");
-    const sampleProjects = [
-      {
-        societyId: societyMap["RAS"],
-        title: "Autonomous Agricultural Drone",
-        category: "TECHNICAL_PROJECT",
-        sanctioningBody: "IEEE R10 HAC",
-        amountSanctioned: 45000,
-        startDate: new Date("2024-01-15"),
-        status: "ONGOING",
-        description:
-          "Developing a low-cost drone for small-scale farmers to monitor crop health.",
-      },
-      {
-        societyId: societyMap["WIE"],
-        title: "STEM Outreach for Rural Girls",
-        category: "TECHNICAL_PROJECT",
-        sanctioningBody: "IEEE WIE HQ",
-        amountSanctioned: 15000,
-        startDate: new Date("2023-11-20"),
-        status: "COMPLETED",
-        description:
-          "Mentorship program and workshops for girls in grade 8-10 in rural Bangalore.",
-      },
-      {
-        societyId: societyMap["IEEE SB"],
-        title: "IEEE R10 SYWL Congress Travel",
-        category: "TRAVEL_GRANT",
-        sanctioningBody: "IEEE Region 10",
-        amountSanctioned: 65000,
-        startDate: new Date("2024-03-10"),
-        status: "ANNOUNCED",
-        description:
-          "Travel grant for Student Branch Chair to attend the Regional Congress in Tokyo.",
-      },
-      {
-        societyId: societyMap["IEEE CS"],
-        title: "IEEE CS Richard E. Merwin Scholarship",
-        category: "SCHOLARSHIP",
-        sanctioningBody: "IEEE Computer Society",
-        amountSanctioned: 82000,
-        startDate: new Date("2024-02-01"),
-        status: "AWARDED",
-        description:
-          "Prestigious scholarship recognized for active involvement in student branch leadership.",
-      },
-    ];
-    await Project.insertMany(sampleProjects);
-    console.log(`   ✅ Created ${sampleProjects.length} sample projects`);
+        // Create admin users
+        console.log("👤 Creating admin users...");
+        const createdAdmins = ADMIN_USERS.map(({ password: _p, ...admin }) => ({
+          id: crypto.randomUUID(),
+          ...admin,
+          password: adminHash,
+        }));
+        await tx.user.createMany({ data: createdAdmins });
+        console.log(`   ✅ Created ${ADMIN_USERS.length} admin users`);
 
-    // Create sample calendar events
-    console.log("📅 Creating sample calendar events...");
-    const now = new Date();
-    const sampleCalendarEvents = [
-      {
-        societyId: societyMap["IEEE CS"],
-        title: "CodeSprint 2024 Hackathon",
-        date: new Date(now.getFullYear(), now.getMonth(), 15),
-        time: "09:00",
-        venue: "Block 4, 3rd Floor Labs",
-        status: "CONFIRMED",
-        description:
-          "24-hour hackathon focused on sustainable development goals.",
-      },
-      {
-        societyId: societyMap["RAS"],
-        title: "Robotics Workshop: Line Follower",
-        date: new Date(now.getFullYear(), now.getMonth(), 22),
-        time: "14:00",
-        venue: "Auditorium Block 1",
-        status: "PROPOSED",
-        description:
-          "Introductory workshop for first year students on basic robotics.",
-      },
-      {
-        societyId: societyMap["WIE"],
-        title: "Women in Tech Panel Discussion",
-        date: new Date(now.getFullYear(), now.getMonth() + 1, 5),
-        time: "10:00",
-        venue: "Seminar Hall",
-        status: "CONFIRMED",
-        description:
-          "Panel discussion with industry leaders from top tech companies.",
-      },
-    ];
-    await CalendarEvent.insertMany(sampleCalendarEvents);
-    console.log(`   ✅ Created ${sampleCalendarEvents.length} calendar events`);
+        // Assign Super Admin appointments
+        const sbAdvisorRole = dbRoles.sb_branch_counselor;
+        const committeeRole = dbRoles.local_advisory_committee;
+        await tx.appointment.createMany({
+          data: createdAdmins.map((admin) => ({
+            userId: admin.id,
+            // admin@ is the Branch Counselor; the rest are the advisory committee.
+            roleId:
+              admin.email === "admin@ieee.org"
+                ? sbAdvisorRole.id
+                : committeeRole.id,
+            status: "approved",
+            proposedById: admin.id,
+            approvedById: admin.id,
+          })),
+        });
+        console.log(
+          `   ✅ Assigned SB Branch Counselor appointments to all admin users`,
+        );
 
-    // Create sample announcements
-    console.log("📢 Creating sample announcements...");
-    const sampleAnnouncements = [
-      {
-        title: "General Body Meeting",
-        message:
-          "All office bearers are requested to attend the GBM on Friday at 4 PM in Block 1 Auditorium.",
-        date: new Date(now.setDate(now.getDate() - 2)),
-        senderName: "CHRIST SBC",
-        targetAudience: "LEADERSHIP",
+        // Create office bearer users for each society
+        console.log("👥 Creating office bearer users...");
+        const societyChairRole = dbRoles.society_chair;
+        const firstAdmin = createdAdmins[0];
+        const createdEmails = new Set();
+        const obUsers = [];
+
+        for (const society of createdSocieties) {
+          const email = generateEmail(society.shortName);
+          if (createdEmails.has(email)) {
+            console.log(
+              `   ⚠️  WARNING: Duplicate email ${email} for ${society.shortName} - skipping`,
+            );
+            continue;
+          }
+          createdEmails.add(email);
+          obUsers.push({
+            id: crypto.randomUUID(),
+            email,
+            password: officeHash,
+            name: `${society.shortName} Chair`,
+            societyId: society.id,
+          });
+          console.log(
+            `   ✅ ${email.padEnd(25)} → ${society.shortName.padEnd(10)} (${society.name})`,
+          );
+        }
+        await tx.user.createMany({ data: obUsers });
+        await tx.appointment.createMany({
+          data: obUsers.map((u) => ({
+            userId: u.id,
+            roleId: societyChairRole.id,
+            societyId: u.societyId,
+            status: "approved",
+            proposedById: firstAdmin.id,
+            approvedById: firstAdmin.id,
+          })),
+        });
+        console.log(`   ✅ Created ${obUsers.length} office bearer users`);
+
+        // Create sample projects
+        console.log("📁 Creating sample projects...");
+        const sampleProjects = [
+          {
+            societyId: societyMap["RAS"],
+            title: "Autonomous Agricultural Drone",
+            category: "TECHNICAL_PROJECT",
+            sanctioningBody: "IEEE R10 HAC",
+            amountSanctioned: 45000,
+            startDate: new Date("2024-01-15"),
+            status: "ONGOING",
+            description:
+              "Developing a low-cost drone for small-scale farmers to monitor crop health.",
+          },
+          {
+            societyId: societyMap["WIE"],
+            title: "STEM Outreach for Rural Girls",
+            category: "TECHNICAL_PROJECT",
+            sanctioningBody: "IEEE WIE HQ",
+            amountSanctioned: 15000,
+            startDate: new Date("2023-11-20"),
+            status: "COMPLETED",
+            description:
+              "Mentorship program and workshops for girls in grade 8-10 in rural Bangalore.",
+          },
+          {
+            societyId: societyMap["IEEE SB"],
+            title: "IEEE R10 SYWL Congress Travel",
+            category: "TRAVEL_GRANT",
+            sanctioningBody: "IEEE Region 10",
+            amountSanctioned: 65000,
+            startDate: new Date("2024-03-10"),
+            status: "ANNOUNCED",
+            description:
+              "Travel grant for Student Branch Chair to attend the Regional Congress in Tokyo.",
+          },
+          {
+            societyId: societyMap["IEEE CS"],
+            title: "IEEE CS Richard E. Merwin Scholarship",
+            category: "SCHOLARSHIP",
+            sanctioningBody: "IEEE Computer Society",
+            amountSanctioned: 82000,
+            startDate: new Date("2024-02-01"),
+            status: "AWARDED",
+            description:
+              "Prestigious scholarship recognized for active involvement in student branch leadership.",
+          },
+        ];
+        await tx.project.createMany({ data: sampleProjects });
+        console.log(`   ✅ Created ${sampleProjects.length} sample projects`);
+
+        // Create sample calendar events
+        console.log("📅 Creating sample calendar events...");
+        const now = new Date();
+        const sampleCalendarEvents = [
+          {
+            societyId: societyMap["IEEE CS"],
+            title: "CodeSprint 2024 Hackathon",
+            date: new Date(now.getFullYear(), now.getMonth(), 15),
+            time: "09:00",
+            venue: "Block 4, 3rd Floor Labs",
+            status: "CONFIRMED",
+            description:
+              "24-hour hackathon focused on sustainable development goals.",
+          },
+          {
+            societyId: societyMap["RAS"],
+            title: "Robotics Workshop: Line Follower",
+            date: new Date(now.getFullYear(), now.getMonth(), 22),
+            time: "14:00",
+            venue: "Auditorium Block 1",
+            status: "PROPOSED",
+            description:
+              "Introductory workshop for first year students on basic robotics.",
+          },
+          {
+            societyId: societyMap["WIE"],
+            title: "Women in Tech Panel Discussion",
+            date: new Date(now.getFullYear(), now.getMonth() + 1, 5),
+            time: "10:00",
+            venue: "Seminar Hall",
+            status: "CONFIRMED",
+            description:
+              "Panel discussion with industry leaders from top tech companies.",
+          },
+        ];
+        await tx.calendarEvent.createMany({ data: sampleCalendarEvents });
+        console.log(
+          `   ✅ Created ${sampleCalendarEvents.length} calendar events`,
+        );
+
+        // Create sample announcements
+        console.log("📢 Creating sample announcements...");
+        const sampleAnnouncements = [
+          {
+            title: "General Body Meeting",
+            message:
+              "All office bearers are requested to attend the GBM on Friday at 4 PM in Block 1 Auditorium.",
+            date: new Date(now.setDate(now.getDate() - 2)),
+            senderName: "CHRIST SBC",
+            targetAudience: "LEADERSHIP",
+          },
+          {
+            title: "Membership Drive Extended",
+            message:
+              "The early bird membership drive has been extended by one week due to high demand.",
+            date: new Date(now.setDate(now.getDate() - 5)),
+            senderName: "Dean of Engineering",
+            targetAudience: "ALL",
+          },
+        ];
+        await tx.announcement.createMany({ data: sampleAnnouncements });
+        console.log(
+          `   ✅ Created ${sampleAnnouncements.length} announcements`,
+        );
       },
-      {
-        title: "Membership Drive Extended",
-        message:
-          "The early bird membership drive has been extended by one week due to high demand.",
-        date: new Date(now.setDate(now.getDate() - 5)),
-        senderName: "Dean of Engineering",
-        targetAudience: "ALL",
-      },
-    ];
-    await Announcement.insertMany(sampleAnnouncements);
-    console.log(`   ✅ Created ${sampleAnnouncements.length} announcements`);
+      { timeout: 120000, maxWait: 30000 },
+    );
 
     console.log("\n✨ Database seeding completed successfully!\n");
     console.log("📋 Login Credentials:");
@@ -956,6 +969,8 @@ async function seed({ env = process.env } = {}) {
   } catch (error) {
     console.error("❌ Seeding error:", error);
     throw error;
+  } finally {
+    await disconnectDB();
   }
 }
 
@@ -969,5 +984,3 @@ if (require.main === module) {
       process.exit(1);
     });
 }
-
-module.exports = seed;

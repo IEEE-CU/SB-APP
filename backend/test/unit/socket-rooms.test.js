@@ -15,17 +15,17 @@ const { test, beforeEach, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 
-const Channel = require("../../src/models/Channel");
-const Conversation = require("../../src/models/Conversation");
+const Channel = require("./helpers/model-shims").Channel;
+const Conversation = require("./helpers/model-shims").Conversation;
 
-const USER = "64b7f8f2a1b2c3d4e5f60aaa";
-const OTHER_USER = "64b7f8f2a1b2c3d4e5f60bbb";
-const THIRD_USER = "64b7f8f2a1b2c3d4e5f60ccc";
-const SOC_A = "64b7f8f2a1b2c3d4e5f60001";
-const SOC_B = "64b7f8f2a1b2c3d4e5f60002";
-const CH_A = "64b7f8f2a1b2c3d4e5f60a01"; // channel in society A
-const CH_B = "64b7f8f2a1b2c3d4e5f60b01"; // channel in society B
-const CONV = "64b7f8f2a1b2c3d4e5f60c01"; // conversation USER <-> OTHER_USER
+const USER = "64b7f8f2-a1b2-43d4-85f6-0aaa00000000";
+const OTHER_USER = "64b7f8f2-a1b2-43d4-85f6-0bbb00000000";
+const THIRD_USER = "64b7f8f2-a1b2-43d4-85f6-0ccc00000000";
+const SOC_A = "64b7f8f2-a1b2-43d4-85f6-000100000000";
+const SOC_B = "64b7f8f2-a1b2-43d4-85f6-000200000000";
+const CH_A = "64b7f8f2-a1b2-43d4-85f6-0a0100000000"; // channel in society A
+const CH_B = "64b7f8f2-a1b2-43d4-85f6-0b0100000000"; // channel in society B
+const CONV = "64b7f8f2-a1b2-43d4-85f6-0c0100000000"; // conversation USER <-> OTHER_USER
 
 let permissionsBySocietyUser;
 let realChannelFindById;
@@ -266,7 +266,7 @@ test("AUD-024: a non-participant cannot join a conversation room", async () => {
 test("an unknown channel or conversation is not joined", async () => {
   const socket = connect(USER);
   await settle();
-  const missing = "64b7f8f2a1b2c3d4e5f6ffff";
+  const missing = "64b7f8f2-a1b2-43d4-85f6-ffff00000000";
 
   await fire(socket, "channel:join", missing);
   await fire(socket, "conversation:join", missing);

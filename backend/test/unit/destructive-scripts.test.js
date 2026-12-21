@@ -16,7 +16,13 @@ const mongoose = require("mongoose");
 
 const FAKE_TARGET = "mongodb://127.0.0.1:27017/sbapp_unit_fixture";
 const AUTHORIZED_ENV = {
-  MONGODB_URI: FAKE_TARGET,
+  MONGODB_URI: FAKE_TARGET, // restore.js/backup.js are still Mongo until the pg_dump port
+  ALLOW_DESTRUCTIVE_DB_OPS: "sbapp_unit_fixture",
+};
+// seed.js / clearData.js are PostgreSQL.
+const PG_TARGET = "postgresql://u:p@127.0.0.1:5432/sbapp_unit_fixture";
+const PG_AUTHORIZED_ENV = {
+  DATABASE_URL: PG_TARGET,
   ALLOW_DESTRUCTIVE_DB_OPS: "sbapp_unit_fixture",
 };
 
@@ -65,7 +71,21 @@ function installStubs() {
     calls.exit.push(code);
   };
 
-  // The connection helper must not be reached in any of these tests.
+  // The Prisma client must not be reached in any of these tests: it is the only way
+  // seed.js / clearData.js touch the database, so a call here means a connection attempt.
+  stubModuleExports("../../src/config/prisma.js", {
+    getPrisma: () => {
+      calls.connect += 1;
+      throw new Error("blocked: test must never connect to a database");
+    },
+    connectDB: async () => {
+      calls.connectDB += 1;
+      throw new Error("blocked: connectDB must not be reached");
+    },
+    disconnectDB: async () => {},
+  });
+
+  // The legacy connection helper must not be reached in any of these tests.
   stubModuleExports("../../src/config/database.js", async () => {
     calls.connectDB += 1;
     throw new Error("blocked: connectDB must not be reached");
@@ -99,6 +119,7 @@ function installStubs() {
 
 function restoreStubs() {
   mongoose.connect = realConnect;
+  delete require.cache[require.resolve("../../src/config/prisma.js")];
   process.exit = realExit;
   fs.mkdirSync = realMkdirSync;
   while (modelStubs.length) modelStubs.pop()();
@@ -116,13 +137,13 @@ function freshRequire(rel) {
 // ---- clearData -----------------------------------------------------------
 
 test("importing clearData.js does not connect or delete anything", async () => {
-  const savedUri = process.env.MONGODB_URI;
-  delete process.env.MONGODB_URI;
+  const savedUri = process.env.DATABASE_URL;
+  delete process.env.DATABASE_URL;
   try {
     freshRequire("../../src/scripts/clearData.js");
     await settle();
   } finally {
-    if (savedUri !== undefined) process.env.MONGODB_URI = savedUri;
+    if (savedUri !== undefined) process.env.DATABASE_URL = savedUri;
   }
 
   assert.equal(calls.connect, 0, "mongoose.connect was called at import time");
@@ -134,7 +155,7 @@ test("clearAllData refuses without authorization and performs no database operat
   const clear = freshRequire("../../src/scripts/clearData.js");
 
   await assert.rejects(
-    () => clear.clearAllData({ env: { MONGODB_URI: FAKE_TARGET } }),
+    () => clear.clearAllData({ env: { DATABASE_URL: PG_TARGET } }),
     /authorization|refus/i,
   );
   assert.equal(calls.connect, 0);
@@ -147,7 +168,7 @@ test("clearAllData refuses a NODE_ENV=test-only configuration", async () => {
   await assert.rejects(
     () =>
       clear.clearAllData({
-        env: { MONGODB_URI: FAKE_TARGET, NODE_ENV: "test" },
+        env: { DATABASE_URL: PG_TARGET, NODE_ENV: "test" },
       }),
     /authorization|refus/i,
   );
@@ -158,10 +179,33 @@ test("clearAllData refuses a NODE_ENV=test-only configuration", async () => {
 test("clearAllData does not delete when the connection cannot be established", async () => {
   const clear = freshRequire("../../src/scripts/clearData.js");
 
-  // Authorized, but mongoose.connect is stubbed to fail: no delete may run.
-  await assert.rejects(() => clear.clearAllData({ env: AUTHORIZED_ENV }));
+  // Authorized, but the Prisma client is stubbed to fail: no delete may run.
+  const saved = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = PG_AUTHORIZED_ENV.DATABASE_URL;
+  try {
+    await assert.rejects(() => clear.clearAllData({ env: PG_AUTHORIZED_ENV }));
+  } finally {
+    if (saved === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = saved;
+  }
   assert.equal(calls.connect, 1);
   assert.equal(calls.deleteMany, 0);
+});
+
+test("clearAllData refuses an env URL that differs from the process DATABASE_URL", async () => {
+  const clear = freshRequire("../../src/scripts/clearData.js");
+  const saved = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = "postgresql://other:pw@127.0.0.1:5432/other";
+  try {
+    await assert.rejects(
+      () => clear.clearAllData({ env: PG_AUTHORIZED_ENV }),
+      /process DATABASE_URL/,
+    );
+  } finally {
+    if (saved === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = saved;
+  }
+  assert.equal(calls.connect, 0);
 });
 
 // ---- seed ----------------------------------------------------------------
@@ -170,7 +214,7 @@ test("seed refuses without authorization before connecting or deleting", async (
   const seed = freshRequire("../../src/scripts/seed.js");
 
   await assert.rejects(
-    () => seed({ env: { MONGODB_URI: FAKE_TARGET } }),
+    () => seed({ env: { DATABASE_URL: PG_TARGET } }),
     /authorization|refus/i,
   );
   assert.equal(calls.connectDB, 0, "connectDB was reached before validation");
@@ -183,7 +227,7 @@ test("seed refuses a production environment even with an authorization token", a
   await assert.rejects(
     () =>
       seed({
-        env: { ...AUTHORIZED_ENV, NODE_ENV: "production" },
+        env: { ...PG_AUTHORIZED_ENV, NODE_ENV: "production" },
       }),
     /production|refus/i,
   );
@@ -194,7 +238,7 @@ test("seed refuses a production environment even with an authorization token", a
 test("seed refuses a missing database URI before connecting", async () => {
   const seed = freshRequire("../../src/scripts/seed.js");
 
-  await assert.rejects(() => seed({ env: {} }), /uri|refus/i);
+  await assert.rejects(() => seed({ env: {} }), /url|refus/i);
   assert.equal(calls.connectDB, 0);
   assert.equal(calls.deleteMany, 0);
 });

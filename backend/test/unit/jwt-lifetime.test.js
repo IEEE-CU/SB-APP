@@ -1,22 +1,47 @@
 // JWT lifetime: the default is eight hours; an explicit JWT_EXPIRES_IN is
 // honored; sockets disconnect at the token's actual `exp`.
 //
-// The real login/register handlers are run with the User model stubbed (no
-// database) and the resulting token is decoded.
+// The real login/register handlers are run with the Prisma client and the user
+// service stubbed (no database) and the resulting token is decoded.
 const { test, beforeEach, afterEach, mock } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const jwt = require("jsonwebtoken");
 
-const User = require("../../src/models/User");
-
 const SECRET = "unit-test-secret-not-used-anywhere-else";
-const USER_ID = "64b7f8f2a1b2c3d4e5f60aaa";
+const USER_ID = "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f0aaa";
 
 let savedSecret;
 let savedLifetime;
-let realFindOne;
-let realCreate;
+let registering = false;
+
+const user = {
+  id: USER_ID,
+  email: "a@example.org",
+  name: "Alice",
+  societyId: null,
+  password: "hash",
+};
+function stubModule(rel, exportsValue) {
+  const file = require.resolve(path.join(__dirname, rel));
+  require.cache[file] = {
+    id: file,
+    filename: file,
+    loaded: true,
+    exports: exportsValue,
+  };
+}
+// login finds the account; register's "does it exist already?" lookup finds nothing.
+stubModule("../../src/config/prisma.js", {
+  prisma: {
+    user: { findUnique: async () => (registering ? null : user) },
+  },
+});
+stubModule("../../src/services/users.js", {
+  createUser: async () => user,
+  setPassword: async () => user,
+  verifyPassword: async () => true,
+});
 
 beforeEach(() => {
   savedSecret = process.env.JWT_SECRET;
@@ -24,33 +49,11 @@ beforeEach(() => {
   process.env.JWT_SECRET = SECRET;
   delete process.env.JWT_EXPIRES_IN;
 
-  realFindOne = User.findOne;
-  realCreate = User.create;
-  const user = {
-    _id: USER_ID,
-    email: "a@example.org",
-    name: "Alice",
-    role: "OFFICE_BEARER",
-    societyId: null,
-    comparePassword: async () => true,
-  };
-  // login: findOne(...).select(...).populate(...) -> user; register: findOne -> null
-  User.findOne = (query) => {
-    const chain = {
-      select: () => chain,
-      populate: () => chain,
-      then: (resolve, reject) =>
-        Promise.resolve(query.__registering ? null : user).then(resolve, reject),
-    };
-    return chain;
-  };
-  User.create = async () => user;
+  registering = false;
 });
 
 afterEach(() => {
   mock.timers.reset();
-  User.findOne = realFindOne;
-  User.create = realCreate;
   if (savedSecret === undefined) delete process.env.JWT_SECRET;
   else process.env.JWT_SECRET = savedSecret;
   if (savedLifetime === undefined) delete process.env.JWT_EXPIRES_IN;
@@ -84,7 +87,10 @@ async function issueToken(routePath, body) {
     error = e || null;
   });
   assert.equal(error, null);
-  assert.ok(res.body?.data?.token, `no token from ${routePath}: ${JSON.stringify(res.body)}`);
+  assert.ok(
+    res.body?.data?.token,
+    `no token from ${routePath}: ${JSON.stringify(res.body)}`,
+  );
   return jwt.verify(res.body.data.token, SECRET);
 }
 
@@ -103,7 +109,7 @@ test("login issues tokens that live eight hours by default", async () => {
 
 test("register issues tokens that live eight hours by default", async () => {
   // Make the "existing user" lookup report no match for registration.
-  User.findOne = () => ({ then: (resolve) => resolve(null) });
+  registering = true;
   const claims = await issueToken("/register", registerBody);
 
   assert.equal(claims.exp - claims.iat, 8 * 60 * 60);

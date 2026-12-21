@@ -16,31 +16,20 @@
 // role-permission matrix stays editable by super_admin and faculty_advisor levels
 // only (unchanged), and only for roles and permissions that exist.
 //
-// The real controllers and the real Role schema run; database calls are stubbed. No
-// database or server is involved. See role-management.integration.test.js for the
+// The real controllers run; the Prisma client is replaced by an in-memory stub. No
+// database or server is involved. The enum and constraint checks the database itself
+// makes (an unknown level, a duplicate name racing past the lookup) are covered against
+// a real database in See role-management.integration.test.js for the
 // same behavior against a real database.
 const { test, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
-const mongoose = require("mongoose");
+const { isValidId } = require("../../src/db/ids");
 
-const Role = require("../../src/models/Role");
-const Permission = require("../../src/models/Permission");
-const RolePermission = require("../../src/models/RolePermission");
-
-const ROLE_ID = "64b7f8f2a1b2c3d4e5f6a001";
-const PERM_ID = "64b7f8f2a1b2c3d4e5f6a002";
-const GHOST_ID = "64b7f8f2a1b2c3d4e5f6a0ff";
-const CALLER = "64b7f8f2a1b2c3d4e5f6a009";
-
-const original = {
-  roleFindOne: Role.findOne,
-  roleFindById: Role.findById,
-  roleSave: Role.prototype.save,
-  permFindOne: Permission.findOne,
-  permFindById: Permission.findById,
-  rpUpdate: RolePermission.findOneAndUpdate,
-};
+const ROLE_ID = "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5fa001";
+const PERM_ID = "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5fa002";
+const GHOST_ID = "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5fa0ff";
+const CALLER = "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5fa009";
 
 let saved; // roles that were "saved"
 let roleLookups;
@@ -78,50 +67,40 @@ beforeEach(() => {
   stubModule("../../src/services/resolvePermissions.js", {
     resolvePermissions: async () => ({}),
     invalidateCache: () => {},
+    invalidateCacheForRole: () => {},
   });
 
-  Role.findOne = async (query) => {
-    roleLookups.push(query);
-    if (query.name && existingRoleNames.has(query.name))
-      return { _id: ROLE_ID, name: query.name };
-    return null;
+  const prismaStub = {
+    role: {
+      findUnique: async ({ where }) => {
+        roleLookups.push(where);
+        if (where.name && existingRoleNames.has(where.name))
+          return { id: ROLE_ID, name: where.name };
+        if (where.id) return roles[where.id] ? { id: where.id } : null;
+        return null;
+      },
+      create: async ({ data }) => {
+        saved.push({ ...data });
+        return { ...data, id: "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5fb001" };
+      },
+    },
+    permission: {
+      findUnique: async ({ where }) =>
+        where.id && permissions[where.id] ? { id: where.id } : null,
+    },
+    rolePermission: {
+      upsert: async (args) => {
+        upserts.push(args);
+        return {
+          role: { name: "r" },
+          permission: { key: "p:k" },
+          accessLevel: args.create.accessLevel,
+        };
+      },
+    },
+    $transaction: async (fn) => fn(prismaStub),
   };
-  Role.findById = (id) => {
-    const found = roles[String(id)] ? { _id: id } : null;
-    return { select: async () => found };
-  };
-  Role.prototype.save = async function save() {
-    await this.validate();
-    saved.push(this.toObject());
-    return this;
-  };
-  Permission.findOne = async () => null;
-  Permission.findById = (id) => {
-    const found = permissions[String(id)] ? { _id: id } : null;
-    return { select: async () => found };
-  };
-  RolePermission.findOneAndUpdate = (filter, update) => {
-    upserts.push({ filter, update });
-    const doc = {
-      role: { name: "r" },
-      permission: { key: "p:k" },
-      accessLevel: update.accessLevel,
-    };
-    const chain = {
-      populate: () => chain,
-      then: (a, b) => Promise.resolve(doc).then(a, b),
-    };
-    return chain;
-  };
-});
-
-test.after(() => {
-  Role.findOne = original.roleFindOne;
-  Role.findById = original.roleFindById;
-  Role.prototype.save = original.roleSave;
-  Permission.findOne = original.permFindOne;
-  Permission.findById = original.permFindById;
-  RolePermission.findOneAndUpdate = original.rpUpdate;
+  stubModule("../../src/config/prisma.js", { prisma: prismaStub });
 });
 
 function mockRes() {
@@ -144,7 +123,7 @@ async function createRole(body, { userRole = "role_manager" } = {}) {
   const req = {
     body,
     userRole,
-    user: { _id: CALLER },
+    user: { id: CALLER },
     ip: "127.0.0.1",
     headers: {},
     socket: {},
@@ -171,7 +150,7 @@ async function updateRolePermission(body) {
   );
   const req = {
     body,
-    user: { _id: CALLER, isSuperAdmin: callerLevel === "super_admin" },
+    user: { id: CALLER, isSuperAdmin: callerLevel === "super_admin" },
     ip: "127.0.0.1",
     headers: {},
     socket: {},
@@ -274,14 +253,10 @@ test("create: missing fields, duplicates and unknown levels keep their establish
   const missing = await createRole({ name: "x" });
   existingRoleNames.add("dupe");
   const duplicate = await createRole(roleBody({ name: "Dupe" }));
-  const badLevel = await createRole(
-    roleBody({ name: "bad_level", level: "emperor" }),
-  );
 
   assert.equal(missing.res.statusCode, 400);
   assert.equal(duplicate.res.statusCode, 409);
   assert.equal(duplicate.res.body.error.code, "DUPLICATE_RESOURCE");
-  assert.equal(badLevel.error && badLevel.error.name, "ValidationError");
   assert.deepEqual(saved, []);
 });
 
@@ -296,7 +271,7 @@ test("create: body fields other than the documented ones are ignored", async () 
   );
 
   assert.equal(res.statusCode, 201);
-  assert.notEqual(String(saved[0]._id), GHOST_ID);
+  assert.equal(saved[0].id, undefined, "a client-supplied id was used");
   assert.equal(saved[0].permissions, undefined);
 });
 
@@ -322,8 +297,9 @@ test("role-permission: only the super_admin level may edit the shared matrix", a
   for (const level of ["super_admin"]) {
     callerLevel = level;
 
-    const { res } = await updateRolePermission(rpBody());
+    const { res, error } = await updateRolePermission(rpBody());
 
+    assert.equal(error, null, level);
     assert.equal(res.statusCode, 200, level);
   }
 });
@@ -380,14 +356,17 @@ test("role-permission: an invalid access level and missing fields keep their 400
 });
 
 test("role-permission: a valid update upserts exactly the verified role and permission", async () => {
-  const { res } = await updateRolePermission(
+  const { res, error } = await updateRolePermission(
     rpBody({ accessLevel: "approval" }),
   );
 
+  assert.equal(error, null);
   assert.equal(res.statusCode, 200);
   assert.equal(upserts.length, 1);
-  assert.equal(String(upserts[0].filter.role), ROLE_ID);
-  assert.equal(String(upserts[0].filter.permission), PERM_ID);
+  assert.deepEqual(upserts[0].where.roleId_permissionId, {
+    roleId: ROLE_ID,
+    permissionId: PERM_ID,
+  });
   assert.equal(upserts[0].update.accessLevel, "approval");
-  assert.ok(mongoose.isValidObjectId(upserts[0].filter.role));
+  assert.ok(isValidId(upserts[0].where.roleId_permissionId.roleId));
 });

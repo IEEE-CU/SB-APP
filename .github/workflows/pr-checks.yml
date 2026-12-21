@@ -19,10 +19,22 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    env:
-      # Stops mongodb-memory-server's postinstall from pre-populating node_modules/.cache, which the
-      # library prefers over ~/.cache/mongodb-binaries (defeating the cache + seed steps below).
-      MONGOMS_DISABLE_POSTINSTALL: "1"
+    # Disposable test databases are cloned from this server (see backend/scripts/lib/test-db.js;
+    # its default admin URL matches these dev-only credentials, so no secrets are involved).
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: sbapp
+          POSTGRES_PASSWORD: sbapp_dev_only
+          POSTGRES_DB: sbapp
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sbapp"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -66,28 +78,9 @@ jobs:
         if: steps.filter.outputs.backend == 'true' && hashFiles('backend/package.json') != ''
         run: npm ci
 
-      # The cached mongod must be restored BEFORE any step that starts an in-memory Mongo
-      # (the test server below does), otherwise each run downloads a binary from scratch.
-      - name: Cache MongoDB test binary
+      - name: Backend - Generate Prisma client
         if: steps.filter.outputs.backend == 'true' && hashFiles('backend/package.json') != ''
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/mongodb-binaries
-          key: mongodb-binary-7.0.24-${{ runner.os }}
-
-      - name: Seed MongoDB test binary (if not cached)
-        if: steps.filter.outputs.backend == 'true' && hashFiles('backend/package.json') != ''
-        run: |
-          cd backend
-          MONGOMS_DEBUG=1 node scripts/seed-mongo-test-binary.js
-          echo "--- ~/.cache/mongodb-binaries after seed ---"
-          ls -la ~/.cache/mongodb-binaries || true
-
-      - name: Point in-memory Mongo at the cached binary
-        if: steps.filter.outputs.backend == 'true' && hashFiles('backend/package.json') != ''
-        run: |
-          echo "MONGOMS_VERSION=7.0.24" >> "$GITHUB_ENV"
-          echo "MONGOMS_DOWNLOAD_DIR=$HOME/.cache/mongodb-binaries" >> "$GITHUB_ENV"
+        run: npx prisma generate --schema backend/prisma/schema.prisma
 
       - name: Backend - Checks
         if: steps.filter.outputs.backend == 'true' && hashFiles('backend/package.json') != ''
@@ -101,7 +94,7 @@ jobs:
           npm run test:contract
           node scripts/verify-rbac-matrix.js --baseUrl=http://localhost:5000
 
-      # Integration suite: every file against its own isolated in-memory harness on 127.0.0.1:5057
+      # Integration suite: every file against its own isolated harness and disposable PostgreSQL database on 127.0.0.1:5057
       # (no secrets, no persistent database, nothing on localhost:5000).
       - name: Backend - Integration tests (isolated harness)
         if: steps.filter.outputs.backend == 'true' && hashFiles('backend/package.json') != ''
@@ -124,6 +117,22 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
+    # Disposable test databases are cloned from this server (see backend/scripts/lib/test-db.js;
+    # its default admin URL matches these dev-only credentials, so no secrets are involved).
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: sbapp
+          POSTGRES_PASSWORD: sbapp_dev_only
+          POSTGRES_DB: sbapp
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sbapp"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -149,32 +158,15 @@ jobs:
 
       - name: Install backend and frontend dependencies
         if: steps.filter.outputs.changed == 'true'
-        env:
-          # See the matching comment in the verify job: this stops mongodb-memory-server's
-          # postinstall from pre-populating node_modules/.cache, which it would otherwise prefer
-          # over ~/.cache/mongodb-binaries and make the seed step below a silent no-op.
-          MONGOMS_DISABLE_POSTINSTALL: "1"
-        run: |
-          npm ci
+        run: npm ci
+
+      - name: Generate Prisma client
+        if: steps.filter.outputs.changed == 'true'
+        run: npx prisma generate --schema backend/prisma/schema.prisma
 
       - name: Install Chromium for Playwright
         if: steps.filter.outputs.changed == 'true'
         run: cd frontend && npx playwright install --with-deps chromium
-
-      - name: Cache MongoDB test binary
-        if: steps.filter.outputs.changed == 'true'
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/mongodb-binaries
-          key: mongodb-binary-7.0.24-${{ runner.os }}
-
-      - name: Seed MongoDB test binary (if not cached)
-        if: steps.filter.outputs.changed == 'true'
-        run: |
-          cd backend
-          MONGOMS_DEBUG=1 node scripts/seed-mongo-test-binary.js
-          echo "--- ~/.cache/mongodb-binaries after seed ---"
-          ls -la ~/.cache/mongodb-binaries || true
 
       - name: Browser session specs (isolated harness)
         if: steps.filter.outputs.changed == 'true'

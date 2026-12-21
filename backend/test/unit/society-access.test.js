@@ -203,20 +203,6 @@ test("societyAccessByParam treats empty, non-string and array identifiers as inv
   }
 });
 
-test("societyAccessByParam accepts a populated society object on the user", () => {
-  const guard = authModule.societyAccessByParam("id");
-  const { nextCalled } = run(guard, {
-    user: {
-      societyId: { _id: { toString: () => "society-1" } },
-    },
-    params: { id: "society-1" },
-    body: {},
-    query: {},
-  });
-
-  assert.equal(nextCalled, true);
-});
-
 test("societyAccessByParam does not modify req.body", () => {
   const guard = authModule.societyAccessByParam("id");
   const req = {

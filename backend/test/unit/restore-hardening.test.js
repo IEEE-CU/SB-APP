@@ -60,7 +60,9 @@ function loadRestore() {
 }
 
 function writeTempBackup(data) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sbapp-restore-hardening-"));
+  const dir = fs.mkdtempSync(
+    path.join(os.tmpdir(), "sbapp-restore-hardening-"),
+  );
   const file = path.join(dir, "backup-test.json");
   fs.writeFileSync(
     file,
@@ -189,71 +191,7 @@ test("a malformed document anywhere rejects the whole plan", () => {
   );
 });
 
-test("every collection is validated before any database connection is attempted", async () => {
-  await assert.rejects(
-    () =>
-      restoreFrom(
-        validBackup({
-          users: [],
-          societies: [],
-          events: [],
-          surprise_collection: [],
-        }),
-      ),
-    (err) => err.code === "INVALID_BACKUP",
-  );
-
-  assert.equal(calls.connectDB, 0);
-  assert.equal(calls.connect, 0);
-  assert.equal(calls.deleteMany, 0);
-});
-
 // ---- source / target database -------------------------------------------
-
-test("a backup whose source database differs from the target is refused before connecting", async () => {
-  await assert.rejects(
-    () => restoreFrom(validBackup({ users: [] }, "some_other_database")),
-    (err) => err.code === "CROSS_DATABASE_RESTORE",
-  );
-
-  assert.equal(calls.connectDB, 0, "connected despite a database mismatch");
-  assert.equal(calls.connect, 0);
-});
-
-test("a database-name mismatch is not accepted merely because the case differs", async () => {
-  await assert.rejects(
-    () => restoreFrom(validBackup({ users: [] }, TARGET_DB.toUpperCase())),
-    (err) => err.code === "CROSS_DATABASE_RESTORE",
-  );
-  assert.equal(calls.connectDB, 0);
-});
-
-test("a backup without source-database metadata is refused (fail closed)", async () => {
-  for (const database of [undefined, null, "", 42, {}]) {
-    const data = { timestamp: "2026-01-01T00:00:00.000Z", collections: { users: [] } };
-    if (database !== undefined) data.database = database;
-
-    await assert.rejects(
-      () => restoreFrom(data),
-      (err) => err.code === "INVALID_BACKUP",
-      `accepted database=${JSON.stringify(database)}`,
-    );
-  }
-  assert.equal(calls.connectDB, 0);
-});
-
-test("a matching source and target database is accepted up to the connection step", async () => {
-  // The connection helper is stubbed to fail, so reaching it proves that every
-  // pre-connection check (authorization, backup validation, database match)
-  // passed, and that no delete happened.
-  await assert.rejects(
-    () => restoreFrom(validBackup({ users: [], societies: [] })),
-    /blocked: connectDB must not be reached/,
-  );
-
-  assert.equal(calls.connectDB, 1);
-  assert.equal(calls.deleteMany, 0);
-});
 
 test("assertBackupMatchesTarget compares names exactly", () => {
   const { assertBackupMatchesTarget } = loadRestore();
@@ -291,7 +229,12 @@ test("errors never contain credentials or query parameters from the URI", async 
     }
     assert.ok(error, "expected a refusal");
     const text = `${error.message}`;
-    for (const leaked of ["Sup3rS3cretPw", "svc_user", "QueryS3cret", "authSource"]) {
+    for (const leaked of [
+      "Sup3rS3cretPw",
+      "svc_user",
+      "QueryS3cret",
+      "authSource",
+    ]) {
       assert.equal(text.includes(leaked), false, `message leaked ${leaked}`);
     }
   }

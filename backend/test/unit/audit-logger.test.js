@@ -3,22 +3,19 @@
 // saved row had userId = null and no context. logAudit now maps `user` to
 // `userId` and keeps the rest under `details`.
 //
-// The real AuditLog model and the real logger are used so that schema strict
-// mode applies; only save() is replaced, so no database is involved. The
-// permission resolver is stubbed for the callers that need it.
+// The real logger is used; the Prisma client is replaced by a recorder that
+// captures what would be written, so no database is involved. The permission
+// resolver is stubbed for the callers that need it.
 const { test, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
-const mongoose = require("mongoose");
 
-const AuditLog = require("../../src/models/AuditLog");
-
-const ACTOR = "64b7f8f2a1b2c3d4e5f6a001";
-const TARGET = "64b7f8f2a1b2c3d4e5f6a002";
+const ACTOR = "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5001";
+const TARGET = "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5002";
 
 let saved;
 let resolved;
-let originalSave;
+let failWrites;
 
 function stubModule(relPath, exportsValue) {
   const file = require.resolve(path.join(__dirname, relPath));
@@ -43,11 +40,21 @@ beforeEach(() => {
     scope: { type: "global", societyId: null },
     permissions: { "events:edit": "full" },
   };
-  if (!originalSave) originalSave = AuditLog.prototype.save;
-  AuditLog.prototype.save = async function () {
-    saved.push(this.toObject());
-    return this;
-  };
+  failWrites = false;
+  stubModule("../../src/config/prisma.js", {
+    prisma: {
+      auditLog: {
+        create: async ({ data }) => {
+          if (failWrites) throw new Error("database unavailable");
+          saved.push(data);
+          return data;
+        },
+      },
+      user: {
+        findUnique: async () => ({ id: TARGET }),
+      },
+    },
+  });
   stubModule("../../src/services/resolvePermissions.js", {
     resolvePermissions: async () => resolved,
     invalidateCache: () => {},
@@ -79,15 +86,6 @@ test("the actor is saved as userId, not dropped", async () => {
   assert.equal(String(saved[0].userId), ACTOR);
 });
 
-test("an ObjectId actor is saved as userId", async () => {
-  await loadLogger().logAudit({
-    ...FULL_ENTRY,
-    user: new mongoose.Types.ObjectId(ACTOR),
-  });
-
-  assert.equal(String(saved[0].userId), ACTOR);
-});
-
 test("action, module and ipAddress stay top-level; route, method, result, reason and metadata go to details", async () => {
   await loadLogger().logAudit(FULL_ENTRY);
 
@@ -96,6 +94,7 @@ test("action, module and ipAddress stay top-level; route, method, result, reason
   assert.equal(row.module, "roles_access");
   assert.equal(row.ipAddress, "10.1.2.3");
   assert.deepEqual(row.details, {
+    actor: ACTOR,
     route: "/api/roles",
     method: "POST",
     result: "allowed",
@@ -135,15 +134,15 @@ test("a missing actor is saved as userId null without an actor detail", async ()
   }
 });
 
-test("an actor that is not an ObjectId is kept as text instead of being lost", async () => {
-  await loadLogger().logAudit({ ...FULL_ENTRY, user: "not-an-object-id" });
+test("an actor that is not a valid id is kept as text instead of being lost", async () => {
+  await loadLogger().logAudit({ ...FULL_ENTRY, user: "not-a-valid-id" });
 
   assert.equal(saved.length, 1);
   assert.equal(saved[0].userId, null);
-  assert.equal(saved[0].details.actor, "not-an-object-id");
+  assert.equal(saved[0].details.actor, "not-a-valid-id");
 });
 
-test("omitted metadata saves no metadata (Mongoose minimizes empty objects)", async () => {
+test("omitted metadata saves an empty metadata object", async () => {
   const { metadata, ...withoutMetadata } = FULL_ENTRY;
   assert.ok(metadata);
 
@@ -154,9 +153,7 @@ test("omitted metadata saves no metadata (Mongoose minimizes empty objects)", as
 });
 
 test("a failure to save is swallowed, as before", async () => {
-  AuditLog.prototype.save = async () => {
-    throw new Error("database unavailable");
-  };
+  failWrites = true;
   const originalError = console.error;
   console.error = () => {};
   try {
@@ -182,7 +179,7 @@ function mockRes() {
 }
 
 const baseReq = (extra = {}) => ({
-  user: { _id: ACTOR },
+  user: { id: ACTOR },
   method: "PUT",
   originalUrl: "/api/v1/events/1",
   ip: "127.0.0.1",
@@ -250,9 +247,6 @@ test("POST /access/check: the caller is the actor and the inspected user is sepa
       chosen: { role: { level: "faculty_advisor" } },
     }),
   });
-  stubModule("../../src/models/User.js", {
-    exists: async () => ({ _id: TARGET }),
-  });
   const controller = freshLoad(
     "../../src/controllers/rbac/accessCheck.controller.js",
   );
@@ -280,4 +274,44 @@ test("POST /access/check: the caller is the actor and the inspected user is sepa
   assert.equal(saved[0].details.metadata.targetUserId, TARGET);
   assert.equal(saved[0].details.metadata.requestedAction, "edit");
   assert.equal(saved[0].details.result, "allowed");
+});
+
+// ---- atomicity: writing through a transaction ---------------------------------------
+
+test("with a tx the row is written through the transaction client, not the global one", async () => {
+  const inTx = [];
+  const tx = {
+    auditLog: {
+      create: async ({ data }) => {
+        inTx.push(data);
+        return data;
+      },
+    },
+  };
+
+  await loadLogger().logAudit({ ...FULL_ENTRY, tx });
+
+  assert.equal(inTx.length, 1);
+  assert.equal(saved.length, 0, "the global client must not be used");
+  assert.equal(inTx[0].userId, ACTOR);
+});
+
+test("with a tx a failed write is NOT swallowed, so the surrounding transaction rolls back", async () => {
+  const tx = {
+    auditLog: {
+      create: async () => {
+        throw new Error("audit write failed");
+      },
+    },
+  };
+  const originalError = console.error;
+  console.error = () => {};
+  try {
+    await assert.rejects(
+      loadLogger().logAudit({ ...FULL_ENTRY, tx }),
+      /audit write failed/,
+    );
+  } finally {
+    console.error = originalError;
+  }
 });

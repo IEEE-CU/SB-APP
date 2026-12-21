@@ -1,26 +1,45 @@
 // AUD-007B: tokens issued before a password change or administrator reset are refused.
 //
 // Reproduced before the change: after a self-service change or an admin reset, the old token
-// kept working (200) until it expired. Now User.passwordChangedAt is stamped with the new hash
+// kept working (200) until it expired. Now users.passwordChangedAt is stamped with the new hash
 // and authenticate / authenticateSocket refuse any token issued at or before that second, using
 // the user record they already load (no extra query).
 //
-// Pure functions, the real middleware with the User model replaced, and the socket helper with
+// Pure functions, the real middleware with the Prisma client replaced, and the socket helper with
 // fake sockets: no database or server. The end-to-end behavior is in
 // password-revocation.integration.test.js.
 const { test, beforeEach, mock } = require("node:test");
 const assert = require("node:assert/strict");
 const jwt = require("jsonwebtoken");
 
+const path = require("node:path");
+
+let currentUser = null;
+function stubModule(rel, exportsValue) {
+  const file = require.resolve(path.join(__dirname, rel));
+  require.cache[file] = {
+    id: file,
+    filename: file,
+    loaded: true,
+    exports: exportsValue,
+  };
+}
+// The middleware loads the user (by id) and its appointments; no database is involved.
+stubModule("../../src/config/prisma.js", {
+  prisma: {
+    user: { findUnique: async () => currentUser },
+    appointment: { findMany: async () => [] },
+  },
+});
+
 const { isTokenRevoked, signAuthToken } = require("../../src/utils/authTokens");
-const User = require("../../src/models/User");
 const { authenticate } = require("../../src/middleware/auth");
 const { authenticateSocket } = require("../../src/middleware/socketAuth");
 const { disconnectUserSockets } = require("../../src/services/presenceService");
 
 const SECRET =
   "token-revocation-unit-test-only-0f1e2d3c4b5a69788796a5b4c3d2e1f0";
-const ID = "64b7f8f2a1b2c3d4e5f6a001";
+const ID = "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5fa001";
 const T = Date.UTC(2026, 5, 15, 10, 0, 7, 500); // 10:00:07.500
 const SEC = Math.floor(T / 1000);
 
@@ -136,7 +155,7 @@ test("the marker may be a Date or an ISO string; an unreadable marker fails clos
 // ---- signing ---------------------------------------------------------------------------------------------
 
 test("tokens for accounts without a marker are signed with { id }, 8 hours", () => {
-  const token = signAuthToken({ _id: ID });
+  const token = signAuthToken({ id: ID });
   const claims = jwt.verify(token, SECRET);
 
   assert.deepEqual(Object.keys(claims).sort(), ["exp", "iat", "id"]);
@@ -147,7 +166,7 @@ test("tokens for accounts without a marker are signed with { id }, 8 hours", () 
 
 test("JWT_EXPIRES_IN is still honoured, and the signature is still HS256 with the configured secret", () => {
   process.env.JWT_EXPIRES_IN = "2h";
-  const token = signAuthToken({ _id: ID });
+  const token = signAuthToken({ id: ID });
 
   assert.equal(jwt.decode(token, { complete: true }).header.alg, "HS256");
   const claims = jwt.verify(token, SECRET);
@@ -166,7 +185,7 @@ test("a token signed right after a change is accepted, even in the same second; 
       expiresIn: "8h",
     }); // iat = 10:00:07
     const user = {
-      _id: ID,
+      id: ID,
       role: "OFFICE_BEARER",
       passwordChangedAt: new Date(now),
     };
@@ -194,7 +213,7 @@ test("a token signed right after a change is accepted, even in the same second; 
 test("once time has moved on, the replacement token uses the current second", () => {
   const marker = new Date(Date.now() - 60_000);
   const claims = jwt.decode(
-    signAuthToken({ _id: ID, role: "ADMIN", passwordChangedAt: marker }),
+    signAuthToken({ id: ID, role: "ADMIN", passwordChangedAt: marker }),
   );
 
   assert.ok(Math.abs(claims.iat - Math.floor(Date.now() / 1000)) <= 2);
@@ -204,13 +223,9 @@ test("once time has moved on, the replacement token uses the current second", ()
 // ---- HTTP middleware -------------------------------------------------------------------------------------
 
 function stubUser(user) {
-  const real = User.findById;
-  User.findById = () => ({
-    populate: async () => user,
-    select: () => ({ lean: async () => user }),
-  });
+  currentUser = user;
   return () => {
-    User.findById = real;
+    currentUser = null;
   };
 }
 async function runAuthenticate(token) {
@@ -253,7 +268,7 @@ test("authenticate: an old token is refused with 401 after a change, the replace
     { expiresIn: "8h" },
   );
   const restore = stubUser({
-    _id: ID,
+    id: ID,
     role: "OFFICE_BEARER",
     passwordChangedAt: marker,
   });
@@ -274,7 +289,7 @@ test("authenticate: an old token is refused with 401 after a change, the replace
     restore();
   }
 
-  const restoreLegacy = stubUser({ _id: ID, role: "OFFICE_BEARER" });
+  const restoreLegacy = stubUser({ id: ID, role: "OFFICE_BEARER" });
   try {
     assert.equal(
       (await runAuthenticate(oldToken)).passed,
@@ -287,7 +302,7 @@ test("authenticate: an old token is refused with 401 after a change, the replace
 });
 
 test("authenticate: signature, expiry and format checks still come first", async () => {
-  const restore = stubUser({ _id: ID, role: "OFFICE_BEARER" });
+  const restore = stubUser({ id: ID, role: "OFFICE_BEARER" });
   try {
     const cases = {
       wrongSecret: jwt.sign(
@@ -331,7 +346,7 @@ test("authenticateSocket: refuses a token issued before the change, accepts the 
   const fresh = jwt.sign({ id: ID, iat: markerSec + 1 }, SECRET, {
     expiresIn: "8h",
   });
-  const restore = stubUser({ _id: ID, passwordChangedAt: marker });
+  const restore = stubUser({ id: ID, passwordChangedAt: marker });
   try {
     for (const token of [oldToken, sameSecond]) {
       const { socket, error } = await runHandshake(token);
@@ -344,7 +359,7 @@ test("authenticateSocket: refuses a token issued before the change, accepts the 
   } finally {
     restore();
   }
-  const restoreLegacy = stubUser({ _id: ID });
+  const restoreLegacy = stubUser({ id: ID });
   try {
     assert.equal((await runHandshake(oldToken)).error, null);
   } finally {

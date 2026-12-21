@@ -1,11 +1,11 @@
 /**
  * Scrapes award/grant/scholarship listings from official IEEE society pages
- * and upserts them into the Opportunity collection.
+ * and upserts them into the opportunities table.
  *
  * Usage: node src/scripts/scrapeOpportunities.js
  */
 require("dotenv").config();
-const connectDB = require("../config/database");
+const { connectDB } = require("../config/prisma");
 const { scrapeAllSocieties } = require("../services/opportunityScraper");
 const { assertExplicitTarget } = require("../utils/dbSafety");
 
@@ -19,12 +19,15 @@ async function run({ env = process.env } = {}) {
 
   for (const r of results) {
     if (r.ok) {
-      console.log(`[${r.society}] ${r.items.length} item(s) from ${r.sourceUrl}`);
+      console.log(
+        `[${r.society}] ${r.items.length} item(s) from ${r.sourceUrl}`,
+      );
     } else {
-      console.log(`[${r.society}] FAILED (${r.error}) — falling back to link only`);
+      console.log(
+        `[${r.society}] FAILED (${r.error}) — falling back to link only`,
+      );
     }
   }
-
 }
 
 module.exports = run;

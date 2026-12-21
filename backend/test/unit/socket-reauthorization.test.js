@@ -11,15 +11,15 @@ const { test, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 
-const ALICE = "64b7f8f2a1b2c3d4e5f60aaa"; // keeps access
-const BOB = "64b7f8f2a1b2c3d4e5f60bbb"; // revoked
-const GONE = "64b7f8f2a1b2c3d4e5f60ccc"; // user no longer exists
-const OTHER = "64b7f8f2a1b2c3d4e5f60ddd"; // resolver throws
-const SOC_A = "64b7f8f2a1b2c3d4e5f60001";
-const SOC_B = "64b7f8f2a1b2c3d4e5f60002";
-const CH_A = "64b7f8f2a1b2c3d4e5f6c001"; // society A
-const CH_B = "64b7f8f2a1b2c3d4e5f6c002"; // society B
-const CONV = "64b7f8f2a1b2c3d4e5f6d001";
+const ALICE = "64b7f8f2-a1b2-43d4-85f6-0aaa00000000"; // keeps access
+const BOB = "64b7f8f2-a1b2-43d4-85f6-0bbb00000000"; // revoked
+const GONE = "64b7f8f2-a1b2-43d4-85f6-0ccc00000000"; // user no longer exists
+const OTHER = "64b7f8f2-a1b2-43d4-85f6-0ddd00000000"; // resolver throws
+const SOC_A = "64b7f8f2-a1b2-43d4-85f6-000100000000";
+const SOC_B = "64b7f8f2-a1b2-43d4-85f6-000200000000";
+const CH_A = "64b7f8f2-a1b2-43d4-85f6-c00100000000"; // society A
+const CH_B = "64b7f8f2-a1b2-43d4-85f6-c00200000000"; // society B
+const CONV = "64b7f8f2-a1b2-43d4-85f6-d00100000000";
 
 let permissions; // userId -> { hub: boolean, society }
 let existing;
@@ -60,8 +60,8 @@ function load() {
   ]) {
     delete require.cache[require.resolve(path.join(__dirname, rel))];
   }
-  const Channel = require("../../src/models/Channel");
-  const User = require("../../src/models/User");
+  const Channel = require("./helpers/model-shims").Channel;
+  const User = require("./helpers/model-shims").User;
   Channel.findById = async (id) => ({
     _id: id,
     societyId: String(id) === CH_B ? SOC_B : SOC_A,

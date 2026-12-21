@@ -110,6 +110,8 @@ const admin = (method, route, body) =>
 let pendingForApprove;
 let pendingForReject;
 let approvedForReverse;
+let pendingForEdit;
+let pendingForDelete;
 
 before(async () => {
   await db(async (prisma) => {
@@ -133,6 +135,8 @@ before(async () => {
   };
   pendingForApprove = await mk();
   pendingForReject = await mk();
+  pendingForEdit = await mk();
+  pendingForDelete = await mk();
   const toApprove = await mk();
   const approved = await admin("PATCH", `/transactions/${toApprove}/approve`);
   assert.equal(approved.status, 200, approved.text.slice(0, 200));
@@ -189,6 +193,36 @@ describe("finance: the change and its audit row commit together", () => {
       snapshot: () => txRow(pendingForReject),
       attempt: () => admin("PATCH", `/transactions/${pendingForReject}/reject`),
     });
+  });
+
+  test("editing a pending transaction", async () => {
+    const stored = () =>
+      db((p) =>
+        p.transaction.findUnique({
+          where: { id: pendingForEdit },
+          select: { description: true, amount: true },
+        }),
+      );
+    await assertAtomic({
+      action: "finance_transaction_edited",
+      snapshot: stored,
+      attempt: () =>
+        admin("PUT", `/transactions/${pendingForEdit}`, {
+          description: `edited-${RUN}`,
+        }),
+    });
+    assert.equal((await stored()).description, `edited-${RUN}`);
+  });
+
+  test("deleting a pending transaction", async () => {
+    const exists = () =>
+      db((p) => p.transaction.count({ where: { id: pendingForDelete } }));
+    await assertAtomic({
+      action: "finance_transaction_deleted",
+      snapshot: exists,
+      attempt: () => admin("DELETE", `/transactions/${pendingForDelete}`),
+    });
+    assert.equal(await exists(), 0);
   });
 
   test("creating a reversal", async () => {
@@ -310,6 +344,134 @@ describe("RBAC: role and permission changes commit together with their audit row
         }),
     });
     assert.equal(await readLevel(), "full");
+  });
+});
+
+describe("row locks: simultaneous writers run one after the other", () => {
+  test("two role assignments for one person leave exactly one active appointment", async () => {
+    const res = await target.registerAccount({
+      name: "Lock Race Target",
+      email: `lock-race-${RUN}@integration.test`,
+      password: "Integration-Test-Pw-2026!",
+    });
+    const userId = (await res.json()).data.user.id;
+    try {
+      const results = await Promise.all(
+        ["ieee_member", "society_chair", "ieee_member", "society_chair"].map(
+          (role) =>
+            admin("PUT", `/user-roles/${userId}`, { role, societyId: A }),
+        ),
+      );
+      for (const r of results)
+        assert.equal(r.status, 200, r.text.slice(0, 160));
+      const active = await db((p) =>
+        p.appointment.count({ where: { userId, status: { not: "ended" } } }),
+      );
+      assert.equal(active, 1, "exactly one appointment is left active");
+    } finally {
+      await db(async (p) => {
+        await p.appointment.deleteMany({ where: { userId } });
+        await p.user.deleteMany({ where: { id: userId } });
+      });
+    }
+  });
+
+  test("simultaneous office-bearer list replacements end as one whole list, never a mix", async () => {
+    const list = (tag) =>
+      [1, 2, 3].map((n) => ({
+        name: `${tag} ${n} ${RUN}`,
+        position: `${tag} role ${n}`,
+        email: `${tag.toLowerCase()}${n}-${RUN}@integration.test`,
+      }));
+    const tags = ["Alpha", "Bravo", "Charlie", "Delta"];
+    const results = await Promise.all(
+      tags.map((tag) =>
+        admin("PUT", `/societies/${A}/office-bearers`, {
+          officeBearers: list(tag),
+        }),
+      ),
+    );
+    for (const r of results) assert.equal(r.status, 200, r.text.slice(0, 160));
+    const names = (
+      await db((p) =>
+        p.officeBearer.findMany({
+          where: { societyId: A },
+          select: { name: true },
+        }),
+      )
+    ).map((r) => r.name);
+    assert.equal(names.length, 3, names.join(","));
+    const winners = tags.filter((tag) => names.every((n) => n.startsWith(tag)));
+    assert.equal(winners.length, 1, `a mix of lists: ${names.join(",")}`);
+  });
+});
+
+describe("finance delete: the audit entry describes the row that was removed", () => {
+  test("an edit that commits while the delete waits is what the audit records", async () => {
+    const created = await admin("POST", "/transactions", {
+      societyId: A,
+      type: "EXPENSE",
+      amount: 10,
+      category: "StaleAudit",
+      description: `stale-audit-${RUN}`,
+    });
+    assert.equal(created.status, 201, created.text.slice(0, 200));
+    const id = created.body.data.id;
+
+    let release;
+    const gate = new Promise((resolve) => (release = resolve));
+    let held;
+    const holder = withDatabase(target, (prisma) =>
+      prisma.$transaction(
+        async (tx) => {
+          await tx.$queryRawUnsafe(
+            `SELECT id FROM transactions WHERE id = $1::uuid FOR UPDATE`,
+            id,
+          );
+          await tx.transaction.update({
+            where: { id },
+            data: { amount: "77.00", category: "StaleAuditEdited" },
+          });
+          held();
+          await gate;
+        },
+        { timeout: 20000 },
+      ),
+    );
+    await new Promise((resolve) => (held = resolve));
+
+    // The delete reads the OLD row, then blocks on the row lock until the edit commits.
+    const deleting = admin("DELETE", `/transactions/${id}`);
+    // Release only once the DELETE is really queued behind the row lock, i.e. after it
+    // has read the old row.
+    let queued = false;
+    for (let i = 0; i < 100 && !queued; i += 1) {
+      const rows = await db((p) =>
+        p.$queryRawUnsafe(
+          `SELECT count(*)::int AS n FROM pg_stat_activity
+            WHERE wait_event_type = 'Lock' AND query ILIKE '%FROM transactions%FOR UPDATE%'`,
+        ),
+      );
+      queued = rows[0].n > 0;
+      if (!queued) await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.ok(queued, "the DELETE never queued behind the row lock");
+    release();
+    await holder;
+    const res = await deleting;
+    assert.equal(res.status, 200, res.text.slice(0, 200));
+
+    const rows = await db((p) =>
+      p.auditLog.findMany({ where: { action: "finance_transaction_deleted" } }),
+    );
+    const mine = rows.find((r) => r.details?.metadata?.transactionId === id);
+    assert.ok(mine, "the delete wrote an audit row");
+    assert.equal(
+      mine.details.metadata.amount,
+      "77",
+      "audit shows the edited amount",
+    );
+    assert.equal(mine.details.metadata.category, "StaleAuditEdited");
   });
 });
 

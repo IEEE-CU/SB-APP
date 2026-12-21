@@ -1,6 +1,7 @@
 const express = require("express");
 const { prisma } = require("../config/prisma");
 const { isValidId } = require("../db/ids");
+const { lockTransaction } = require("../db/locks");
 const {
   authenticate,
   adminOnly,
@@ -357,11 +358,23 @@ router.put(
       if (date) updates.date = new Date(date);
 
       // Conditional on still being PENDING, so a concurrent approval wins cleanly.
-      const result = await prisma.transaction.updateMany({
-        where: { id: transaction.id, approvalStatus: "PENDING" },
-        data: updates,
+      // The change and its audit entry are one database transaction.
+      const edited = await prisma.$transaction(async (tx) => {
+        const result = await tx.transaction.updateMany({
+          where: { id: transaction.id, approvalStatus: "PENDING" },
+          data: updates,
+        });
+        if (result.count === 0) return false;
+        await audit(
+          req,
+          "finance_transaction_edited",
+          transaction,
+          { changedFields: Object.keys(updates) },
+          tx,
+        );
+        return true;
       });
-      if (result.count === 0)
+      if (!edited)
         return conflict(
           res,
           "The transaction was decided while it was being edited",
@@ -403,10 +416,31 @@ router.delete(
         );
       }
 
-      const removed = await prisma.transaction.deleteMany({
-        where: { id: transaction.id, approvalStatus: "PENDING" },
+      // The delete and its audit entry are one database transaction, so a deleted row
+      // always leaves durable evidence of who removed it.
+      const deleted = await prisma.$transaction(async (tx) => {
+        // Lock and reload: a concurrent edit may have changed the row since loadInScope,
+        // and the audit entry must describe what is actually removed.
+        await lockTransaction(tx, transaction.id);
+        const current = await tx.transaction.findUnique({
+          where: { id: transaction.id },
+        });
+        if (!current || current.approvalStatus !== "PENDING") return false;
+        await tx.transaction.delete({ where: { id: current.id } });
+        await audit(
+          req,
+          "finance_transaction_deleted",
+          current,
+          {
+            type: current.type,
+            amount: String(current.amount),
+            category: current.category,
+          },
+          tx,
+        );
+        return true;
       });
-      if (removed.count === 0)
+      if (!deleted)
         return conflict(
           res,
           "The transaction was decided while it was being deleted",
