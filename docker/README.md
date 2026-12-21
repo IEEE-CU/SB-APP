@@ -20,7 +20,8 @@ Not ready: no frontend hosting/reverse proxy yet (nginx/Caddy added at hosting t
 Never run `seed` against a persistent database: it creates known-password admin accounts.
 
 ## Move data
+Use `npm run backup` and `npm run restore` from the repo root (see "Backup and restore" in the root README). With the dev Postgres container running, no local install is needed:
 ```
-docker compose exec -T mongo mongodump --db ieee_finance --archive --gzip > ieee_finance.archive.gz
-docker compose exec -T mongo mongorestore --archive --gzip --drop < ieee_finance.archive.gz
+PG_DOCKER_CONTAINER=sb-app-dev-postgres-1 npm run backup
 ```
+The Mongo `mongodump`/`mongorestore` commands no longer apply to this app.
