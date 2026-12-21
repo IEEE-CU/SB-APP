@@ -45,11 +45,15 @@ Placeholders that exist in the code on purpose, plus follow-ups from the audits.
 | Much richer seed data                   | The seed leaves Events, Boards, Reports, Chat channels and Tasks empty, so most screens cannot be tested or demoed. Extend `src/scripts/seed.js` to cover every module with realistic volume: events in all statuses, boards with cards, reports of each type, channels with messages, tasks, appointments, notifications, multiple societies and roles (about 1 day). |
 | Build the notification system           | Pieces exist but nothing is connected (see the Notifications section below): no producers, no bell, no live updates, no tests. Plan: producers, query hooks, socket listener, bell and drawer, tests (about 1.5 days).                                                                                                                                                 |
 | Remove `any` types in the frontend      | 46 uses of `any` weaken `npm run typecheck`. Replace with real types, starting with API payloads (about 3 hours).                                                                                                                                                                                                                                                      |
+| User detail always shows "Inactive" | `UserDetailPage.tsx:60` reads `user.isActive`, but the User model never had that field (Mongo or Postgres), so every user looks inactive. Remove the badge or add a real status (about 20 minutes). Found in the manual test. |
+| Channel list "All units" view | For branch-wide roles the channel list with no unit selected shows only the first society's channels (old behaviour, kept). Channels in other units appear after picking that unit. Decide whether to list all (about 30 minutes). |
+| Dev socket hardcoded to port 5000 | `frontend/src/lib/socket.ts` connects Socket.IO straight to `localhost:5000` in dev, ignoring the Vite proxy, so a backend on another port gets no live updates (about 15 minutes). |
+| Forbidden project shows generic error | Opening another unit's project as a scoped office-bearer shows "Something went wrong" instead of a not-allowed message. Access is correctly blocked (about 20 minutes). |
 | Real Postgres plus Garage run           | Not yet exercised together end to end.                                                                                                                                                                                                                                                                                                                                      |
 
 ## MongoDB to PostgreSQL migration (branch `migration/postgres`)
 
-Plan: `docs/postgres-migration-plan.md`. Decided: go, Prisma, UUID ids, real DB transactions for every multi-write operation. Progress is tracked in the plan's phase list; this section holds the gates that must be true before merging to `main`.
+Migration finished and merged (phases 1-9). The original plan doc was removed; it is in git history. Decided: go, Prisma, UUID ids, real DB transactions for every multi-write operation. This section holds the gates that must be true before merging to `main`.
 
 ### Progress snapshot (update this as you go)
 

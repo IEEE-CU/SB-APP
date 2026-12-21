@@ -5,7 +5,7 @@
 //  - Money is numeric(14,2). The API serialiser converts it back to a JS number.
 //  - Embedded Mongo arrays became child tables (officeBearers, members, speakers,
 //    images, poll options/votes, assignees, blockers) so they can be constrained and indexed.
-//  - Delete behaviour is explicit on every relation (docs/postgres-migration-plan.md 4.6):
+//  - Delete behaviour is explicit on every relation:
 //      Cascade  = the child is owned by the parent and means nothing without it
 //      SetNull  = optional pointer; keep the row, drop the link
 //      Restrict = history that must never vanish silently (finance, audit, authorship)
