@@ -1,7 +1,7 @@
 # DRAFT - NOT PRODUCTION READY. Used later when hosting.
 # Missing before go-live: frontend static hosting + reverse proxy/TLS (nginx or Caddy, to be added
-# at hosting time), production admin bootstrap (no seeded admin1234 accounts), storage service
-# (garage, see docker-compose.yml) and backup job.
+# at hosting time), storage service (garage, see docker-compose.yml) and backup job.
+# First admin (once, on the empty database, after `up`): see "Production admin bootstrap" in docker/README.md.
 #   cp docker/env.example .env   (then set JWT_SECRET and POSTGRES_PASSWORD)
 #   docker compose -f docker-compose.prod.yml up -d --build
 name: sb-app-prod

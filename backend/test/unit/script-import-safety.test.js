@@ -32,6 +32,7 @@ const SCRIPTS = {
   runWithTempDb: path.join(BACKEND, "src/scripts/runWithTempDb.js"),
   seed: path.join(BACKEND, "src/scripts/seed.js"),
   clearData: path.join(BACKEND, "src/scripts/clearData.js"),
+  bootstrapAdmin: path.join(BACKEND, "src/scripts/bootstrapAdmin.js"),
   // restore.js / backup.js return here with the pg_dump port.
   startDevServer: path.join(BACKEND, "scripts/start-dev-server.js"),
   startTestServer: path.join(BACKEND, "scripts/start-test-server.js"),

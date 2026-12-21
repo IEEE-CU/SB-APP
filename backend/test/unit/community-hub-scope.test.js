@@ -139,21 +139,14 @@ test("attachScope + isSocietyInScope: branch-wide leadership roles (student_bran
 });
 
 test('seed role catalog: ieee_member is scoped to "society", not "student_branch" (regression guard)', () => {
-  const seedSource = fs.readFileSync(
-    path.join(__dirname, "../../src/scripts/seed.js"),
-    "utf8",
-  );
-  const start = seedSource.indexOf('name: "ieee_member"');
-  assert.ok(start !== -1, "ieee_member role not found in seed.js");
-  const block = seedSource.slice(start, seedSource.indexOf("},", start));
-  assert.match(block, /scope:\s*"society"/);
+  const { systemRoles } = require("../../src/db/rbacDefaults");
+  const role = systemRoles.find((r) => r.name === "ieee_member");
+  assert.ok(role, "ieee_member role not found in rbacDefaults");
+  assert.equal(role.scope, "society");
 });
 
 test('seed role catalog: branch-wide leadership roles retain scope "student_branch"', () => {
-  const seedSource = fs.readFileSync(
-    path.join(__dirname, "../../src/scripts/seed.js"),
-    "utf8",
-  );
+  const { systemRoles } = require("../../src/db/rbacDefaults");
   for (const roleName of [
     "sb_chair",
     "sb_chair_elect",
@@ -161,12 +154,11 @@ test('seed role catalog: branch-wide leadership roles retain scope "student_bran
     "sb_treasurer",
     "sb_webmaster",
   ]) {
-    const start = seedSource.indexOf(`name: "${roleName}"`);
-    assert.ok(start !== -1, `${roleName} not found in seed.js`);
-    const block = seedSource.slice(start, seedSource.indexOf("},", start));
-    assert.match(
-      block,
-      /scope:\s*"student_branch"/,
+    const role = systemRoles.find((r) => r.name === roleName);
+    assert.ok(role, `${roleName} not found in rbacDefaults`);
+    assert.equal(
+      role.scope,
+      "student_branch",
       `${roleName} should retain student_branch scope`,
     );
   }

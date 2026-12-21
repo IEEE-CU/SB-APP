@@ -9,6 +9,7 @@
     "dev": "nodemon src/server.js",
     "dev:temp": "node scripts/start-dev-server.js",
     "seed": "node src/scripts/seed.js",
+    "bootstrap:admin": "node src/scripts/bootstrapAdmin.js",
     "scrape:opportunities": "node src/scripts/scrapeOpportunities.js",
     "backup": "node src/scripts/backup.js",
     "restore": "node src/scripts/restore.js",
