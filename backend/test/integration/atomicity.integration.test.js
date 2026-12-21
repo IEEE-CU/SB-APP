@@ -313,6 +313,65 @@ describe("RBAC: role and permission changes commit together with their audit row
   });
 });
 
+describe("row locks: simultaneous writers run one after the other", () => {
+  test("two role assignments for one person leave exactly one active appointment", async () => {
+    const res = await target.registerAccount({
+      name: "Lock Race Target",
+      email: `lock-race-${RUN}@integration.test`,
+      password: "Integration-Test-Pw-2026!",
+    });
+    const userId = (await res.json()).data.user.id;
+    try {
+      const results = await Promise.all(
+        ["ieee_member", "society_chair", "ieee_member", "society_chair"].map(
+          (role) =>
+            admin("PUT", `/user-roles/${userId}`, { role, societyId: A }),
+        ),
+      );
+      for (const r of results)
+        assert.equal(r.status, 200, r.text.slice(0, 160));
+      const active = await db((p) =>
+        p.appointment.count({ where: { userId, status: { not: "ended" } } }),
+      );
+      assert.equal(active, 1, "exactly one appointment is left active");
+    } finally {
+      await db(async (p) => {
+        await p.appointment.deleteMany({ where: { userId } });
+        await p.user.deleteMany({ where: { id: userId } });
+      });
+    }
+  });
+
+  test("simultaneous office-bearer list replacements end as one whole list, never a mix", async () => {
+    const list = (tag) =>
+      [1, 2, 3].map((n) => ({
+        name: `${tag} ${n} ${RUN}`,
+        position: `${tag} role ${n}`,
+        email: `${tag.toLowerCase()}${n}-${RUN}@integration.test`,
+      }));
+    const tags = ["Alpha", "Bravo", "Charlie", "Delta"];
+    const results = await Promise.all(
+      tags.map((tag) =>
+        admin("PUT", `/societies/${A}/office-bearers`, {
+          officeBearers: list(tag),
+        }),
+      ),
+    );
+    for (const r of results) assert.equal(r.status, 200, r.text.slice(0, 160));
+    const names = (
+      await db((p) =>
+        p.officeBearer.findMany({
+          where: { societyId: A },
+          select: { name: true },
+        }),
+      )
+    ).map((r) => r.name);
+    assert.equal(names.length, 3, names.join(","));
+    const winners = tags.filter((tag) => names.every((n) => n.startsWith(tag)));
+    assert.equal(winners.length, 1, `a mix of lists: ${names.join(",")}`);
+  });
+});
+
 describe("societies: a term and its audit row commit together", () => {
   test("creating a society term", async () => {
     const year = `ATOM-${RUN}`;
