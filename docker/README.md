@@ -32,3 +32,7 @@ Use `npm run backup` and `npm run restore` from the repo root (see "Backup and r
 ```
 PG_DOCKER_CONTAINER=sb-app-dev-postgres-1 npm run backup
 ```
+
+## Production compose and migrations
+
+`docker-compose.prod.yml` runs a one-shot `migrate` service (the `migrate` stage of `backend/Dockerfile`, which keeps the Prisma CLI) that applies pending migrations and exits. The backend waits for it to finish successfully, so a failed migration stops the deploy instead of starting the app on an old schema. Migrations only; the database is not seeded.

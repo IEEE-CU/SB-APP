@@ -1,6 +1,6 @@
 # DRAFT - NOT PRODUCTION READY. Used later when hosting.
 # Missing before go-live: frontend static hosting + reverse proxy/TLS (nginx or Caddy, to be added
-# at hosting time), applying the Prisma migrations on deploy (`prisma migrate deploy`), production admin bootstrap (no seeded admin1234 accounts), storage service
+# at hosting time), production admin bootstrap (no seeded admin1234 accounts), storage service
 # (garage, see docker-compose.yml) and backup job.
 #   cp docker/env.example .env   (then set JWT_SECRET and POSTGRES_PASSWORD)
 #   docker compose -f docker-compose.prod.yml up -d --build
@@ -45,15 +45,32 @@ services:
       timeout: 5s
       retries: 10
 
+  # One-shot: applies pending Prisma migrations, then exits. The backend starts only after it succeeds.
+  migrate:
+    image: sb-app-migrate:latest
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: migrate
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env (copy docker/env.example)}
+
   backend:
     image: sb-app-backend:latest
     build:
       context: .
       dockerfile: backend/Dockerfile
+      target: runtime
     restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
     environment:
