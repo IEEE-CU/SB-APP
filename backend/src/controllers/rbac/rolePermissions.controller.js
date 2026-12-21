@@ -41,11 +41,9 @@ const getRolePermissions = async (req, res, next) => {
         return res.status(200).json({ success: true, data: [] });
       }
       filter.permission = { module: moduleFilter.toLowerCase().trim() };
-      const known = await prisma.permission
-        .count({
-          where: { module: moduleFilter.toLowerCase().trim() },
-        })
-        .catch(() => 0);
+      const known = await prisma.permission.count({
+        where: { module: moduleFilter.toLowerCase().trim() },
+      });
       if (known === 0) {
         return res.status(200).json({ success: true, data: [] });
       }

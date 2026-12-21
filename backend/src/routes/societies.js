@@ -1,6 +1,7 @@
 const express = require("express");
 const { prisma } = require("../config/prisma");
 const { isValidId } = require("../db/ids");
+const { lockSociety } = require("../db/locks");
 const { parseMoney } = require("../db/money");
 const { toApi } = require("../db/serialize");
 const {
@@ -577,6 +578,7 @@ router.put(
 
       // Delete-all and insert-all are one transaction: a bad row leaves the old list intact.
       await prisma.$transaction(async (tx) => {
+        await lockSociety(tx, society.id);
         await tx.officeBearer.deleteMany({ where: { societyId: society.id } });
         const rows = (officeBearers || []).map((ob, i) => ({
           ...officeBearerInput(ob, i),
@@ -619,6 +621,7 @@ router.put(
 
       try {
         await prisma.$transaction(async (tx) => {
+          await lockSociety(tx, society.id);
           await tx.societyMember.deleteMany({
             where: { societyId: society.id },
           });

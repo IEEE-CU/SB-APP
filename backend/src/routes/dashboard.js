@@ -114,10 +114,7 @@ router.get("/", adminOnly, async (req, res, next) => {
           _id: g.status,
           count: g._count._all,
         })),
-        recentTransactions: recentTransactions.map((t) => {
-          const { society, societyId, ...rest } = t;
-          return { ...toApi(rest), societyId: society || societyId };
-        }),
+        recentTransactions: recentTransactions.map(transactionToApi),
         upcomingEvents: upcomingEvents.map(calendarToApi),
       },
     });
