@@ -357,11 +357,23 @@ router.put(
       if (date) updates.date = new Date(date);
 
       // Conditional on still being PENDING, so a concurrent approval wins cleanly.
-      const result = await prisma.transaction.updateMany({
-        where: { id: transaction.id, approvalStatus: "PENDING" },
-        data: updates,
+      // The change and its audit entry are one database transaction.
+      const edited = await prisma.$transaction(async (tx) => {
+        const result = await tx.transaction.updateMany({
+          where: { id: transaction.id, approvalStatus: "PENDING" },
+          data: updates,
+        });
+        if (result.count === 0) return false;
+        await audit(
+          req,
+          "finance_transaction_edited",
+          transaction,
+          { changedFields: Object.keys(updates) },
+          tx,
+        );
+        return true;
       });
-      if (result.count === 0)
+      if (!edited)
         return conflict(
           res,
           "The transaction was decided while it was being edited",
@@ -403,10 +415,27 @@ router.delete(
         );
       }
 
-      const removed = await prisma.transaction.deleteMany({
-        where: { id: transaction.id, approvalStatus: "PENDING" },
+      // The delete and its audit entry are one database transaction, so a deleted row
+      // always leaves durable evidence of who removed it.
+      const deleted = await prisma.$transaction(async (tx) => {
+        const removed = await tx.transaction.deleteMany({
+          where: { id: transaction.id, approvalStatus: "PENDING" },
+        });
+        if (removed.count === 0) return false;
+        await audit(
+          req,
+          "finance_transaction_deleted",
+          transaction,
+          {
+            type: transaction.type,
+            amount: String(transaction.amount),
+            category: transaction.category,
+          },
+          tx,
+        );
+        return true;
       });
-      if (removed.count === 0)
+      if (!deleted)
         return conflict(
           res,
           "The transaction was decided while it was being deleted",

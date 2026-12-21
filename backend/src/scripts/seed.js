@@ -14,6 +14,7 @@ const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 const { getPrisma, disconnectDB } = require("../config/prisma");
 const { BCRYPT_ROUNDS } = require("../services/users");
+const { truncatePreservingAudit } = require("../utils/truncatePreservingAudit");
 const {
   assertDestructiveTargetAllowed,
   assertConnectedToValidatedTarget,
@@ -659,6 +660,12 @@ async function seed({ env = process.env } = {}) {
   // authorize the target BEFORE connecting or modifying any table.
   const target = assertDestructiveTargetAllowed({ operation: "seed", env });
 
+  // getPrisma() connects with process.env.DATABASE_URL, so an explicit env that names
+  // another server would be validated but never used.
+  if (env.DATABASE_URL !== process.env.DATABASE_URL) {
+    throw new Error("seed must target the process DATABASE_URL");
+  }
+
   const prisma = getPrisma();
   try {
     const [{ name: connectedName }] =
@@ -675,9 +682,8 @@ async function seed({ env = process.env } = {}) {
     await prisma.$transaction(
       async (tx) => {
         console.log("🗑️  Clearing existing data...");
-        await tx.$executeRawUnsafe(
-          `TRUNCATE TABLE ${WIPED_TABLES.map((t) => `"${t}"`).join(", ")} RESTART IDENTITY CASCADE`,
-        );
+        // The audit log survives a wipe (users are removed, their trail is not).
+        await truncatePreservingAudit(tx, WIPED_TABLES);
 
         // Seed Roles
         console.log("Seeding system roles...");

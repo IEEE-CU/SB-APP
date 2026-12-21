@@ -135,8 +135,16 @@ async function runLauncher() {
   }
 
   // 3. The Postgres admin target must be a loopback address (checked again in the child).
+  //    The harness and the test helpers compare database hosts to HARNESS_HOST
+  //    literally, so another loopback spelling would start a server the tests reject.
   try {
-    require("./lib/test-db").adminUrl();
+    const admin = require("./lib/test-db").adminUrl();
+    if (admin.hostname !== HARNESS_HOST) {
+      refuse(
+        `TEST_DATABASE_ADMIN_URL must use host ${HARNESS_HOST} (got ${admin.hostname}); ` +
+          "the integration helpers match the database host literally.",
+      );
+    }
   } catch (error) {
     refuse(error.message);
   }
@@ -270,6 +278,8 @@ async function runChild() {
 
   const state = {
     testDb: null,
+    creating: null,
+    pendingDbName: null,
     server: null,
     io: null,
     stopping: null,
@@ -308,7 +318,11 @@ async function runChild() {
       await require(path.join(SRC_ROOT, "config", "prisma")).disconnectDB();
     });
     await step("test database", async () => {
-      if (state.testDb) await dropTestDatabase(state.testDb.name);
+      // A shutdown during CREATE DATABASE must wait for it to settle, then drop
+      // the name that was announced before it started.
+      if (state.creating) await state.creating.catch(() => {});
+      const name = state.testDb ? state.testDb.name : state.pendingDbName;
+      if (name) await dropTestDatabase(name);
     });
     await step("ready-file", async () => {
       if (readyFile) fs.rmSync(readyFile, { force: true });
@@ -386,7 +400,12 @@ async function runChild() {
     installLoopbackListener(state);
 
     // ---- 3. disposable PostgreSQL database cloned from the migrated template ----
-    state.testDb = await createTestDatabase();
+    state.creating = createTestDatabase({
+      onName: (name) => {
+        state.pendingDbName = name;
+      },
+    });
+    state.testDb = await state.creating;
     const uri = state.testDb.url;
     const parsed = new URL(uri);
     const dbName = state.testDb.name;

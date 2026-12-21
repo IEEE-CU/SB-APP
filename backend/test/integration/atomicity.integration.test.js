@@ -110,6 +110,8 @@ const admin = (method, route, body) =>
 let pendingForApprove;
 let pendingForReject;
 let approvedForReverse;
+let pendingForEdit;
+let pendingForDelete;
 
 before(async () => {
   await db(async (prisma) => {
@@ -133,6 +135,8 @@ before(async () => {
   };
   pendingForApprove = await mk();
   pendingForReject = await mk();
+  pendingForEdit = await mk();
+  pendingForDelete = await mk();
   const toApprove = await mk();
   const approved = await admin("PATCH", `/transactions/${toApprove}/approve`);
   assert.equal(approved.status, 200, approved.text.slice(0, 200));
@@ -189,6 +193,36 @@ describe("finance: the change and its audit row commit together", () => {
       snapshot: () => txRow(pendingForReject),
       attempt: () => admin("PATCH", `/transactions/${pendingForReject}/reject`),
     });
+  });
+
+  test("editing a pending transaction", async () => {
+    const stored = () =>
+      db((p) =>
+        p.transaction.findUnique({
+          where: { id: pendingForEdit },
+          select: { description: true, amount: true },
+        }),
+      );
+    await assertAtomic({
+      action: "finance_transaction_edited",
+      snapshot: stored,
+      attempt: () =>
+        admin("PUT", `/transactions/${pendingForEdit}`, {
+          description: `edited-${RUN}`,
+        }),
+    });
+    assert.equal((await stored()).description, `edited-${RUN}`);
+  });
+
+  test("deleting a pending transaction", async () => {
+    const exists = () =>
+      db((p) => p.transaction.count({ where: { id: pendingForDelete } }));
+    await assertAtomic({
+      action: "finance_transaction_deleted",
+      snapshot: exists,
+      attempt: () => admin("DELETE", `/transactions/${pendingForDelete}`),
+    });
+    assert.equal(await exists(), 0);
   });
 
   test("creating a reversal", async () => {

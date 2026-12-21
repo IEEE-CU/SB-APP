@@ -29,7 +29,16 @@ async function startTempDatabase() {
   for (const signal of ["SIGINT", "SIGTERM"]) {
     process.once(signal, () => {
       if (globalThis.__sbServerOwnsShutdown) return;
-      stop().finally(() => process.exit(0));
+      // A failed drop must not look like a clean exit.
+      stop().then(
+        () => process.exit(0),
+        (error) => {
+          console.error(
+            `failed to drop the temporary database: ${error.message}`,
+          );
+          process.exit(1);
+        },
+      );
     });
   }
   return { ...db, stop };

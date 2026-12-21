@@ -13,6 +13,7 @@ const {
   assertDestructiveTargetAllowed,
   assertConnectedToValidatedTarget,
 } = require("../utils/dbSafety");
+const { truncatePreservingAudit } = require("../utils/truncatePreservingAudit");
 
 // CASCADE also clears every table that references these (tasks, messages, ...).
 const TABLES = [
@@ -53,8 +54,10 @@ async function clearAllData({ env = process.env } = {}) {
         );
         counts.push(rows[0].n);
       }
-      await tx.$executeRawUnsafe(
-        `TRUNCATE TABLE ${TABLES.map(([t]) => `"${t}"`).join(", ")} RESTART IDENTITY CASCADE`,
+      // The audit log survives a wipe (users are removed, their trail is not).
+      await truncatePreservingAudit(
+        tx,
+        TABLES.map(([t]) => t),
       );
     });
 

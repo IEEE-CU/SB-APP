@@ -172,9 +172,12 @@ async function ensureTemplateLocked(client, admin) {
 }
 
 /** Creates a fresh database cloned from the template. Returns { name, url }. */
-async function createTestDatabase() {
+async function createTestDatabase({ onName } = {}) {
   ensurePrismaClient();
   const name = `${PREFIX}${crypto.randomBytes(6).toString("hex")}`;
+  // Report the name before CREATE DATABASE runs, so a caller interrupted
+  // mid-creation still knows which database to drop.
+  if (typeof onName === "function") onName(name);
   return withAdmin(async (client, admin) => {
     // Hold the template lock from the checksum check through the clone, so a
     // worktree with different migrations cannot rebuild it in between.
