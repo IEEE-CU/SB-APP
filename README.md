@@ -122,11 +122,11 @@ CI (`.github/workflows/pr-checks.yml`) runs three jobs on every PR: `verify` (li
 Not production-ready yet. `docker-compose.prod.yml` is a draft. Known gaps:
 
 - No reverse proxy or frontend hosting (nginx/Caddy to be added).
-- No production admin bootstrap. The seed script creates known-password accounts, so it must never run against a persistent database.
+- The seed script creates known-password accounts, so it must never run against a persistent database. Create the first admin with `bootstrap:admin` instead (see "Production admin bootstrap" in `docker/README.md`).
 - Storage service and backups are not part of the compose file. Backups are planned weekly to a separate server.
 - S3/Garage has been tested only through unit tests so far, not end to end.
 
-Before launch you need: a bootstrap admin flow, `TRUST_PROXY`, `FRONTEND_URL`, a strong `JWT_SECRET`, a storage backend, and a tested restore.
+Before launch you need: `TRUST_PROXY`, `FRONTEND_URL`, a strong `JWT_SECRET`, a storage backend, and a tested restore.
 
 ## More docs
 

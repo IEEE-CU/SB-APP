@@ -2,7 +2,6 @@
 
 ## Dev (infra only; apps run on the host)
 
-
 ```
 docker compose up -d          # postgres :5432 (POSTGRES_PORT=5433 if taken), garage S3 :3900
 npm run storage:init          # one time, idempotent: garage layout + bucket + dev key
@@ -21,8 +20,20 @@ Test against Garage: `S3_TEST_ENDPOINT=http://127.0.0.1:3900 S3_TEST_BUCKET=sb-a
 
 ## Production (draft, `docker-compose.prod.yml`)
 
-Not ready: no frontend hosting/reverse proxy yet (nginx/Caddy added at hosting time), no production admin bootstrap, no storage service or backup job. Backend image builds from the repo root: `docker build -f backend/Dockerfile .`.
+Not ready: no frontend hosting/reverse proxy yet (nginx/Caddy added at hosting time), no storage service or backup job. Backend image builds from the repo root: `docker build -f backend/Dockerfile .`.
 Never run `seed` against a persistent database: it creates known-password admin accounts.
+
+### Production admin bootstrap
+
+A fresh production database has no roles and no users. After `docker compose -f docker-compose.prod.yml up -d` (migrations applied), create the first admin once:
+
+```bash
+BOOTSTRAP_ADMIN_EMAIL=counselor@example.org      # your real address
+read -rs BOOTSTRAP_ADMIN_PASSWORD; export BOOTSTRAP_ADMIN_EMAIL BOOTSTRAP_ADMIN_PASSWORD   # 15+ characters
+docker compose -f docker-compose.prod.yml run --rm -e BOOTSTRAP_ADMIN_EMAIL -e BOOTSTRAP_ADMIN_PASSWORD backend node src/scripts/bootstrapAdmin.js
+```
+
+It creates the roles, permissions and role matrix (additive, safe to re-run) and one SB Branch Counselor with full access, in a single transaction with an audit entry. It refuses to run if any user already exists, so it cannot touch a live system; further admins are created inside the app. The password is read from the environment only and is never printed. Societies are not created: the admin adds them in the app. Set `BOOTSTRAP_ADMIN_NAME` to change the display name.
 
 ## Move data
 
