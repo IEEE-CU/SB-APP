@@ -2,7 +2,6 @@
 
 ## Dev (infra only; apps run on the host)
 
-The Mongo service was removed. An old `sb-app_mongo-data` volume may still exist on your machine; it is no longer used. Remove it yourself with `docker volume rm sb-app_mongo-data` once you are sure you do not need that data.
 
 ```
 docker compose up -d          # postgres :5432 (POSTGRES_PORT=5433 if taken), garage S3 :3900
