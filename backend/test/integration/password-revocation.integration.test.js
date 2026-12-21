@@ -64,9 +64,7 @@ async function raw(method, route, token, body) {
 const claims = (token) =>
   JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8"));
 const storedUser = (id) =>
-  withDatabase(target, (db, ObjectId) =>
-    db.collection("users").findOne({ _id: new ObjectId(id) }),
-  );
+  withDatabase(target, (prisma) => prisma.user.findUnique({ where: { id } }));
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** A disposable member of society A: account, society, ieee_member role. */
@@ -80,25 +78,25 @@ async function memberAccount(label) {
   const body = await created.json();
   assert.equal(created.status, 201, JSON.stringify(body).slice(0, 160));
   const id = body.data.user.id;
-  await withDatabase(target, async (db, ObjectId) => {
-    const role = await db.collection("roles").findOne({ name: "ieee_member" });
-    await db
-      .collection("users")
-      .updateOne(
-        { _id: new ObjectId(id) },
-        { $set: { societyId: new ObjectId(societies.A.id) } },
-      );
-    await db.collection("appointments").insertOne({
-      user: new ObjectId(id),
-      role: role._id,
-      society: new ObjectId(societies.A.id),
-      status: "approved",
-      termStart: new Date(),
-      termEnd: null,
-      proposedBy: new ObjectId(users.admin.id),
-      approvedBy: new ObjectId(users.admin.id),
-      createdAt: new Date(),
-      updatedAt: new Date(),
+  await withDatabase(target, async (prisma) => {
+    const role = await prisma.role.findUnique({
+      where: { name: "ieee_member" },
+    });
+    await prisma.user.update({
+      where: { id },
+      data: { societyId: societies.A.id },
+    });
+    await prisma.appointment.create({
+      data: {
+        userId: id,
+        roleId: role.id,
+        societyId: societies.A.id,
+        status: "approved",
+        termStart: new Date(),
+        termEnd: null,
+        proposedById: users.admin.id,
+        approvedById: users.admin.id,
+      },
     });
   });
   return { id, email, token: body.data.token };
@@ -126,7 +124,7 @@ describe("an account whose password never changed is unaffected", () => {
     const stored = await storedUser(users.memberA.id);
     const token = await session.tokenFor("memberA");
 
-    assert.equal("passwordChangedAt" in stored, false);
+    assert.equal(stored.passwordChangedAt, null);
     assert.equal((await raw("GET", "/auth/me", token)).status, 200);
     assert.equal(
       (
@@ -203,7 +201,7 @@ describe("self-service password change", () => {
     assert.equal((await raw("GET", "/auth/me", u.token)).status, 200);
     assert.equal(phone.closed, false);
     assert.equal(laptop.closed, false);
-    assert.equal("passwordChangedAt" in (await storedUser(u.id)), false);
+    assert.equal((await storedUser(u.id)).passwordChangedAt, null);
   });
 
   test("the change succeeds, keeps the existing response fields and adds a replacement token", async () => {
@@ -419,7 +417,7 @@ describe("administrator password reset", () => {
     assert.equal((await raw("GET", "/auth/me", t.token)).status, 200);
     assert.equal(first.closed, false);
     assert.equal(second.closed, false);
-    assert.equal("passwordChangedAt" in (await storedUser(t.id)), false);
+    assert.equal((await storedUser(t.id)).passwordChangedAt, null);
   });
 
   test("a successful reset keeps its response, stamps the marker, refuses the old token and closes both sockets", async () => {

@@ -1,4 +1,4 @@
-const Permission = require("../../models/Permission");
+const { prisma } = require("../../config/prisma");
 const { logAudit } = require("../../services/auditLogger");
 
 /**
@@ -7,10 +7,12 @@ const { logAudit } = require("../../services/auditLogger");
  */
 const getPermissions = async (req, res, next) => {
   try {
-    const permissions = await Permission.find({}).sort({
-      module: 1,
-      action: 1,
-    });
+    // Sorted by name in JS: Postgres orders enum columns by declaration order, which is
+    // not the alphabetical order this endpoint has always returned.
+    const permissions = (await prisma.permission.findMany()).sort(
+      (a, b) =>
+        a.module.localeCompare(b.module) || a.action.localeCompare(b.action),
+    );
 
     const grouped = {};
     permissions.forEach((perm) => {
@@ -63,38 +65,54 @@ const createPermission = async (req, res, next) => {
     }
 
     const key = `${modName}:${action}`;
-    const existingPermission = await Permission.findOne({ key });
-    if (existingPermission) {
-      return res.status(409).json({
+    const duplicate = () =>
+      res.status(409).json({
         success: false,
         error: {
           code: "DUPLICATE_RESOURCE",
           message: `Permission with key "${key}" already exists`,
         },
       });
-    }
 
-    const newPermission = new Permission({
-      module: modName,
-      action,
-      description: description ? description.trim() : "",
+    const existingPermission = await prisma.permission.findUnique({
+      where: { key },
+      select: { id: true },
     });
-
-    await newPermission.save();
+    if (existingPermission) return duplicate();
 
     const ipAddress =
       req.ip || req.headers["x-forwarded-for"] || req.socket.remoteAddress;
-    await logAudit({
-      user: req.user._id,
-      action: "permission_created",
-      module: "roles_access",
-      route: "/api/permissions",
-      method: "POST",
-      result: "allowed",
-      reason: `Successfully created permission: ${key}`,
-      ipAddress,
-      metadata: { permissionKey: key },
-    });
+
+    // The permission and its audit row commit together or not at all.
+    let newPermission;
+    try {
+      newPermission = await prisma.$transaction(async (tx) => {
+        const created = await tx.permission.create({
+          data: {
+            module: modName,
+            action,
+            key,
+            description: description ? description.trim() : "",
+          },
+        });
+        await logAudit({
+          tx,
+          user: req.user.id,
+          action: "permission_created",
+          module: "roles_access",
+          route: "/api/permissions",
+          method: "POST",
+          result: "allowed",
+          reason: `Successfully created permission: ${key}`,
+          ipAddress,
+          metadata: { permissionKey: key },
+        });
+        return created;
+      });
+    } catch (error) {
+      if (error.code === "P2002") return duplicate();
+      throw error;
+    }
 
     return res.status(201).json({
       success: true,

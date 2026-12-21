@@ -1,15 +1,64 @@
 const express = require("express");
-const Project = require("../models/Project");
+const { prisma } = require("../config/prisma");
+const { isValidId } = require("../db/ids");
+const { toDate } = require("../db/coerce");
+const { parseMoney } = require("../db/money");
+const { ValidationError } = require("../db/validation");
 const { authenticate, societyAccess } = require("../middleware/auth");
 const { requirePermission } = require("../middleware/rbac");
-const { parseLimit } = require("../utils/pagination");
+const {
+  invalidId,
+  notFound,
+  outOfOwnSociety,
+  ownsSociety,
+  pagination,
+  pageMeta,
+} = require("../utils/http");
+const { PROJECT_INCLUDE, projectToApi } = require("../services/projects");
 
-const { societyFilter, canSeeSociety } = require("../utils/societyScope");
+const {
+  societyFilter,
+  canSeeSociety,
+  NO_SOCIETY,
+} = require("../utils/societyScope");
 
 const router = express.Router();
 
 // All routes require authentication
 router.use(authenticate);
+
+const projectNotFound = (res) => notFound(res, "Project not found");
+
+const UPDATE_FIELDS = [
+  "title",
+  "category",
+  "sanctioningBody",
+  "amountSanctioned",
+  "startDate",
+  "status",
+  "description",
+];
+
+/** Request values as column values (money validated, dates coerced). */
+function projectData(body, fields) {
+  const data = {};
+  for (const field of fields) {
+    if (body[field] === undefined) continue;
+    let value = body[field];
+    if (field === "amountSanctioned") {
+      const amount = parseMoney(value);
+      if (amount === null) {
+        throw new ValidationError([
+          "Amount sanctioned must be a number of at least 0 with at most two decimal places",
+        ]);
+      }
+      value = amount;
+    }
+    if (field === "startDate") value = toDate(value);
+    data[field] = value;
+  }
+  return data;
+}
 
 /**
  * @route   GET /api/projects
@@ -18,40 +67,67 @@ router.use(authenticate);
  */
 router.get("/", async (req, res, next) => {
   try {
-    const { societyId, category, status, limit = 100, page = 1 } = req.query;
+    const { societyId, category, status } = req.query;
 
-    const filter = await societyFilter(req.user, societyId);
-    if (category) filter.category = category;
-    if (status) filter.status = status;
+    const where = await societyFilter(req.user, societyId);
+    if (
+      where.societyId !== undefined &&
+      where.societyId !== NO_SOCIETY &&
+      !isValidId(String(where.societyId))
+    ) {
+      return invalidId(res);
+    }
+    // A value that is not text (or not a known category/status) matches no project.
+    for (const [field, value] of [
+      ["category", category],
+      ["status", status],
+    ]) {
+      if (value === undefined || value === "") continue;
+      if (typeof value !== "string") return emptyPage(res, req.query);
+      where[field] = value;
+    }
 
-    const parsedLimit = parseLimit(limit);
-    const parsedPage = parseInt(page, 10) || 1;
-    const skip = (parsedPage - 1) * parsedLimit;
+    const page = pagination(req.query);
+    let rows;
+    let totalItems;
+    try {
+      [rows, totalItems] = await Promise.all([
+        prisma.project.findMany({
+          where,
+          include: PROJECT_INCLUDE,
+          orderBy: [{ startDate: "desc" }, { id: "desc" }],
+          skip: page.skip,
+          take: page.take,
+        }),
+        prisma.project.count({ where }),
+      ]);
+    } catch (error) {
+      // An unknown category or status value is "no matches", as it always was.
+      if (error.name === "PrismaClientValidationError")
+        return emptyPage(res, req.query);
+      throw error;
+    }
 
-    const [projects, totalItems] = await Promise.all([
-      Project.find(filter)
-        .populate("societyId", "name shortName")
-        .sort({ startDate: -1 })
-        .skip(skip)
-        .limit(parsedLimit),
-      Project.countDocuments(filter),
-    ]);
-
-    res.json({
+    return res.json({
       success: true,
-      count: projects.length,
-      data: projects,
-      meta: {
-        page: parsedPage,
-        limit: parsedLimit,
-        totalItems,
-        totalPages: Math.ceil(totalItems / parsedLimit) || 1,
-      },
+      count: rows.length,
+      data: rows.map(projectToApi),
+      meta: pageMeta(page, totalItems),
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 });
+
+function emptyPage(res, query) {
+  const page = pagination(query);
+  return res.json({
+    success: true,
+    count: 0,
+    data: [],
+    meta: pageMeta(page, 0),
+  });
+}
 
 /**
  * @route   GET /api/projects/:id
@@ -60,25 +136,23 @@ router.get("/", async (req, res, next) => {
  */
 router.get("/:id", async (req, res, next) => {
   try {
-    const project = await Project.findById(req.params.id).populate(
-      "societyId",
-      "name shortName",
-    );
+    if (!isValidId(req.params.id)) return invalidId(res);
+    const project = await prisma.project.findUnique({
+      where: { id: req.params.id },
+      include: PROJECT_INCLUDE,
+    });
 
     // Another society's record is reported as missing, so an id reveals nothing.
     if (!project || !(await canSeeSociety(req.user, project.societyId))) {
-      return res.status(404).json({
-        success: false,
-        message: "Project not found",
-      });
+      return projectNotFound(res);
     }
 
-    res.json({
+    return res.json({
       success: true,
-      data: project,
+      data: projectToApi(project),
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 });
 
@@ -93,20 +167,10 @@ router.post(
   societyAccess,
   async (req, res, next) => {
     try {
-      const {
-        societyId,
-        title,
-        category,
-        sanctioningBody,
-        amountSanctioned,
-        startDate,
-        status,
-        description,
-      } = req.body;
+      const body = req.body || {};
 
       // For office bearers, use their society if not specified
-      const targetSocietyId =
-        societyId || req.user.societyId?._id || req.user.societyId;
+      const targetSocietyId = body.societyId || req.user.societyId;
 
       if (!targetSocietyId) {
         return res.status(400).json({
@@ -114,32 +178,78 @@ router.post(
           message: "Society ID is required",
         });
       }
+      if (typeof targetSocietyId !== "string" || !isValidId(targetSocietyId)) {
+        return invalidId(res);
+      }
 
-      const project = await Project.create({
-        societyId: targetSocietyId,
-        title,
-        category,
-        sanctioningBody,
-        amountSanctioned,
-        startDate,
-        status: status || "PROPOSED",
-        description,
+      if (body.amountSanctioned === undefined) {
+        throw new ValidationError(["Path `amountSanctioned` is required."]);
+      }
+      const created = await prisma.project.create({
+        data: {
+          ...projectData(body, UPDATE_FIELDS),
+          status: body.status || "PROPOSED",
+          societyId: targetSocietyId,
+        },
+        include: PROJECT_INCLUDE,
       });
 
-      const populated = await Project.findById(project._id).populate(
-        "societyId",
-        "name shortName",
-      );
-
-      res.status(201).json({
+      return res.status(201).json({
         success: true,
-        data: populated,
+        data: projectToApi(created),
       });
     } catch (error) {
-      next(error);
+      if (error.code === "P2003") {
+        return res
+          .status(404)
+          .json({ success: false, message: "Society not found." });
+      }
+      return next(error);
     }
   },
 );
+
+// The project, after the checks every write makes: 400 malformed id, 404 unknown, 403 for
+// another society's project (non-administrators). Returns null after answering.
+async function loadForWrite(req, res) {
+  if (!isValidId(req.params.id)) {
+    invalidId(res);
+    return null;
+  }
+  const project = await prisma.project.findUnique({
+    where: { id: req.params.id },
+  });
+  if (!project) {
+    projectNotFound(res);
+    return null;
+  }
+  // Check society access for non-super-admin users
+  if (!req.user.isSuperAdmin && !ownsSociety(req.user, project.societyId)) {
+    outOfOwnSociety(res);
+    return null;
+  }
+  return project;
+}
+
+async function updateProject(req, res, next) {
+  try {
+    const project = await loadForWrite(req, res);
+    if (!project) return undefined;
+
+    const updated = await prisma.project.update({
+      where: { id: project.id },
+      data: projectData(req.body || {}, UPDATE_FIELDS),
+      include: PROJECT_INCLUDE,
+    });
+
+    return res.json({
+      success: true,
+      data: projectToApi(updated),
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
 
 /**
  * @route   PUT /api/projects/:id
@@ -150,128 +260,14 @@ router.put(
   "/:id",
   requirePermission("projects", "edit"),
   societyAccess,
-  async (req, res, next) => {
-    try {
-      const project = await Project.findById(req.params.id);
-
-      if (!project) {
-        return res.status(404).json({
-          success: false,
-          message: "Project not found",
-        });
-      }
-
-      // Check society access for non-super-admin users
-      if (!req.user.isSuperAdmin) {
-        const userSocietyId =
-          req.user.societyId?._id?.toString() || req.user.societyId?.toString();
-        if (
-          !project.societyId ||
-          project.societyId.toString() !== userSocietyId
-        ) {
-          return res.status(403).json({
-            success: false,
-            message: "Access restricted to your own society",
-          });
-        }
-      }
-
-      // Update fields
-      const updateFields = [
-        "title",
-        "category",
-        "sanctioningBody",
-        "amountSanctioned",
-        "startDate",
-        "status",
-        "description",
-      ];
-
-      updateFields.forEach((field) => {
-        if (req.body[field] !== undefined) {
-          project[field] = req.body[field];
-        }
-      });
-
-      await project.save();
-
-      const populated = await Project.findById(project._id).populate(
-        "societyId",
-        "name shortName",
-      );
-
-      res.json({
-        success: true,
-        data: populated,
-      });
-    } catch (error) {
-      next(error);
-    }
-  },
+  updateProject,
 );
 
 router.patch(
   "/:id",
   requirePermission("projects", "edit"),
   societyAccess,
-  async (req, res, next) => {
-    try {
-      const project = await Project.findById(req.params.id);
-
-      if (!project) {
-        return res.status(404).json({
-          success: false,
-          message: "Project not found",
-        });
-      }
-
-      // Check society access for non-super-admin users
-      if (!req.user.isSuperAdmin) {
-        const userSocietyId =
-          req.user.societyId?._id?.toString() || req.user.societyId?.toString();
-        if (
-          !project.societyId ||
-          project.societyId.toString() !== userSocietyId
-        ) {
-          return res.status(403).json({
-            success: false,
-            message: "Access restricted to your own society",
-          });
-        }
-      }
-
-      // Update fields
-      const updateFields = [
-        "title",
-        "category",
-        "sanctioningBody",
-        "amountSanctioned",
-        "startDate",
-        "status",
-        "description",
-      ];
-
-      updateFields.forEach((field) => {
-        if (req.body[field] !== undefined) {
-          project[field] = req.body[field];
-        }
-      });
-
-      await project.save();
-
-      const populated = await Project.findById(project._id).populate(
-        "societyId",
-        "name shortName",
-      );
-
-      res.json({
-        success: true,
-        data: populated,
-      });
-    } catch (error) {
-      next(error);
-    }
-  },
+  updateProject,
 );
 
 /**
@@ -285,38 +281,18 @@ router.delete(
   societyAccess,
   async (req, res, next) => {
     try {
-      const project = await Project.findById(req.params.id);
+      const project = await loadForWrite(req, res);
+      if (!project) return undefined;
 
-      if (!project) {
-        return res.status(404).json({
-          success: false,
-          message: "Project not found",
-        });
-      }
+      // Reports and board cards that pointed at the project keep existing (link cleared).
+      await prisma.project.deleteMany({ where: { id: project.id } });
 
-      // Check society access for non-super-admin users
-      if (!req.user.isSuperAdmin) {
-        const userSocietyId =
-          req.user.societyId?._id?.toString() || req.user.societyId?.toString();
-        if (
-          !project.societyId ||
-          project.societyId.toString() !== userSocietyId
-        ) {
-          return res.status(403).json({
-            success: false,
-            message: "Access restricted to your own society",
-          });
-        }
-      }
-
-      await Project.findByIdAndDelete(req.params.id);
-
-      res.json({
+      return res.json({
         success: true,
         message: "Project deleted",
       });
     } catch (error) {
-      next(error);
+      return next(error);
     }
   },
 );

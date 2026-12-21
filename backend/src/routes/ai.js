@@ -13,7 +13,7 @@ router.use(authenticate);
 // existing finance:view permission and is limited to the societies in their RBAC scope.
 const isAdmin = (req) => Boolean(req.user?.isSuperAdmin);
 const financeView = requirePermission("finance", "view");
-const scopeToSocieties = attachScope("_id");
+const scopeToSocieties = attachScope("id");
 
 const adminOrFinanceView = (req, res, next) =>
   isAdmin(req) ? next() : financeView(req, res, next);

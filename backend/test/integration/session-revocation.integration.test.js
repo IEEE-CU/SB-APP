@@ -127,7 +127,10 @@ describe("HTTP: which tokens are accepted", () => {
       empty: "",
       unsigned: `${Buffer.from('{"alg":"none","typ":"JWT"}').toString("base64url")}.${Buffer.from(JSON.stringify({ id, role: "ADMIN" })).toString("base64url")}.`,
       noSubject: sign({ role: "ADMIN" }),
-      unknownUser: sign({ id: "64b7f8f2a1b2c3d4e5f6ffff", role: "ADMIN" }),
+      unknownUser: sign({
+        id: "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5f5f",
+        role: "ADMIN",
+      }),
     };
     for (const [name, token] of Object.entries(tokens)) {
       const res = await raw("GET", "/auth/me", token);
@@ -181,10 +184,8 @@ describe("HTTP: changes to the account or its authorization take effect at once"
     const token = body.data.token;
     assert.equal((await raw("GET", "/auth/me", token)).status, 200);
 
-    await withDatabase(target, (db, ObjectId) =>
-      db
-        .collection("users")
-        .deleteOne({ _id: new ObjectId(body.data.user.id) }),
+    await withDatabase(target, (prisma) =>
+      prisma.user.delete({ where: { id: body.data.user.id } }),
     );
 
     assert.equal((await raw("GET", "/auth/me", token)).status, 401);
@@ -305,10 +306,8 @@ describe("sockets: a revoked permission ends delivery before the API answers", (
     });
     assert.equal(result.ok, true);
     const client = result.client;
-    await withDatabase(target, (db, ObjectId) =>
-      db
-        .collection("users")
-        .deleteOne({ _id: new ObjectId(body.data.user.id) }),
+    await withDatabase(target, (prisma) =>
+      prisma.user.delete({ where: { id: body.data.user.id } }),
     );
 
     const touch = await setPermission(

@@ -1,8 +1,5 @@
-const mongoose = require("mongoose");
-const Appointment = require("../../models/Appointment");
-const User = require("../../models/User");
-const Role = require("../../models/Role");
-const Society = require("../../models/Society");
+const { prisma } = require("../../config/prisma");
+const { isValidId } = require("../../db/ids");
 const {
   resolvePermissions,
   invalidateCache,
@@ -28,10 +25,10 @@ const fail = (res, status, code, message) =>
 const UNIT_POSITION = /^society_(?!faculty_advisor)/;
 
 const view = (a) => ({
-  id: String(a._id),
+  id: a.id,
   user: a.user?.name
-    ? { id: String(a.user._id), name: a.user.name, email: a.user.email }
-    : String(a.user),
+    ? { id: a.user.id, name: a.user.name, email: a.user.email }
+    : a.userId,
   role: a.role?.name,
   roleKey: roleKey(a.role?.name, a.society?.shortName),
   societyId: unitOf(a) || null,
@@ -41,9 +38,11 @@ const view = (a) => ({
   status: a.status,
 });
 
-const audit = (req, reason) =>
+// Pass the transaction client so the audit row commits (or rolls back) with the change.
+const audit = (req, reason, tx) =>
   logAudit({
-    user: req.user._id,
+    tx,
+    user: req.user.id,
     action: "appointment",
     module: "members",
     route: req.originalUrl,
@@ -56,7 +55,7 @@ const audit = (req, reason) =>
 /** GET /me/units - the units this account may work in. */
 const myUnits = async (req, res, next) => {
   try {
-    const all = await appointmentsOf(req.user._id);
+    const all = await appointmentsOf(req.user.id);
     const units = all
       .filter((a) => isActive(a))
       .map((a) => ({
@@ -76,10 +75,9 @@ const myUnits = async (req, res, next) => {
 
 /** What the caller may do about appointments in `societyId`. */
 const rights = async (req, societyId) => {
-  const resolved = await resolvePermissions(req.user._id);
+  const resolved = await resolvePermissions(req.user.id);
   const isSuperAdmin = Boolean(req.user.isSuperAdmin);
-  const ownUnit =
-    Boolean(societyId) && resolved.scope.societyId === String(societyId);
+  const ownUnit = Boolean(societyId) && resolved.scope.societyId === societyId;
   return {
     isSuperAdmin,
     canView:
@@ -97,7 +95,7 @@ const rights = async (req, societyId) => {
 const list = async (req, res, next) => {
   try {
     const { societyId } = req.query;
-    if (societyId && !mongoose.isValidObjectId(societyId))
+    if (societyId && !isValidId(societyId))
       return fail(res, 400, "VALIDATION_ERROR", "societyId is not valid");
     const { canView } = await rights(req, societyId);
     if (!canView)
@@ -107,12 +105,16 @@ const list = async (req, res, next) => {
         "PERMISSION_DENIED",
         "You cannot view this unit's officers",
       );
-    const rows = await Appointment.find(societyId ? { society: societyId } : {})
-      .populate("user", "name email")
-      .populate("role")
-      .populate("society")
-      .sort({ createdAt: -1 })
-      .limit(500);
+    const rows = await prisma.appointment.findMany({
+      where: societyId ? { societyId } : {},
+      include: {
+        user: { select: { id: true, name: true, email: true } },
+        role: true,
+        society: true,
+      },
+      orderBy: { createdAt: "desc" },
+      take: 500,
+    });
     res.json({ success: true, data: rows.map(view) });
   } catch (error) {
     next(error);
@@ -130,9 +132,9 @@ const propose = async (req, res, next) => {
       termEnd = null,
     } = req.body || {};
     if (
-      !mongoose.isValidObjectId(userId) ||
+      !isValidId(userId) ||
       typeof roleName !== "string" ||
-      (societyId && !mongoose.isValidObjectId(societyId))
+      (societyId && !isValidId(societyId))
     ) {
       return fail(
         res,
@@ -159,9 +161,14 @@ const propose = async (req, res, next) => {
       );
 
     const [user, role, society] = await Promise.all([
-      User.findById(userId).select("_id"),
-      Role.findOne({ name: roleName }),
-      societyId ? Society.findById(societyId).select("_id") : null,
+      prisma.user.findUnique({ where: { id: userId }, select: { id: true } }),
+      prisma.role.findUnique({ where: { name: roleName } }),
+      societyId
+        ? prisma.society.findUnique({
+            where: { id: societyId },
+            select: { id: true },
+          })
+        : null,
     ]);
     if (!user || !role || (societyId && !society))
       return fail(res, 404, "NOT_FOUND", "User, role or unit not found");
@@ -175,29 +182,36 @@ const propose = async (req, res, next) => {
         "Only the super admin can appoint this position",
       );
     }
-    if (String(user._id) === String(req.user._id) && !may.isSuperAdmin) {
+    if (user.id === req.user.id && !may.isSuperAdmin) {
       return fail(res, 403, "PERMISSION_DENIED", "You cannot appoint yourself");
     }
 
     const approved = may.canApprove;
-    const created = await Appointment.create({
-      user: userId,
-      role: role._id,
-      society: societyId,
-      termStart: start,
-      termEnd: end,
-      status: approved ? "approved" : "pending",
-      proposedBy: req.user._id,
-      approvedBy: approved ? req.user._id : null,
+    // The appointment and its audit row commit together or not at all.
+    const created = await prisma.$transaction(async (tx) => {
+      const row = await tx.appointment.create({
+        data: {
+          userId,
+          roleId: role.id,
+          societyId,
+          termStart: start,
+          termEnd: end,
+          status: approved ? "approved" : "pending",
+          proposedById: req.user.id,
+          approvedById: approved ? req.user.id : null,
+        },
+      });
+      await audit(
+        req,
+        `${approved ? "Appointed" : "Proposed"} ${role.name} for user ${userId}`,
+        tx,
+      );
+      return row;
     });
     invalidateCache(userId);
-    await audit(
-      req,
-      `${approved ? "Appointed" : "Proposed"} ${role.name} for user ${userId}`,
-    );
     res.status(201).json({
       success: true,
-      data: { id: String(created._id), status: created.status },
+      data: { id: created.id, status: created.status },
     });
   } catch (error) {
     next(error);
@@ -207,14 +221,15 @@ const propose = async (req, res, next) => {
 /** POST /appointments/:id/approve and /:id/end */
 const change = (status) => async (req, res, next) => {
   try {
-    if (!mongoose.isValidObjectId(req.params.id))
+    if (!isValidId(req.params.id))
       return fail(res, 400, "VALIDATION_ERROR", "Invalid ID format");
-    const appointment = await Appointment.findById(req.params.id).populate(
-      "role",
-    );
+    const appointment = await prisma.appointment.findUnique({
+      where: { id: req.params.id },
+      include: { role: true },
+    });
     if (!appointment)
       return fail(res, 404, "NOT_FOUND", "Appointment not found");
-    const may = await rights(req, appointment.society);
+    const may = await rights(req, appointment.societyId);
     if (!may.canApprove)
       return fail(
         res,
@@ -222,7 +237,7 @@ const change = (status) => async (req, res, next) => {
         "PERMISSION_DENIED",
         "Only the unit's faculty advisor or the super admin can do this",
       );
-    if (String(appointment.user) === String(req.user._id))
+    if (appointment.userId === req.user.id)
       return fail(
         res,
         403,
@@ -248,13 +263,33 @@ const change = (status) => async (req, res, next) => {
         "Only a pending appointment can be approved",
       );
 
-    appointment.status = status;
-    if (status === "approved") appointment.approvedBy = req.user._id;
-    if (status === "ended") appointment.termEnd = new Date();
-    await appointment.save();
-    invalidateCache(String(appointment.user));
+    // The status change and its audit row are one transaction. Approving is a conditional
+    // update (only a row that is still "pending" changes), so two approvers racing cannot
+    // both succeed: the loser matches zero rows and gets the same 422 as a late request.
+    const data = { status };
+    if (status === "approved") data.approvedById = req.user.id;
+    if (status === "ended") data.termEnd = new Date();
+    const changed = await prisma.$transaction(async (tx) => {
+      const result = await tx.appointment.updateMany({
+        where:
+          status === "approved"
+            ? { id: appointment.id, status: "pending" }
+            : { id: appointment.id },
+        data,
+      });
+      if (result.count === 0) return false;
+      await audit(req, `Appointment ${req.params.id} ${status}`, tx);
+      return true;
+    });
+    if (!changed)
+      return fail(
+        res,
+        422,
+        "INVALID_STATE",
+        "Only a pending appointment can be approved",
+      );
+    invalidateCache(appointment.userId);
     await reauthorizeAfterAccessChange(req);
-    await audit(req, `Appointment ${req.params.id} ${status}`);
     res.json({ success: true, data: { id: req.params.id, status } });
   } catch (error) {
     next(error);

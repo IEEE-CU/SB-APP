@@ -2,9 +2,8 @@ const { resolvePermissions } = require("../../services/resolvePermissions");
 const { logAudit } = require("../../services/auditLogger");
 const { isGrantingLevel } = require("../../middleware/rbac");
 const { selectAppointment } = require("../../services/appointments");
-const User = require("../../models/User");
-
-const OBJECT_ID_PATTERN = /^[0-9a-fA-F]{24}$/;
+const { prisma } = require("../../config/prisma");
+const { isValidId } = require("../../db/ids");
 
 const PERMISSION_DENIED_BODY = {
   success: false,
@@ -31,14 +30,20 @@ async function canInspectOtherUsers(callerId) {
  */
 const getUserPermissions = async (req, res, next) => {
   try {
-    let targetUserId = req.user._id;
+    let targetUserId = req.user.id;
     const { userId } = req.query;
 
     if (userId) {
-      if (!(await canInspectOtherUsers(req.user._id))) {
+      if (!(await canInspectOtherUsers(req.user.id))) {
         return res.status(403).json(PERMISSION_DENIED_BODY);
       }
-      targetUserId = userId;
+      // A malformed id is a client error, not "a user with no permissions".
+      if (!isValidId(userId)) {
+        return res
+          .status(400)
+          .json({ success: false, message: "Invalid ID format." });
+      }
+      targetUserId = userId.toLowerCase();
     }
 
     const resolved = await resolvePermissions(targetUserId);
@@ -95,7 +100,7 @@ const checkAccess = async (req, res, next) => {
       });
     }
 
-    if (typeof userId !== "string" || !OBJECT_ID_PATTERN.test(userId)) {
+    if (typeof userId !== "string" || !isValidId(userId)) {
       return res.status(400).json({
         success: false,
         error: {
@@ -107,15 +112,19 @@ const checkAccess = async (req, res, next) => {
 
     // Normalised so a differently-cased id cannot be told apart from the same id.
     const targetUserId = userId.toLowerCase();
-    const callerId = String(req.user._id).toLowerCase();
+    const callerId = String(req.user.id).toLowerCase();
 
     if (targetUserId !== callerId) {
       // Checked before any target lookup so an unprivileged caller learns
       // nothing about whether the target exists.
-      if (!(await canInspectOtherUsers(req.user._id))) {
+      if (!(await canInspectOtherUsers(req.user.id))) {
         return res.status(403).json(PERMISSION_DENIED_BODY);
       }
-      if (!(await User.exists({ _id: targetUserId }))) {
+      const target = await prisma.user.findUnique({
+        where: { id: targetUserId },
+        select: { id: true },
+      });
+      if (!target) {
         return res.status(404).json({
           success: false,
           error: { code: "NOT_FOUND", message: "User not found" },
@@ -156,7 +165,7 @@ const checkAccess = async (req, res, next) => {
     const route = req.originalUrl || "/api/access/check";
 
     await logAudit({
-      user: req.user._id,
+      user: req.user.id,
       action: "access_check",
       module: targetModule,
       route,

@@ -39,6 +39,7 @@ const {
   withDatabase,
 } = require("./helpers/target");
 const { createSession } = require("./helpers/session");
+const { grant } = require("./helpers/db");
 
 const target = requireHarnessTarget();
 const session = createSession(target);
@@ -47,8 +48,8 @@ const A = societies.A.id;
 const B = societies.B.id;
 
 const RUN = Date.now();
-const MISSING = "64b7f8f2a1b2c3d4e5f6ffff";
-let legacyId; // a society whose stored roster entry is invalid (missing required fields)
+const MISSING = "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5f5f";
+let legacyId; // a society that already has a roster entry (the old "invalid legacy roster entry" case cannot exist in a typed table)
 
 const patch = (userKey, id, body) =>
   session.request(userKey, "PATCH", `/societies/${id}`, { body });
@@ -58,7 +59,7 @@ const read = (userKey, id) =>
 
 /** The fields a PATCH must never touch. */
 const untouched = (doc) => ({
-  _id: String(doc._id),
+  id: doc.id,
   shortName: doc.shortName,
   logoUrl: doc.logoUrl,
   advisorSignatureUrl: doc.advisorSignatureUrl,
@@ -68,50 +69,32 @@ const untouched = (doc) => ({
 });
 
 before(async () => {
-  await withDatabase(target, async (db) => {
-    const now = new Date();
-
+  await withDatabase(target, async (prisma) => {
     // Explicit RBAC setup, mirroring the production seed matrix: the permission
     // exists (the super-admin resolver grants every existing permission) and
     // society_chair holds it at limited_own_scope. ieee_member gets nothing.
-    await db.collection("permissions").updateOne(
-      { key: "settings:edit" },
-      {
-        $setOnInsert: {
-          key: "settings:edit",
-          module: "settings",
-          action: "edit",
-          description: "Allows edit actions in settings module",
+    await grant(prisma, "society_chair", "settings:edit");
+
+    const legacy = await prisma.society.create({
+      data: {
+        name: `Legacy ${RUN}`,
+        shortName: `LEG${String(RUN).slice(-6)}`,
+        type: "SOCIETY",
+        budget: 0,
+        description: "",
+        members: {
+          create: [
+            {
+              ieeeId: "LEG-1",
+              name: "Legacy Member",
+              email: "legacy@integration.test",
+              grade: "Student",
+            },
+          ],
         },
       },
-      { upsert: true },
-    );
-    const permission = await db
-      .collection("permissions")
-      .findOne({ key: "settings:edit" });
-    const chairRole = await db
-      .collection("roles")
-      .findOne({ name: "society_chair" });
-    await db
-      .collection("rolepermissions")
-      .updateOne(
-        { role: chairRole._id, permission: permission._id },
-        { $set: { accessLevel: "limited_own_scope" } },
-        { upsert: true },
-      );
-
-    const legacy = await db.collection("societies").insertOne({
-      name: `Legacy ${RUN}`,
-      shortName: `LEG${String(RUN).slice(-6)}`,
-      type: "SOCIETY",
-      budget: 0,
-      description: "",
-      officeBearers: [],
-      members: [{ name: "Entry without the required email, ieeeId and grade" }],
-      createdAt: now,
-      updatedAt: now,
     });
-    legacyId = String(legacy.insertedId);
+    legacyId = legacy.id;
   });
 });
 
@@ -179,7 +162,7 @@ describe("a permitted update is persisted", () => {
     );
   });
 
-  test("an invalid roster entry elsewhere in the document does not block a rename", async () => {
+  test("a society with an existing roster can be renamed and the roster is left alone", async () => {
     const res = await patch("admin", legacyId, {
       name: `Legacy renamed ${RUN}`,
     });
@@ -403,8 +386,8 @@ describe("authorization is unchanged and denied callers change nothing", () => {
   });
 
   test("a nonexistent society is 403 for an office bearer and 404 for an administrator, with nothing created", async () => {
-    const before = await withDatabase(target, (db) =>
-      db.collection("societies").countDocuments({}),
+    const before = await withDatabase(target, (prisma) =>
+      prisma.society.count(),
     );
 
     const chair = await patch("chairA", MISSING, { name: "x" });
@@ -414,9 +397,7 @@ describe("authorization is unchanged and denied callers change nothing", () => {
     assert.equal(adminRes.status, 404);
     assert.equal(adminRes.body.message, "Society not found");
     assert.equal(
-      await withDatabase(target, (db) =>
-        db.collection("societies").countDocuments({}),
-      ),
+      await withDatabase(target, (prisma) => prisma.society.count()),
       before,
     );
   });

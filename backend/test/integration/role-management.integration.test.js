@@ -44,7 +44,7 @@ const { users, societies } = target.ready.fixtures;
 const A = societies.A.id;
 
 const RUN = Date.now();
-const MISSING = "64b7f8f2a1b2c3d4e5f6ffff";
+const MISSING = "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5f5f"; // a valid id that exists nowhere
 const DISPOSABLE = ["roleManager", "societyAdvisor"];
 const ids = {};
 const tokens = {};
@@ -87,17 +87,27 @@ async function call(key, method, route, body) {
   return { status: res.status, body: parsed, text };
 }
 
-const count = (collection, filter = {}) =>
-  withDatabase(target, (db) =>
-    db.collection(collection).countDocuments(filter),
-  );
+// Table name (as it was a collection name) -> Prisma model accessor.
+const MODEL = {
+  roles: "role",
+  permissions: "permission",
+  rolepermissions: "rolePermission",
+  appointments: "appointment",
+  users: "user",
+};
+const count = (table, where = {}) =>
+  withDatabase(target, (prisma) => prisma[MODEL[table]].count({ where }));
 const roleNamed = (name) =>
-  withDatabase(target, (db) => db.collection("roles").findOne({ name }));
+  withDatabase(target, (prisma) => prisma.role.findUnique({ where: { name } }));
 const matrixRow = (roleId, permissionId) =>
-  withDatabase(target, (db, ObjectId) =>
-    db.collection("rolepermissions").findOne({
-      role: new ObjectId(String(roleId)),
-      permission: new ObjectId(String(permissionId)),
+  withDatabase(target, (prisma) =>
+    prisma.rolePermission.findUnique({
+      where: {
+        roleId_permissionId: {
+          roleId: String(roleId),
+          permissionId: String(permissionId),
+        },
+      },
     }),
   );
 
@@ -111,98 +121,95 @@ const roleBody = (extra = {}) => ({
 });
 
 before(async () => {
-  await withDatabase(target, async (db, ObjectId) => {
-    const now = new Date();
+  await withDatabase(target, async (prisma) => {
     for (const action of ["view", "create"]) {
-      await db.collection("permissions").updateOne(
-        { key: `roles_access:${action}` },
-        {
-          $setOnInsert: {
-            key: `roles_access:${action}`,
-            module: "roles_access",
-            action,
-            description: `Allows ${action} actions in roles_access module`,
-          },
+      await prisma.permission.upsert({
+        where: { key: `roles_access:${action}` },
+        update: {},
+        create: {
+          key: `roles_access:${action}`,
+          module: "roles_access",
+          action,
+          description: `Allows ${action} actions in roles_access module`,
         },
-        { upsert: true },
-      );
-    }
-    const create = await db
-      .collection("permissions")
-      .findOne({ key: "roles_access:create" });
-    const view = await db
-      .collection("permissions")
-      .findOne({ key: "roles_access:view" });
-    viewPermissionId = String(view._id);
-
-    const role = async (name, level) => {
-      const inserted = await db.collection("roles").insertOne({
-        name,
-        displayName: name,
-        level,
-        scope: "society",
-        description: "Integration role",
-        isSystemRole: false,
-        createdAt: now,
-        updatedAt: now,
       });
-      return inserted.insertedId;
-    };
+    }
+    const create = await prisma.permission.findUnique({
+      where: { key: "roles_access:create" },
+    });
+    const view = await prisma.permission.findUnique({
+      where: { key: "roles_access:view" },
+    });
+    viewPermissionId = view.id;
+
+    const role = (name, level) =>
+      prisma.role.create({
+        data: {
+          name,
+          displayName: name,
+          level,
+          scope: "society",
+          description: "Integration role",
+          isSystemRole: false,
+        },
+      });
     const managerRole = await role("it_role_manager", "office_bearer");
     const advisorRole = await role("it_society_advisor", "faculty_advisor");
-    managerRoleId = String(managerRole);
-    await db.collection("rolepermissions").insertMany([
-      {
-        role: managerRole,
-        permission: create._id,
-        accessLevel: "limited_own_scope",
-      },
-      {
-        role: managerRole,
-        permission: view._id,
-        accessLevel: "limited_own_scope",
-      },
-      {
-        role: advisorRole,
-        permission: view._id,
-        accessLevel: "limited_own_scope",
-      },
-    ]);
+    managerRoleId = managerRole.id;
+    await prisma.rolePermission.createMany({
+      data: [
+        {
+          roleId: managerRole.id,
+          permissionId: create.id,
+          accessLevel: "limited_own_scope",
+        },
+        {
+          roleId: managerRole.id,
+          permissionId: view.id,
+          accessLevel: "limited_own_scope",
+        },
+        {
+          roleId: advisorRole.id,
+          permissionId: view.id,
+          accessLevel: "limited_own_scope",
+        },
+      ],
+    });
 
     const hash = await bcrypt.hash(TEST_PASSWORD, 4);
-    for (const [key, roleId] of [
+    for (const [key, roleRow] of [
       ["roleManager", managerRole],
       ["societyAdvisor", advisorRole],
     ]) {
-      const user = await db.collection("users").insertOne({
-        email: emailOf(key),
-        password: hash,
-        name: `Roles ${key}`,
-        societyId: new ObjectId(A),
-        createdAt: now,
-        updatedAt: now,
+      const user = await prisma.user.create({
+        data: {
+          email: emailOf(key),
+          password: hash,
+          name: `Roles ${key}`,
+          societyId: A,
+        },
       });
-      ids[key] = String(user.insertedId);
-      await db.collection("appointments").insertOne({
-        user: user.insertedId,
-        role: roleId,
-        society: new ObjectId(A),
-        status: "approved",
-        termStart: now,
-        termEnd: null,
-        proposedBy: new ObjectId(users.admin.id),
-        approvedBy: new ObjectId(users.admin.id),
-        createdAt: now,
-        updatedAt: now,
+      ids[key] = user.id;
+      await prisma.appointment.create({
+        data: {
+          userId: user.id,
+          roleId: roleRow.id,
+          societyId: A,
+          status: "approved",
+          termStart: new Date(),
+          termEnd: null,
+          proposedById: users.admin.id,
+          approvedById: users.admin.id,
+        },
       });
     }
   });
 });
 
 after(async () => {
-  await withDatabase(target, (db, ObjectId) =>
-    db.collection("appointments").deleteMany({
-      user: { $in: Object.values(ids).map((id) => new ObjectId(id)) },
+  await withDatabase(target, (prisma) =>
+    prisma.appointment.deleteMany({
+      where: { userId: { in: Object.values(ids) } },
     }),
   );
   for (const key of DISPOSABLE)
@@ -301,7 +308,10 @@ describe("role creation: the privileged tier is reserved to the SB Branch Counse
     }
     assert.equal(await count("roles"), count0);
     assert.equal(
-      await count("roles", { level: "faculty_advisor", name: /^it-role-/ }),
+      await count("roles", {
+        level: "faculty_advisor",
+        name: { startsWith: "it-role-" },
+      }),
       0,
     );
   });
@@ -397,7 +407,7 @@ describe("role creation: the privileged tier is reserved to the SB Branch Counse
 
     assert.equal(res.status, 201, res.text.slice(0, 200));
     const stored = await roleNamed(body.name);
-    assert.notEqual(String(stored._id), MISSING);
+    assert.notEqual(stored.id, MISSING);
     assert.equal(
       await count("appointments"),
       appointmentsBefore,
@@ -440,22 +450,20 @@ describe("role assignment", () => {
       {
         name: "Roles roleManager",
         role: "ADMIN",
-        roleId: String(adminRole._id),
+        roleId: adminRole.id,
         societyId: MISSING,
       },
     );
     assert.equal(update.status, 200, update.text.slice(0, 200));
-    const stored = await withDatabase(target, (db, ObjectId) =>
-      db
-        .collection("users")
-        .findOne({ _id: new ObjectId(idOf("roleManager")) }),
+    const stored = await withDatabase(target, (prisma) =>
+      prisma.user.findUnique({ where: { id: idOf("roleManager") } }),
     );
     assert.equal(
       "role" in stored,
       false,
       "no legacy role field should be stored",
     );
-    assert.equal(String(stored.societyId), A);
+    assert.equal(stored.societyId, A);
     assert.equal(await count("appointments"), appointmentsBefore);
   });
 });

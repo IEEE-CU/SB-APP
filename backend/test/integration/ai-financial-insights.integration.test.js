@@ -20,11 +20,12 @@ const assert = require("node:assert/strict");
 
 const { requireHarnessTarget, withDatabase } = require("./helpers/target");
 const { createSession } = require("./helpers/session");
+const { grant } = require("./helpers/db");
 
 const target = requireHarnessTarget();
 const session = createSession(target);
 const { A, B } = target.ready.fixtures.societies;
-const NOBODY = "64b7f8f2a1b2c3d4e5f6ffff";
+const NOBODY = "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5f5f";
 
 const insightsAs = (token, body) =>
   session.request(null, "POST", "/ai/financial-insights", {
@@ -42,35 +43,9 @@ before(async () => {
   // The shared fixtures define no finance permission. As in finance-workflow.integration.test.js,
   // create the existing finance:view and grant it as the production matrix does: society_chair at
   // limited_own_scope, sb_branch_counselor (the fixture administrator) in full; ieee_member holds nothing.
-  await withDatabase(target, async (db) => {
-    await db.collection("permissions").updateOne(
-      { key: "finance:view" },
-      {
-        $setOnInsert: {
-          key: "finance:view",
-          module: "finance",
-          action: "view",
-          description: "Allows view actions in finance module",
-        },
-      },
-      { upsert: true },
-    );
-    const permission = await db
-      .collection("permissions")
-      .findOne({ key: "finance:view" });
-    for (const [name, accessLevel] of [
-      ["society_chair", "limited_own_scope"],
-      ["sb_branch_counselor", "full"],
-    ]) {
-      const role = await db.collection("roles").findOne({ name });
-      await db
-        .collection("rolepermissions")
-        .updateOne(
-          { role: role._id, permission: permission._id },
-          { $set: { accessLevel } },
-          { upsert: true },
-        );
-    }
+  await withDatabase(target, async (prisma) => {
+    await grant(prisma, "society_chair", "finance:view", "limited_own_scope");
+    await grant(prisma, "sb_branch_counselor", "finance:view", "full");
   });
 });
 
@@ -85,9 +60,7 @@ async function account(label, mutate) {
   });
   const body = await created.json();
   assert.equal(created.status, 201, JSON.stringify(body).slice(0, 160));
-  await withDatabase(target, (db, ObjectId) =>
-    mutate(db, ObjectId, new ObjectId(body.data.user.id)),
-  );
+  await withDatabase(target, (prisma) => mutate(prisma, body.data.user.id));
   return body.data.token;
 }
 
@@ -98,21 +71,19 @@ describe("D-B11: administrators and unrecognized roles", () => {
 
   before(async () => {
     legacyAdmin = await account("legacy-admin", async () => {});
-    rbacAdmin = await account("rbac-admin", async (db, ObjectId, id) => {
-      const role = await db
-        .collection("roles")
-        .findOne({ name: "sb_branch_counselor" });
-      await db.collection("appointments").insertOne({
-        user: id,
-        role: role._id,
-        society: null,
-        status: "approved",
-        termStart: new Date(),
-        termEnd: null,
-        proposedBy: new ObjectId(),
-        approvedBy: new ObjectId(),
-        createdAt: new Date(),
-        updatedAt: new Date(),
+    rbacAdmin = await account("rbac-admin", async (prisma, id) => {
+      const role = await prisma.role.findUnique({
+        where: { name: "sb_branch_counselor" },
+      });
+      await prisma.appointment.create({
+        data: {
+          userId: id,
+          roleId: role.id,
+          societyId: null,
+          status: "approved",
+          proposedById: id,
+          approvedById: id,
+        },
       });
     });
     strangeRole = await account("strange-role", async () => {});

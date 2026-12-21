@@ -31,7 +31,6 @@ const { users } = target.ready.fixtures;
 const RUN = Date.now();
 const MODULE = `auditread_${RUN}`;
 const OTHER_MODULE = `auditread_other_${RUN}`;
-const MISSING_USER_ID = "64b7f8f2a1b2c3d4e5f6ffff";
 
 const at = (iso) => new Date(iso);
 const T = {
@@ -49,33 +48,39 @@ const byModule = (extra = "") => `module=${MODULE}${extra ? `&${extra}` : ""}`;
 const reasonsOf = (res) => res.body.data.map((e) => e.reason);
 
 before(async () => {
-  await withDatabase(target, async (db, ObjectId) => {
+  await withDatabase(target, async (prisma) => {
     // roles_access:view does not exist in the shared fixtures. The super_admin
     // resolver grants "full" on every permission that exists.
-    const now = new Date();
-    await db.collection("permissions").updateOne(
-      { key: "roles_access:view" },
-      {
-        $setOnInsert: {
-          key: "roles_access:view",
-          module: "roles_access",
-          action: "view",
-          createdAt: now,
-          updatedAt: now,
-        },
+    const permission = await prisma.permission.upsert({
+      where: { key: "roles_access:view" },
+      update: {},
+      create: {
+        key: "roles_access:view",
+        module: "roles_access",
+        action: "view",
       },
-      { upsert: true },
-    );
+    });
     // memberA gets the permission but not an audit-capable role level, to
     // exercise the controller's own check separately from the middleware.
-    const permission = await db.collection("permissions").findOne({ key: "roles_access:view" });
-    const memberRole = await db.collection("roles").findOne({ name: "ieee_member" });
-    await db.collection("rolepermissions").insertOne({
-      role: memberRole._id,
-      permission: permission._id,
-      accessLevel: "limited_own_scope",
-      createdAt: now,
-      updatedAt: now,
+    const memberRole = await prisma.role.findUnique({
+      where: { name: "ieee_member" },
+    });
+    await prisma.rolePermission.create({
+      data: {
+        roleId: memberRole.id,
+        permissionId: permission.id,
+        accessLevel: "limited_own_scope",
+      },
+    });
+
+    // The r5 entry belongs to an actor who no longer exists: a throw-away user
+    // writes it and is then deleted (the foreign key keeps the entry, userId becomes null).
+    const ghost = await prisma.user.create({
+      data: {
+        email: `ghost-${RUN}@integration.test`,
+        name: "Ghost",
+        password: "x",
+      },
     });
 
     const row = (userId, module, createdAt, details) => ({
@@ -88,44 +93,47 @@ before(async () => {
       createdAt,
     });
     // Inserted out of chronological order on purpose.
-    await db.collection("auditlogs").insertMany([
-      row(new ObjectId(users.admin.id), MODULE, T.r1, {
-        route: "/api/v1/things/1",
-        method: "GET",
-        result: "allowed",
-        reason: "r1",
-        metadata: { requestedAction: "view", n: 1 },
-      }),
-      row(null, MODULE, T.r4), // historical: no actor, no details
-      row(new ObjectId(users.admin.id), MODULE, T.r3, {
-        route: "/api/v1/things/3",
-        method: "POST",
-        result: "allowed",
-        reason: "r3",
-        metadata: { requestedAction: "create" },
-      }),
-      row(new ObjectId(MISSING_USER_ID), MODULE, T.r5, {
-        route: "/api/v1/things/5",
-        method: "DELETE",
-        result: "allowed",
-        reason: "r5",
-        metadata: {},
-      }),
-      row(new ObjectId(users.chairA.id), MODULE, T.r2, {
-        route: "/api/v1/things/2",
-        method: "PUT",
-        result: "denied",
-        reason: "r2",
-        metadata: { requestedAction: "edit" },
-      }),
-      row(new ObjectId(users.admin.id), OTHER_MODULE, T.other, {
-        route: "/api/v1/other",
-        method: "GET",
-        result: "allowed",
-        reason: "other",
-        metadata: {},
-      }),
-    ]);
+    await prisma.auditLog.createMany({
+      data: [
+        row(users.admin.id, MODULE, T.r1, {
+          route: "/api/v1/things/1",
+          method: "GET",
+          result: "allowed",
+          reason: "r1",
+          metadata: { requestedAction: "view", n: 1 },
+        }),
+        row(null, MODULE, T.r4), // historical: no actor, no details
+        row(users.admin.id, MODULE, T.r3, {
+          route: "/api/v1/things/3",
+          method: "POST",
+          result: "allowed",
+          reason: "r3",
+          metadata: { requestedAction: "create" },
+        }),
+        row(ghost.id, MODULE, T.r5, {
+          route: "/api/v1/things/5",
+          method: "DELETE",
+          result: "allowed",
+          reason: "r5",
+          metadata: {},
+        }),
+        row(users.chairA.id, MODULE, T.r2, {
+          route: "/api/v1/things/2",
+          method: "PUT",
+          result: "denied",
+          reason: "r2",
+          metadata: { requestedAction: "edit" },
+        }),
+        row(users.admin.id, OTHER_MODULE, T.other, {
+          route: "/api/v1/other",
+          method: "GET",
+          result: "allowed",
+          reason: "other",
+          metadata: {},
+        }),
+      ],
+    });
+    await prisma.user.delete({ where: { id: ghost.id } });
   });
 });
 
@@ -156,7 +164,11 @@ describe("authorization", () => {
 
       assert.equal(res.status, 403, caller);
       assert.equal(res.body.success, false);
-      assert.equal(res.body.data, undefined, "audit data leaked to the denied caller");
+      assert.equal(
+        res.body.data,
+        undefined,
+        "audit data leaked to the denied caller",
+      );
     }
   });
 
@@ -176,7 +188,9 @@ describe("entry mapping", () => {
   before(async () => {
     const res = await list("admin", byModule());
     assert.equal(res.status, 200);
-    entries = Object.fromEntries(res.body.data.map((e) => [e.reason ?? "historical", e]));
+    entries = Object.fromEntries(
+      res.body.data.map((e) => [e.reason ?? "historical", e]),
+    );
   });
 
   test("each entry has exactly the flat shape", () => {
@@ -225,7 +239,10 @@ describe("entry mapping", () => {
   test("the response contains no credentials or unrelated user fields", async () => {
     const res = await list("admin", byModule());
 
-    assert.doesNotMatch(res.text, /password|passwordHash|\$2[aby]\$|token|societyId/i);
+    assert.doesNotMatch(
+      res.text,
+      /password|passwordHash|\$2[aby]\$|token|societyId/i,
+    );
     assert.equal(typeof res.body.data[0].id, "string");
   });
 });
@@ -233,7 +250,9 @@ describe("entry mapping", () => {
 describe("historical and orphaned rows", () => {
   test("a row with no actor and no details is returned safely", async () => {
     const res = await list("admin", byModule());
-    const historical = res.body.data.find((e) => new Date(e.timestamp).getTime() === T.r4.getTime());
+    const historical = res.body.data.find(
+      (e) => new Date(e.timestamp).getTime() === T.r4.getTime(),
+    );
 
     assert.equal(res.status, 200);
     assert.ok(historical, "the historical row is missing");
@@ -287,7 +306,10 @@ describe("filtering and sorting use the stored fields", () => {
   test("dateFrom and dateTo filter on createdAt", async () => {
     const from = await list("admin", byModule("dateFrom=2026-01-14"));
     const to = await list("admin", byModule("dateTo=2026-01-15"));
-    const both = await list("admin", byModule("dateFrom=2026-01-01&dateTo=2026-01-15"));
+    const both = await list(
+      "admin",
+      byModule("dateFrom=2026-01-01&dateTo=2026-01-15"),
+    );
 
     assert.deepEqual(reasonsOf(from), ["r3", "r2"]);
     assert.deepEqual(reasonsOf(to), ["r2", "r1", "r5", null]);
@@ -299,11 +321,17 @@ describe("filtering and sorting use the stored fields", () => {
 
     assert.deepEqual(reasonsOf(res), ["r3", "r2", "r1", "r5", null]);
     const times = res.body.data.map((e) => new Date(e.timestamp).getTime());
-    assert.deepEqual(times, [...times].sort((a, b) => b - a));
+    assert.deepEqual(
+      times,
+      [...times].sort((a, b) => b - a),
+    );
   });
 
   test("filters combine", async () => {
-    const res = await list("admin", byModule(`result=allowed&user=${users.admin.id}&dateFrom=2026-01-15`));
+    const res = await list(
+      "admin",
+      byModule(`result=allowed&user=${users.admin.id}&dateFrom=2026-01-15`),
+    );
 
     assert.deepEqual(reasonsOf(res), ["r3"]);
   });
@@ -320,7 +348,12 @@ describe("pagination", () => {
     assert.deepEqual(reasonsOf(p2), ["r1", "r5"]);
     assert.deepEqual(reasonsOf(p3), [null]);
     assert.deepEqual(p4.body.data, []);
-    assert.deepEqual(p1.body.meta, { page: 1, limit: 2, totalItems: 5, totalPages: 3 });
+    assert.deepEqual(p1.body.meta, {
+      page: 1,
+      limit: 2,
+      totalItems: 5,
+      totalPages: 3,
+    });
     assert.equal(p3.body.meta.page, 3);
   });
 
@@ -333,7 +366,14 @@ describe("pagination", () => {
   });
 
   test("out-of-range paging values are clamped, never a server error", async () => {
-    for (const query of ["page=0", "page=-3", "limit=0", "limit=-5", "limit=100000", "page=abc&limit=xyz"]) {
+    for (const query of [
+      "page=0",
+      "page=-3",
+      "limit=0",
+      "limit=-5",
+      "limit=100000",
+      "page=abc&limit=xyz",
+    ]) {
       const res = await list("admin", byModule(query));
 
       assert.equal(res.status, 200, query);
@@ -364,7 +404,10 @@ describe("invalid filters are 400, never 500 or an operator", () => {
   });
 
   test("a repeated parameter is collapsed by hpp() to its last value, which is a plain string filter", async () => {
-    const res = await list("admin", `module=ignored&${byModule("result=denied")}`);
+    const res = await list(
+      "admin",
+      `module=ignored&${byModule("result=denied")}`,
+    );
 
     assert.equal(res.status, 200);
     assert.deepEqual(reasonsOf(res), ["r2"]);
@@ -399,6 +442,8 @@ describe("end to end with real audit writes", () => {
     assert.match(entry.route, /\/access\/check$/);
     assert.equal(entry.result, "denied");
     assert.match(entry.reason, new RegExp(`${module}:view`));
-    assert.ok(Math.abs(Date.now() - new Date(entry.timestamp).getTime()) < 60_000);
+    assert.ok(
+      Math.abs(Date.now() - new Date(entry.timestamp).getTime()) < 60_000,
+    );
   });
 });

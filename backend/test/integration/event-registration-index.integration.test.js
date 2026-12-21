@@ -35,36 +35,34 @@ let eventId;
 const register = (key, id = eventId) =>
   session.request(key, "POST", `/events/${id}/register`);
 const registrations = (id = eventId) =>
-  withDatabase(target, (db, ObjectId) =>
-    db
-      .collection("eventregistrations")
-      .find({ event: new ObjectId(id) })
-      .toArray(),
+  withDatabase(target, (prisma) =>
+    prisma.eventRegistration.findMany({ where: { eventId: id } }),
   );
 const audits = (id = eventId) =>
-  withDatabase(target, (db) =>
-    db
-      .collection("auditlogs")
-      .find({ action: "EVENT_REGISTER", "details.eventId": id })
-      .toArray(),
+  withDatabase(target, (prisma) =>
+    prisma.auditLog.findMany({
+      where: {
+        action: "EVENT_REGISTER",
+        details: { path: ["eventId"], equals: id },
+      },
+    }),
   );
 
 before(async () => {
   // Warm the session tokens (logins) so the concurrent requests below are registrations only.
   for (const key of ["memberA", "chairA", "admin"]) await session.tokenFor(key);
-  eventId = await withDatabase(target, async (db, ObjectId) => {
-    const now = new Date();
-    const inserted = await db.collection("events").insertOne({
-      societyId: new ObjectId(societies.A.id),
-      title: `index-race-${RUN}`,
-      date: new Date("2026-06-01T10:00:00Z"),
-      eventType: "Workshop",
-      participants: 10,
-      description: "Integration event",
-      createdAt: now,
-      updatedAt: now,
+  eventId = await withDatabase(target, async (prisma) => {
+    const created = await prisma.event.create({
+      data: {
+        societyId: societies.A.id,
+        title: `index-race-${RUN}`,
+        date: new Date("2026-06-01T10:00:00Z"),
+        eventType: "Workshop",
+        participants: 10,
+        description: "Integration event",
+      },
     });
-    return String(inserted.insertedId);
+    return created.id;
   });
 });
 
@@ -97,16 +95,18 @@ describe("the first registrations ever made on a fresh database", () => {
   });
 
   test("the unique (event, user) index exists", async () => {
-    const indexes = await withDatabase(target, (db) =>
-      db.collection("eventregistrations").indexes(),
+    const indexes = await withDatabase(
+      target,
+      (prisma) =>
+        prisma.$queryRaw`SELECT indexdef FROM pg_indexes
+        WHERE tablename = 'event_registrations' AND indexdef LIKE 'CREATE UNIQUE%'`,
     );
 
     assert.ok(
       indexes.some(
-        (index) =>
-          index.unique && index.key.event === 1 && index.key.user === 1,
+        (i) => /eventId/.test(i.indexdef) && /userId/.test(i.indexdef),
       ),
-      JSON.stringify(indexes.map((i) => i.name)),
+      JSON.stringify(indexes),
     );
   });
 });
@@ -136,7 +136,10 @@ describe("after the index is ready", () => {
       "POST",
       `/events/${eventId}/register`,
     );
-    const missing = await register("memberA", "64b7f8f2a1b2c3d4e5f6ffff");
+    const missing = await register(
+      "memberA",
+      "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5f5f",
+    );
 
     assert.equal(anonymous.status, 401);
     assert.equal(missing.status, 404);

@@ -1,4 +1,4 @@
-const Role = require("../../models/Role");
+const { prisma } = require("../../config/prisma");
 const { logAudit } = require("../../services/auditLogger");
 
 /**
@@ -7,8 +7,8 @@ const { logAudit } = require("../../services/auditLogger");
  */
 const getRoles = async (req, res, next) => {
   try {
-    const page = parseInt(req.query.page, 10) || 1;
-    const limit = parseInt(req.query.limit, 10) || 10;
+    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+    const limit = Math.max(parseInt(req.query.limit, 10) || 10, 1);
     const skip = (page - 1) * limit;
 
     const filter = {};
@@ -19,12 +19,15 @@ const getRoles = async (req, res, next) => {
       filter.scope = req.query.scope;
     }
 
-    const roles = await Role.find(filter)
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit);
-
-    const total = await Role.countDocuments(filter);
+    const [roles, total] = await Promise.all([
+      prisma.role.findMany({
+        where: filter,
+        orderBy: { createdAt: "desc" },
+        skip,
+        take: limit,
+      }),
+      prisma.role.count({ where: filter }),
+    ]);
 
     return res.status(200).json({
       success: true,
@@ -115,41 +118,57 @@ const createRole = async (req, res, next) => {
       });
     }
 
-    const existingRole = await Role.findOne({ name: normalizedName });
-    if (existingRole) {
-      return res.status(409).json({
+    const duplicate = () =>
+      res.status(409).json({
         success: false,
         error: {
           code: "DUPLICATE_RESOURCE",
           message: `Role with name "${name}" already exists`,
         },
       });
-    }
 
-    const newRole = new Role({
-      name: normalizedName,
-      displayName: displayName.trim(),
-      level,
-      scope,
-      description: description ? description.trim() : "",
-      isSystemRole: !!isSystemRole,
+    const existingRole = await prisma.role.findUnique({
+      where: { name: normalizedName },
+      select: { id: true },
     });
-
-    await newRole.save();
+    if (existingRole) return duplicate();
 
     const ipAddress =
       req.ip || req.headers["x-forwarded-for"] || req.socket.remoteAddress;
-    await logAudit({
-      user: req.user._id,
-      action: "role_created",
-      module: "roles_access",
-      route: "/api/roles",
-      method: "POST",
-      result: "allowed",
-      reason: `Successfully created role: ${normalizedName}`,
-      ipAddress,
-      metadata: { roleName: normalizedName, level, scope },
-    });
+
+    // The role and its audit row commit together or not at all.
+    let newRole;
+    try {
+      newRole = await prisma.$transaction(async (tx) => {
+        const created = await tx.role.create({
+          data: {
+            name: normalizedName,
+            displayName: displayName.trim(),
+            level,
+            scope,
+            description: description ? description.trim() : "",
+            isSystemRole: !!isSystemRole,
+          },
+        });
+        await logAudit({
+          tx,
+          user: req.user.id,
+          action: "role_created",
+          module: "roles_access",
+          route: "/api/roles",
+          method: "POST",
+          result: "allowed",
+          reason: `Successfully created role: ${normalizedName}`,
+          ipAddress,
+          metadata: { roleName: normalizedName, level, scope },
+        });
+        return created;
+      });
+    } catch (error) {
+      // Two requests racing past the lookup above: the unique index decides.
+      if (error.code === "P2002") return duplicate();
+      throw error;
+    }
 
     return res.status(201).json({
       success: true,
