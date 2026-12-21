@@ -49,7 +49,7 @@ Placeholders that exist in the code on purpose, plus follow-ups from the audits.
 | Channel list "All units" view | For branch-wide roles the channel list with no unit selected shows only the first society's channels (old behaviour, kept). Channels in other units appear after picking that unit. Decide whether to list all (about 30 minutes). |
 | Dev socket hardcoded to port 5000 | `frontend/src/lib/socket.ts` connects Socket.IO straight to `localhost:5000` in dev, ignoring the Vite proxy, so a backend on another port gets no live updates (about 15 minutes). |
 | Forbidden project shows generic error | Opening another unit's project as a scoped office-bearer shows "Something went wrong" instead of a not-allowed message. Access is correctly blocked (about 20 minutes). |
-| Real Postgres plus Garage run           | Not yet exercised together end to end.                                                                                                                                                                                                                                                                                                                                      |
+| Real Postgres plus Garage run           | Manually exercised on Postgres: S3 service layer on Garage (upload/list/download/delete OK), finance API (create, self-approve denied, approve, double-approve and edit-after-approval rejected, reversal, balance, scoping), change-password (old 401, new 200). Not covered: S3 over HTTP (storage router is unmounted, AUD-001) and finance UI (none exists). Admin can approve their own reversal; chairs cannot self-approve. |
 
 ## MongoDB to PostgreSQL migration (branch `migration/postgres`)
 
