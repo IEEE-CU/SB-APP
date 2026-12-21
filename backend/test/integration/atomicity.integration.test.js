@@ -442,7 +442,20 @@ describe("finance delete: the audit entry describes the row that was removed", (
 
     // The delete reads the OLD row, then blocks on the row lock until the edit commits.
     const deleting = admin("DELETE", `/transactions/${id}`);
-    await new Promise((resolve) => setTimeout(resolve, 800));
+    // Release only once the DELETE is really queued behind the row lock, i.e. after it
+    // has read the old row.
+    let queued = false;
+    for (let i = 0; i < 100 && !queued; i += 1) {
+      const rows = await db((p) =>
+        p.$queryRawUnsafe(
+          `SELECT count(*)::int AS n FROM pg_stat_activity
+            WHERE wait_event_type = 'Lock' AND query ILIKE '%FROM transactions%FOR UPDATE%'`,
+        ),
+      );
+      queued = rows[0].n > 0;
+      if (!queued) await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.ok(queued, "the DELETE never queued behind the row lock");
     release();
     await holder;
     const res = await deleting;

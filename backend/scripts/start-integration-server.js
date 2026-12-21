@@ -650,7 +650,22 @@ function sleep(ms) {
 async function waitForAsync(predicate, timeoutMs, what) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (await predicate()) return;
+    // Race the predicate against the remaining time: a stalled query must not outlive it.
+    let timer;
+    const expired = new Promise((resolve) => {
+      timer = setTimeout(
+        () => resolve(false),
+        Math.max(deadline - Date.now(), 0),
+      );
+    });
+    const ready = await Promise.race([
+      Promise.resolve()
+        .then(predicate)
+        .catch(() => false),
+      expired,
+    ]);
+    clearTimeout(timer);
+    if (ready) return;
     await sleep(100);
   }
   throw new Error(`timed out waiting for ${what}`);

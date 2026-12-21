@@ -15,7 +15,7 @@ npm-workspaces monorepo:
 ```bash
 nvm use            # Node 24, pinned in .nvmrc (fnm use works too)
 npm install        # ONE install at the root covers both workspaces
-docker compose up -d postgres   # local PostgreSQL 16 on port 5432
+docker compose up -d --wait postgres   # local PostgreSQL 16 on port 5432; waits until it is healthy
 npx prisma generate --schema backend/prisma/schema.prisma   # once per clone (npm run dev also does it if missing)
 npm run dev        # API on :5000 + Vite on :5173, temporary PostgreSQL database, seeded data
 ```
@@ -84,7 +84,7 @@ Passwords must be at least 15 characters. Frontend config is just `VITE_API_BASE
 | Backend unit                   | `npm run test:unit -w backend`                                        | nothing                                                                                                                               |
 | Frontend unit                  | `npm run test:unit -w frontend`                                       | Node 24                                                                                                                               |
 | Backend integration (48 files) | `cd backend && node scripts/run-integration-tests.js`                 | a running PostgreSQL (`docker compose up -d postgres`); `TEST_DATABASE_ADMIN_URL` must use host `127.0.0.1` (`localhost` is rejected) |
-| API contract                   | `cd backend && npm run test:contract`                                 | a running test server (`npm run start:test-server`)                                                                                   |
+| API contract                   | `cd backend && npm run test:contract`                                 | a running test server (`npm run start:test-server`), which needs a running PostgreSQL (`docker compose up -d --wait postgres`)        |
 | RBAC matrix vs seed            | `cd backend && node scripts/verify-rbac-seed.js`                      | a running PostgreSQL (`docker compose up -d postgres`)                                                                                |
 | S3 provider                    | set `S3_TEST_*` (see `docker/README.md`), then the backend unit suite | Garage running                                                                                                                        |
 | Browser (Playwright)           | `cd frontend && node scripts/run-session-tests.cjs`                   | self-contained (own DB + servers); needs `npx playwright install chromium` once                                                       |
