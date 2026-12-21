@@ -53,6 +53,7 @@ pg.Client.prototype.connect = blocked;
 pg.Client.prototype.query = blocked;
 pg.Pool.prototype.connect = blocked;
 pg.Pool.prototype.query = blocked;
+fromBackend("axios").get = () => Promise.reject(new Error("blocked by test"));
 require("http").Server.prototype.listen = function blocked() { calls.listen += 1; return this; };
 process.on("exit", () => process.stdout.write("\\nCALLS " + JSON.stringify(calls) + "\\n"));
 `,

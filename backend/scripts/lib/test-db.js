@@ -44,7 +44,11 @@ function adminUrl() {
   if (!/^postgres(ql)?:$/.test(url.protocol)) {
     throw new Error("TEST_DATABASE_ADMIN_URL must be a postgresql:// URL");
   }
-  if (!LOOPBACK.has(url.hostname)) {
+  if (
+    !LOOPBACK.has(url.hostname) ||
+    url.searchParams.has("host") ||
+    url.searchParams.has("hostaddr")
+  ) {
     throw new Error(
       "Refusing to create test databases on a non-loopback server",
     );
@@ -118,10 +122,6 @@ async function ensureTemplate() {
       if (existing.rowCount && existing.rows[0].comment === wanted) return;
 
       if (existing.rowCount) {
-        await client.query(
-          `UPDATE pg_database SET datistemplate = false WHERE datname = $1`,
-          [TEMPLATE],
-        );
         await client.query(`DROP DATABASE ${quote(TEMPLATE)} WITH (FORCE)`);
       }
       await client.query(`CREATE DATABASE ${quote(TEMPLATE)}`);

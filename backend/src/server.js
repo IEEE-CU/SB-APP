@@ -237,6 +237,7 @@ function startServer() {
   // Graceful shutdown: stop accepting new connections, let in-flight
   // requests finish, close the DB connection, then exit. Without this,
   // deploys/restarts (and cluster worker recycling) drop live requests.
+  globalThis.__sbServerOwnsShutdown = true;
   const shutdown = (signal) => {
     console.log(
       `\n${signal} received (pid ${process.pid}). Closing server gracefully...`,
@@ -248,6 +249,10 @@ function startServer() {
       } catch (err) {
         console.error("Error closing PostgreSQL connection:", err.message);
       }
+      // Test and dev runners register cleanups (such as dropping a temporary database).
+      await Promise.allSettled(
+        (globalThis.__sbShutdownHooks || []).map((hook) => hook()),
+      );
       process.exit(0);
     });
 

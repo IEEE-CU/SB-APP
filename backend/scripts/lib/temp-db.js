@@ -12,10 +12,9 @@ async function startTempDatabase() {
   process.env.DATABASE_URL = db.url;
   registerEphemeralTarget(db.url);
 
-  let stopped = false;
-  async function stop() {
-    if (stopped) return;
-    stopped = true;
+  let stopping = null;
+  const stop = () => (stopping ||= doStop());
+  async function doStop() {
     try {
       await require("../../src/config/prisma").disconnectDB();
     } catch {
@@ -24,9 +23,12 @@ async function startTempDatabase() {
     await dropTestDatabase(db.name);
   }
 
-  // Ctrl+C / kill must not leak the database.
+  // Ctrl+C / kill must not leak the database. server.js owns shutdown when it is loaded:
+  // it awaits these hooks before exiting. Otherwise the signal handler below does it.
+  (globalThis.__sbShutdownHooks ||= []).push(stop);
   for (const signal of ["SIGINT", "SIGTERM"]) {
     process.once(signal, () => {
+      if (globalThis.__sbServerOwnsShutdown) return;
       stop().finally(() => process.exit(0));
     });
   }

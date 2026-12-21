@@ -73,9 +73,7 @@ function installStubs() {
 
   // The Prisma client must not be reached in any of these tests: it is the only way
   // seed.js / clearData.js touch the database, so a call here means a connection attempt.
-  const realPrisma = require("../../src/config/prisma.js");
   stubModuleExports("../../src/config/prisma.js", {
-    ...realPrisma,
     getPrisma: () => {
       calls.connect += 1;
       throw new Error("blocked: test must never connect to a database");
@@ -182,9 +180,32 @@ test("clearAllData does not delete when the connection cannot be established", a
   const clear = freshRequire("../../src/scripts/clearData.js");
 
   // Authorized, but the Prisma client is stubbed to fail: no delete may run.
-  await assert.rejects(() => clear.clearAllData({ env: PG_AUTHORIZED_ENV }));
+  const saved = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = PG_AUTHORIZED_ENV.DATABASE_URL;
+  try {
+    await assert.rejects(() => clear.clearAllData({ env: PG_AUTHORIZED_ENV }));
+  } finally {
+    if (saved === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = saved;
+  }
   assert.equal(calls.connect, 1);
   assert.equal(calls.deleteMany, 0);
+});
+
+test("clearAllData refuses an env URL that differs from the process DATABASE_URL", async () => {
+  const clear = freshRequire("../../src/scripts/clearData.js");
+  const saved = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = "postgresql://other:pw@127.0.0.1:5432/other";
+  try {
+    await assert.rejects(
+      () => clear.clearAllData({ env: PG_AUTHORIZED_ENV }),
+      /process DATABASE_URL/,
+    );
+  } finally {
+    if (saved === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = saved;
+  }
+  assert.equal(calls.connect, 0);
 });
 
 // ---- seed ----------------------------------------------------------------

@@ -32,6 +32,11 @@ async function clearAllData({ env = process.env } = {}) {
     env,
   });
 
+  // getPrisma() connects with process.env.DATABASE_URL, so an explicit env that names
+  // another server would be validated but never used.
+  if (env.DATABASE_URL !== process.env.DATABASE_URL) {
+    throw new Error("clearAllData must target the process DATABASE_URL");
+  }
   const prisma = getPrisma();
   try {
     const [{ name }] =

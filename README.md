@@ -15,12 +15,13 @@ npm-workspaces monorepo:
 ```bash
 nvm use            # Node 24, pinned in .nvmrc (fnm use works too)
 npm install        # ONE install at the root covers both workspaces
-npm run dev        # API on :5000 + Vite on :5173, in-memory MongoDB, seeded data
+docker compose up -d postgres   # local PostgreSQL 16 on port 5432
+npm run dev        # API on :5000 + Vite on :5173, temporary PostgreSQL database, seeded data
 ```
 
-Open http://localhost:5173. `npm run dev` needs no Docker and no `.env`: it starts an in-memory MongoDB, seeds it, and prints the dev logins. Those accounts have known, short passwords. They exist for development only. Never seed a persistent or production database.
+Open http://localhost:5173. `npm run dev` needs no `.env`, but it needs a local PostgreSQL server (the compose command above, or set `TEST_DATABASE_ADMIN_URL` to another loopback server). It clones a temporary database, seeds it, and prints the dev logins. Those accounts have known, short passwords. They exist for development only. Never seed a persistent or production database.
 
-The first run downloads a MongoDB test binary (about 60 MB) and caches it.
+The first run migrates a template database, which takes a few seconds.
 
 ## Commands
 
@@ -28,7 +29,7 @@ Run from the repo root.
 
 | Command                                            | What it does                                                                                   |
 | -------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `npm run dev`                                      | Everything: in-memory DB + seed + API + frontend                                               |
+| `npm run dev`                                      | Everything: temporary PostgreSQL DB + seed + API + frontend                                    |
 | `npm run dev:backend` / `dev:frontend`             | One side only (the backend uses an in-memory DB; see `backend/.env.example` to use a real one) |
 | `npm run lint` / `typecheck` / `test`              | Across both workspaces (`test` = unit tests)                                                   |
 | `npm run build`                                    | Production build of the frontend                                                               |
@@ -81,9 +82,9 @@ Passwords must be at least 15 characters. Frontend config is just `VITE_API_BASE
 | ------------------------------ | --------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | Backend unit                   | `npm run test:unit -w backend`                                        | nothing                                                                         |
 | Frontend unit                  | `npm run test:unit -w frontend`                                       | Node 24                                                                         |
-| Backend integration (44 files) | `cd backend && node scripts/run-integration-tests.js`                 | nothing (in-memory DB)                                                          |
+| Backend integration (44 files) | `cd backend && node scripts/run-integration-tests.js`                 | a running PostgreSQL (`docker compose up -d postgres`)                          |
 | API contract                   | `cd backend && npm run test:contract`                                 | a running test server (`npm run start:test-server`)                             |
-| RBAC matrix vs seed            | `cd backend && node scripts/verify-rbac-seed.js`                      | nothing (throwaway in-memory Mongo)                                             |
+| RBAC matrix vs seed            | `cd backend && node scripts/verify-rbac-seed.js`                      | a running PostgreSQL (`docker compose up -d postgres`)                          |
 | S3 provider                    | set `S3_TEST_*` (see `docker/README.md`), then the backend unit suite | Garage running                                                                  |
 | Browser (Playwright)           | `cd frontend && node scripts/run-session-tests.cjs`                   | self-contained (own DB + servers); needs `npx playwright install chromium` once |
 

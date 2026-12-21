@@ -67,6 +67,7 @@ beforeEach(() => {
   stubModule("../../src/services/resolvePermissions.js", {
     resolvePermissions: async () => ({}),
     invalidateCache: () => {},
+    invalidateCacheForRole: () => {},
   });
 
   const prismaStub = {
