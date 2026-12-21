@@ -35,7 +35,7 @@ Run from the repo root.
 | `npm run lint` / `typecheck` / `test`              | Across both workspaces (`test` = unit tests)                                                                                                                       |
 | `npm run build`                                    | Production build of the frontend                                                                                                                                   |
 | `npm run start`                                    | Start the backend for real (needs `backend/.env`)                                                                                                                  |
-| `npm run seed`, `backup`, `restore`                | `seed` wipes and reseeds a local database (refuses production targets, `dbSafety`). `backup` and `restore` refuse every target until the PostgreSQL port (phase 6) |
+| `npm run seed`, `backup`, `restore`                | `seed` wipes and reseeds a local database (refuses production targets, `dbSafety`). `backup` writes a `pg_dump` custom-format file to `backups/` (git-ignored, contains password hashes); `restore` replays it in one transaction and only into the database it came from. Both need `pg_dump`/`pg_restore` 16 (`PG_DUMP_BIN`/`PG_RESTORE_BIN`, `PG_DOCKER_CONTAINER`, or PATH) |
 | `docker compose up -d` then `npm run storage:init` | Dev MongoDB + Garage S3 storage                                                                                                                                    |
 
 ## How it fits together

@@ -94,6 +94,18 @@ jobs:
           npm run test:contract
           node scripts/verify-rbac-matrix.js --baseUrl=http://localhost:5000
 
+      # backup-restore.integration.test.js needs pg_dump/pg_restore 16 (matches the postgres:16 service).
+      - name: Backend - PostgreSQL 16 client tools
+        if: steps.filter.outputs.backend == 'true' && hashFiles('backend/package.json') != ''
+        run: |
+          if [ ! -x /usr/lib/postgresql/16/bin/pg_dump ]; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql-client-16
+          fi
+          echo "PG_DUMP_BIN=/usr/lib/postgresql/16/bin/pg_dump" >> "$GITHUB_ENV"
+          echo "PG_RESTORE_BIN=/usr/lib/postgresql/16/bin/pg_restore" >> "$GITHUB_ENV"
+          /usr/lib/postgresql/16/bin/pg_dump --version
+
       # Integration suite: every file against its own isolated harness and disposable PostgreSQL database on 127.0.0.1:5057
       # (no secrets, no persistent database, nothing on localhost:5000).
       - name: Backend - Integration tests (isolated harness)

@@ -116,7 +116,7 @@ its own commit or PR.
    (transactions, dashboard, AI summary), projects, reports, sprints, tasks and boards, announcements,
    calendar, notes, opportunities, channels, messages, conversations, reactions, notifications, audit log.
    Rule: port a module, port its integration tests in the same commit, keep the suite green.
-6. **Backup and restore** (1 day). `npm run backup` and `restore` become `pg_dump` and `pg_restore`
+6. **Backup and restore** (DONE, `pg/5-browser-specs`; 1 day). `npm run backup` and `restore` become `pg_dump` and `pg_restore`
    (custom format), including the destructive-script guards that `destructive-scripts.test.js` covers.
 7. **CI and compose** (1 day). Postgres service container in `.github/workflows/pr-checks.yml`; delete
    the Mongo binary cache and seed steps. Update `docker-compose.prod.yml` so prod runs Postgres with a

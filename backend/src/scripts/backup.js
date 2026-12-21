@@ -1,132 +1,107 @@
 /**
- * Exports every collection of the configured database to a JSON file in the
- * repository-level `backups/` directory (git-ignored).
+ * Writes a PostgreSQL backup of the configured database (pg_dump, custom
+ * format) to the repository-level `backups/` directory (git-ignored).
  *
  * Read-only with respect to the database. Importing this module does nothing;
  * the backup only runs when the file is executed directly or performBackup()
- * is called explicitly. The target must be explicitly configured and
- * parseable (no silent default).
+ * is called explicitly. The target must be explicitly configured and name a
+ * database (no silent default). See utils/pgTools.js for how pg_dump is found.
  *
- * NOTE: the export is the raw collection contents. That includes the `users`
- * collection with bcrypt password hashes, so the resulting file must be
- * treated as sensitive.
+ * The file is written under a temporary name, checked with pg_restore --list,
+ * and only then given its final name, so a failed or truncated dump never
+ * looks like a backup and an existing backup is never overwritten.
+ *
+ * NOTE: the dump contains the `users` table with bcrypt password hashes, so
+ * the resulting file must be treated as sensitive.
  */
 require("dotenv").config();
 const fs = require("fs");
 const path = require("path");
-const mongoose = require("mongoose");
-const connectDB = require("../config/database");
+const { once } = require("events");
+const { finished } = require("stream/promises");
 const {
   assertExplicitTarget,
-  refuseUntilPostgresPort,
+  DestructiveOperationRefused,
 } = require("../utils/dbSafety");
-// Single source of truth: restore.js decides which collections can be
-// restored, so a backup must contain only those.
-const { RESTORABLE_COLLECTIONS } = require("./restore");
+const { connectionFromUrl, runTool } = require("../utils/pgTools");
+const { readArchiveInfo } = require("./restore");
 
 const BACKUP_DIR = path.join(__dirname, "../../../backups");
-const MAX_LISTED_COLLECTIONS = 20;
 
-/**
- * Throws if the database holds any (non-system) collection that restore.js
- * would reject. Never skips collections silently: a backup that cannot be
- * restored completely is not written at all.
- */
-function assertBackupCollectionsSupported(collectionNames) {
-  const unsupported = collectionNames.filter(
-    (name) => !RESTORABLE_COLLECTIONS.includes(name),
-  );
-  if (unsupported.length === 0) return;
-
-  const shown = unsupported
-    .slice(0, MAX_LISTED_COLLECTIONS)
-    .map((name) => JSON.stringify(String(name).slice(0, 60)));
-  const more =
-    unsupported.length > MAX_LISTED_COLLECTIONS
-      ? ` and ${unsupported.length - MAX_LISTED_COLLECTIONS} more`
-      : "";
-
-  const error = new Error(
-    `Backup aborted: the database contains collections that restore does not support: ${shown.join(", ")}${more}. ` +
-      "No backup file was written. Remove or migrate these collections, or deliberately extend " +
-      "RESTORABLE_COLLECTIONS in src/scripts/restore.js, before backing up.",
-  );
-  error.code = "UNSUPPORTED_COLLECTIONS";
-  error.collections = unsupported;
-  throw error;
-}
+const failed = (code, message) => {
+  throw new DestructiveOperationRefused(code, message);
+};
 
 const performBackup = async ({
   env = process.env,
   backupDir = BACKUP_DIR,
 } = {}) => {
-  // Refuse before connecting: the guard validates a PostgreSQL URL, this still uses MongoDB.
-  refuseUntilPostgresPort("backup");
-
-  // Refuse a missing or malformed target before connecting.
-  assertExplicitTarget({ operation: "backup", env });
-
-  console.log("📦 Starting MongoDB Backup process...");
-
-  // Connect to database
-  const conn = await connectDB();
-  if (!conn) {
-    throw new Error("Database connection failed; backup aborted.");
-  }
-
-  try {
-    const db = mongoose.connection.db;
-    const collections = await db.listCollections().toArray();
-
-    // Validate every collection BEFORE reading documents or touching the
-    // filesystem. System collections are skipped (as before); anything else
-    // restore would reject aborts the backup.
-    assertBackupCollectionsSupported(
-      collections
-        .map((collectionInfo) => collectionInfo.name)
-        .filter((name) => !name.startsWith("system.")),
+  const target = assertExplicitTarget({ operation: "backup", env });
+  if (!target.dbName) {
+    failed(
+      "NO_DATABASE_NAME",
+      "Refusing to run backup: the database URL must name a database explicitly.",
     );
-
-    const backupData = {
-      timestamp: new Date().toISOString(),
-      database: db.databaseName,
-      collections: {},
-    };
-
-    for (const collectionInfo of collections) {
-      const colName = collectionInfo.name;
-
-      // Skip system collections or index specs if any
-      if (colName.startsWith("system.")) continue;
-
-      console.log(`- Fetching documents from: ${colName}...`);
-      const documents = await db.collection(colName).find({}).toArray();
-      backupData.collections[colName] = documents;
-      console.log(`  ✓ Read ${documents.length} documents.`);
-    }
-
-    // Ensure backups directory exists
-    if (!fs.existsSync(backupDir)) {
-      fs.mkdirSync(backupDir, { recursive: true });
-    }
-
-    const timestampStr = new Date().toISOString().replace(/[:.]/g, "-");
-    const backupFilename = `backup-${db.databaseName}-${timestampStr}.json`;
-    const backupFilePath = path.join(backupDir, backupFilename);
-
-    // Flag "wx": fail instead of overwriting an existing backup.
-    fs.writeFileSync(backupFilePath, JSON.stringify(backupData, null, 2), {
-      encoding: "utf8",
-      flag: "wx",
-    });
-
-    console.log(`\n✅ Backup completed successfully!`);
-    console.log(`📂 Saved to: ${backupFilePath}`);
-
-    return backupFilePath;
-  } finally {
-    await mongoose.connection.close();
   }
+  const connection = connectionFromUrl(env.DATABASE_URL);
+
+  console.log(
+    `📦 Starting PostgreSQL backup of database "${target.dbName}"...`,
+  );
+
+  fs.mkdirSync(backupDir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const finalPath = path.join(
+    backupDir,
+    `backup-${target.dbName}-${stamp}.dump`,
+  );
+  const partialPath = `${finalPath}.partial`;
+
+  // Flag "wx": fail instead of overwriting anything.
+  const out = fs.createWriteStream(partialPath, { flags: "wx", mode: 0o600 });
+  try {
+    await once(out, "open");
+    const result = await runTool({
+      tool: "pg_dump",
+      connection,
+      env,
+      extraArgs: {
+        before: ["--format=custom", "--no-owner", "--no-privileges"],
+        after: [],
+      },
+      stdout: out,
+    });
+    // stdout was piped into the file and ends it; wait until it is flushed.
+    await finished(out);
+    if (result.code !== 0) {
+      failed(
+        "BACKUP_FAILED",
+        `pg_dump failed (exit ${result.code}). ${result.stderr}`.trim(),
+      );
+    }
+
+    // A dump that pg_restore cannot read is not a backup.
+    const info = await readArchiveInfo(partialPath, connection, env);
+    if (info.database !== target.dbName) {
+      failed(
+        "BACKUP_FAILED",
+        "The finished archive does not name the backed-up database.",
+      );
+    }
+
+    if (fs.existsSync(finalPath)) {
+      failed("BACKUP_EXISTS", "Backup file already exists; not overwriting.");
+    }
+    fs.renameSync(partialPath, finalPath);
+  } catch (error) {
+    out.destroy();
+    fs.rmSync(partialPath, { force: true });
+    throw error;
+  }
+
+  console.log(`\n✅ Backup completed successfully!`);
+  console.log(`📂 Saved to: ${finalPath}`);
+  return finalPath;
 };
 
 module.exports = { performBackup };

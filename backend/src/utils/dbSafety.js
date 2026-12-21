@@ -38,16 +38,6 @@ const refuse = (code, message) => {
   throw new DestructiveOperationRefused(code, message);
 };
 
-// Backup and restore still talk to MongoDB, while this module validates a
-// PostgreSQL DATABASE_URL. Validating one target and then connecting to another
-// would defeat the guard, so both commands refuse until they are ported to
-// PostgreSQL (migration phase 6).
-const refuseUntilPostgresPort = (operation) =>
-  refuse(
-    "NOT_AVAILABLE",
-    `Refusing to run ${operation}: it still targets MongoDB and is being ported to PostgreSQL. Nothing was changed.`,
-  );
-
 const ephemeralTargets = new Set();
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
@@ -300,7 +290,6 @@ module.exports = {
   assertDestructiveTargetAllowed,
   assertConnectedToValidatedTarget,
   assertExplicitTarget,
-  refuseUntilPostgresPort,
   parseDatabaseUrl,
   registerEphemeralTarget,
   clearEphemeralTargets,

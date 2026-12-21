@@ -14,12 +14,6 @@ const path = require("node:path");
 
 const mongoose = require("mongoose");
 
-const FAKE_TARGET = "mongodb://127.0.0.1:27017/sbapp_unit_fixture";
-const AUTHORIZED_ENV = {
-  MONGODB_URI: FAKE_TARGET, // restore.js/backup.js are still Mongo until the pg_dump port
-  ALLOW_DESTRUCTIVE_DB_OPS: "sbapp_unit_fixture",
-};
-// seed.js / clearData.js are PostgreSQL.
 const PG_TARGET = "postgresql://u:p@127.0.0.1:5432/sbapp_unit_fixture";
 const PG_AUTHORIZED_ENV = {
   DATABASE_URL: PG_TARGET,
@@ -261,76 +255,4 @@ test("importing backup.js does not run a backup or create directories", async ()
   assert.equal(calls.connectDB, 0, "connectDB was called at import time");
   assert.deepEqual(calls.exit, [], "process.exit was called at import time");
   assert.deepEqual(calls.mkdir, [], "a directory was created at import time");
-});
-
-function writeTempBackup(content) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sbapp-restore-test-"));
-  const file = path.join(dir, "backup-test.json");
-  fs.writeFileSync(file, content, "utf8");
-  return { dir, file };
-}
-
-test("restore rejects a malformed backup before connecting or deleting", async () => {
-  const restore = freshRequire("../../src/scripts/restore.js");
-  const { dir, file } = writeTempBackup("{ this is not json");
-  try {
-    await assert.rejects(() =>
-      restore.performRestore({ file, env: AUTHORIZED_ENV }),
-    );
-    assert.equal(calls.connectDB, 0);
-    assert.equal(calls.deleteMany, 0);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("restore rejects a structurally invalid backup before connecting", async () => {
-  const restore = freshRequire("../../src/scripts/restore.js");
-  const invalidBackups = [
-    {},
-    { database: "sbapp_unit_fixture" },
-    { database: "sbapp_unit_fixture", collections: [] },
-    { database: "sbapp_unit_fixture", collections: { users: "not-an-array" } },
-    { database: "sbapp_unit_fixture", collections: { "system.users": [] } },
-    { database: "sbapp_unit_fixture", collections: { bad$name: [] } },
-    { database: "sbapp_unit_fixture", collections: { users: [1, 2] } },
-    {
-      database: "sbapp_unit_fixture",
-      collections: { users: [{ _id: "not-an-object-id" }] },
-    },
-  ];
-
-  for (const data of invalidBackups) {
-    const { dir, file } = writeTempBackup(JSON.stringify(data));
-    try {
-      await assert.rejects(
-        () => restore.performRestore({ file, env: AUTHORIZED_ENV }),
-        undefined,
-        `backup ${JSON.stringify(data)} was accepted`,
-      );
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  }
-  assert.equal(calls.connectDB, 0);
-  assert.equal(calls.deleteMany, 0);
-});
-
-test("restore refuses without authorization even for a valid backup", async () => {
-  const restore = freshRequire("../../src/scripts/restore.js");
-  const { dir, file } = writeTempBackup(
-    JSON.stringify({
-      database: "sbapp_unit_fixture",
-      collections: { users: [] },
-    }),
-  );
-  try {
-    await assert.rejects(
-      () => restore.performRestore({ file, env: { MONGODB_URI: FAKE_TARGET } }),
-      /authorization|refus/i,
-    );
-    assert.equal(calls.connectDB, 0);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
 });
