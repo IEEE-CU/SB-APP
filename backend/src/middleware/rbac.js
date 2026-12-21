@@ -1,5 +1,6 @@
 const { resolvePermissions } = require("../services/resolvePermissions");
 const { logAudit } = require("../services/auditLogger");
+const { NO_SOCIETY } = require("../utils/societyScope");
 
 // Access levels (RolePermission.accessLevel) that grant the permission key
 // being checked. "none" and anything unrecognized do not grant access.
@@ -35,7 +36,7 @@ const requirePermission = (module, action) => {
         });
       }
 
-      const userId = req.user._id;
+      const userId = req.user.id;
       const resolved = await resolvePermissions(userId);
       const permKey = `${module}:${action}`;
       const accessLevel = resolved.permissions[permKey];
@@ -136,14 +137,14 @@ const requireRole = (...roleNames) => {
         });
       }
 
-      const resolved = await resolvePermissions(req.user._id);
+      const resolved = await resolvePermissions(req.user.id);
       const ipAddress =
         req.ip || req.headers["x-forwarded-for"] || req.socket.remoteAddress;
       const route = req.originalUrl || req.baseUrl + req.path;
 
       if (!roleNames.includes(resolved.role)) {
         await logAudit({
-          user: req.user._id,
+          user: req.user.id,
           action: "role_check",
           module: "roles_access",
           route,
@@ -167,7 +168,7 @@ const requireRole = (...roleNames) => {
       req.userScope = resolved.scope;
 
       await logAudit({
-        user: req.user._id,
+        user: req.user.id,
         action: "role_check",
         module: "roles_access",
         route,
@@ -211,9 +212,9 @@ const attachScope = (fieldName = "society") => {
       }
 
       const userScope =
-        req.userScope || (await resolvePermissions(req.user._id)).scope;
+        req.userScope || (await resolvePermissions(req.user.id)).scope;
       const userRole =
-        req.userRole || (await resolvePermissions(req.user._id)).role;
+        req.userRole || (await resolvePermissions(req.user.id)).role;
 
       if (
         userRole === "sb_branch_counselor" ||
@@ -228,7 +229,7 @@ const attachScope = (fieldName = "society") => {
         // the appointment names one.
         req.scopeFilter = { [fieldName]: userScope.societyId };
       } else {
-        req.scopeFilter = { [fieldName]: "000000000000000000000000" };
+        req.scopeFilter = { [fieldName]: NO_SOCIETY };
       }
 
       next();
@@ -248,7 +249,7 @@ const attachScope = (fieldName = "society") => {
  * delete), rather than trusting a client-supplied societyId directly.
  *
  * @param {import('express').Request} req - Request already processed by attachScope
- * @param {string|import('mongoose').Types.ObjectId} societyId - The resource's societyId
+ * @param {string} societyId - The resource's societyId
  * @returns {boolean}
  */
 const isSocietyInScope = (req, societyId) => {
@@ -273,7 +274,7 @@ const auditLogger = (action, module) => {
     try {
       next();
 
-      const userId = req.user ? req.user._id : null;
+      const userId = req.user ? req.user.id : null;
       const ipAddress =
         req.ip || req.headers["x-forwarded-for"] || req.socket.remoteAddress;
       const route = req.originalUrl || req.baseUrl + req.path;

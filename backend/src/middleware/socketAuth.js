@@ -1,5 +1,6 @@
 const jwt = require("jsonwebtoken");
-const User = require("../models/User");
+const { prisma } = require("../config/prisma");
+const { isValidId } = require("../db/ids");
 const { isTokenRevoked } = require("../utils/authTokens");
 
 /**
@@ -24,7 +25,12 @@ const authenticateSocket = async (socket, next) => {
     if (!decoded || typeof decoded !== "object" || !decoded.id) {
       throw new Error("Token has no subject");
     }
-    const user = await User.findById(decoded.id).select("_id passwordChangedAt").lean();
+    const user = isValidId(decoded.id)
+      ? await prisma.user.findUnique({
+          where: { id: decoded.id },
+          select: { id: true, passwordChangedAt: true },
+        })
+      : null;
     if (!user) {
       throw new Error("User not found");
     }

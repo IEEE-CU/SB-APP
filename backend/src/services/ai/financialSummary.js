@@ -1,5 +1,5 @@
-const Society = require("../../models/Society");
-const Transaction = require("../../models/Transaction");
+const { prisma } = require("../../config/prisma");
+const { toNumber } = require("../../db/serialize");
 
 // AUD-013: the figures for the AI financial audit are read here, on the server, within the
 // caller's scope. The client never supplies financial data or prompt text.
@@ -12,36 +12,52 @@ const Transaction = require("../../models/Transaction");
 const MAX_SOCIETIES = 100;
 const MAX_TEXT = 100;
 
-const clip = (value) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_TEXT);
+const clip = (value) =>
+  String(value ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, MAX_TEXT);
 
 /**
- * @param {object} scopeFilter  {} for every society, or { _id } for one (from attachScope("_id"))
+ * @param {object} scopeFilter  {} for every society, or { id } for one (from attachScope("id"))
  * @param {string} [societyId]  a single society to audit (already authorized by the caller)
  * @returns {{ societies: Array<{name:string, shortName:string, budget:number, balance:number}> }}
  */
 async function loadFinancialState(scopeFilter, societyId) {
-  const filter = societyId ? { _id: societyId } : { ...scopeFilter };
-  const societies = await Society.find(filter).sort({ name: 1 }).limit(MAX_SOCIETIES).lean();
+  const where = societyId
+    ? { id: societyId.toLowerCase() }
+    : { ...scopeFilter };
+  const societies = await prisma.society.findMany({
+    where,
+    orderBy: [{ name: "asc" }, { id: "asc" }],
+    take: MAX_SOCIETIES,
+  });
   if (societies.length === 0) return { societies: [] };
 
   // Only APPROVED transactions count towards a balance (AUD-005). Only the per-society sum is kept.
-  const totals = await Transaction.aggregate([
-    { $match: { societyId: { $in: societies.map((s) => s._id) }, approvalStatus: "APPROVED" } },
-    { $group: { _id: { society: "$societyId", type: "$type" }, total: { $sum: "$amount" } } },
-  ]);
+  const totals = await prisma.transaction.groupBy({
+    by: ["societyId", "type"],
+    where: {
+      societyId: { in: societies.map((s) => s.id) },
+      approvalStatus: "APPROVED",
+    },
+    _sum: { amount: true },
+  });
   const net = new Map();
   for (const row of totals) {
-    const key = String(row._id.society);
-    const sign = row._id.type === "INCOME" ? 1 : row._id.type === "EXPENSE" ? -1 : 0;
-    net.set(key, (net.get(key) || 0) + sign * row.total);
+    const sign = row.type === "INCOME" ? 1 : row.type === "EXPENSE" ? -1 : 0;
+    net.set(
+      row.societyId,
+      (net.get(row.societyId) || 0) + sign * toNumber(row._sum.amount || 0),
+    );
   }
 
   return {
     societies: societies.map((s) => ({
       name: clip(s.name),
       shortName: clip(s.shortName || s.name.slice(0, 4)),
-      budget: s.budget || 0,
-      balance: (s.budget || 0) + (net.get(String(s._id)) || 0),
+      budget: toNumber(s.budget) || 0,
+      balance: (toNumber(s.budget) || 0) + (net.get(s.id) || 0),
     })),
   };
 }
@@ -62,7 +78,12 @@ function buildPrompt({ societies }, single) {
   }
   const totalBalance = societies.reduce((acc, s) => acc + s.balance, 0);
   const totalBudget = societies.reduce((acc, s) => acc + s.budget, 0);
-  const lines = societies.map((s) => `${s.shortName}: Budget ₹${s.budget}, Spent ₹${s.budget - s.balance}`).join(", ");
+  const lines = societies
+    .map(
+      (s) =>
+        `${s.shortName}: Budget ₹${s.budget}, Spent ₹${s.budget - s.balance}`,
+    )
+    .join(", ");
   return `
       As a professional financial auditor for IEEE, analyze this IEEE Student Branch financial data:
       Total Budget: ₹${totalBudget}

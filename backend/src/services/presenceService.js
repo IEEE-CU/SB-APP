@@ -1,17 +1,20 @@
 const { resolvePermissions } = require("./resolvePermissions");
-const Channel = require("../models/Channel");
-const Conversation = require("../models/Conversation");
-const User = require("../models/User");
+const { prisma } = require("../config/prisma");
+const { isValidId, UUID_PATTERN } = require("../db/ids");
 const {
   attachScope,
   isSocietyInScope,
   isGrantingLevel,
 } = require("../middleware/rbac");
 
+// "channel_<uuid>" or "channel:<uuid>"
+const CHANNEL_ROOM = new RegExp(
+  "^channel[_:](" + UUID_PATTERN.source.slice(1, -1) + ")$",
+  "i",
+);
+
 const userSockets = new Map(); // userId -> Set of socketIds
 const socketUserMap = new Map(); // socketId -> { userId, activeChannel, lastSeen }
-
-const OBJECT_ID_PATTERN = /^[0-9a-fA-F]{24}$/;
 
 // A typer is dropped this long after their last `typing:start` unless they
 // send `typing:stop` (ChannelChatFeed never sends one; CommunityPage uses the
@@ -69,9 +72,7 @@ const idFromPayload = (payload, key) => {
   ) {
     value = payload[key];
   }
-  return typeof value === "string" && OBJECT_ID_PATTERN.test(value)
-    ? value
-    : null;
+  return typeof value === "string" && isValidId(value) ? value : null;
 };
 
 const safeAck = (ack, result) => {
@@ -111,12 +112,17 @@ async function canAccessChannel(userId, channelId) {
     return false;
   }
 
-  const channel = await Channel.findById(channelId);
+  const channel = isValidId(channelId)
+    ? await prisma.channel.findUnique({
+        where: { id: channelId },
+        select: { societyId: true },
+      })
+    : null;
   if (!channel) return false;
 
   // Reuse the existing scope computation instead of re-implementing it.
   const scopeRequest = {
-    user: { _id: userId },
+    user: { id: userId },
     userScope: resolved.scope || {},
     userRole: resolved.role,
   };
@@ -135,13 +141,15 @@ async function canAccessChannel(userId, channelId) {
 
 /** Direct messages are limited to the two participants (as in the REST routes). */
 async function isConversationParticipant(userId, conversationId) {
-  const conversation = await Conversation.findById(conversationId);
+  const conversation = isValidId(conversationId)
+    ? await prisma.conversation.findUnique({
+        where: { id: conversationId },
+        select: { userOneId: true, userTwoId: true },
+      })
+    : null;
   if (!conversation) return false;
   const uid = String(userId);
-  return (
-    String(conversation.userOneId) === uid ||
-    String(conversation.userTwoId) === uid
-  );
+  return conversation.userOneId === uid || conversation.userTwoId === uid;
 }
 
 function setupPresenceHandlers(io) {
@@ -181,7 +189,7 @@ function setupPresenceHandlers(io) {
   };
 
   io.on("connection", (socket) => {
-    const userId = socket.user?.id || socket.user?._id;
+    const userId = socket.user?.id;
     if (!userId) return;
 
     // The token was verified once, at the handshake. Treat it like the REST
@@ -232,7 +240,12 @@ function setupPresenceHandlers(io) {
     const displayName = async () => {
       if (cachedName) return cachedName;
       try {
-        const doc = await User.findById(userId).select("name").lean();
+        const doc = isValidId(userId)
+          ? await prisma.user.findUnique({
+              where: { id: userId },
+              select: { name: true },
+            })
+          : null;
         const name = doc && typeof doc.name === "string" ? doc.name.trim() : "";
         cachedName = name || null;
       } catch {
@@ -564,13 +577,20 @@ async function reauthorizeLiveSockets(io) {
 
   await Promise.allSettled(
     [...sockets.values()].map(async (socket) => {
-      const userId = socket.user && (socket.user.id || socket.user._id);
+      const userId = socket.user && socket.user.id;
       if (!userId) return;
       summary.checked += 1;
 
       let exists = true;
       try {
-        exists = Boolean(await User.findById(userId).select("_id").lean());
+        exists = isValidId(userId)
+          ? Boolean(
+              await prisma.user.findUnique({
+                where: { id: userId },
+                select: { id: true },
+              }),
+            )
+          : false;
       } catch {
         exists = true; // a lookup failure is not evidence that the user is gone
       }
@@ -581,7 +601,7 @@ async function reauthorizeLiveSockets(io) {
       }
 
       for (const room of [...socket.rooms]) {
-        const match = /^channel[_:]([0-9a-fA-F]{24})$/.exec(room);
+        const match = CHANNEL_ROOM.exec(room);
         if (!match) continue;
         let allowed = false;
         try {
@@ -638,7 +658,7 @@ function disconnectUserSockets(io, userId) {
 
   const target = String(userId);
   for (const socket of [...sockets.values()]) {
-    const id = socket.user && (socket.user.id || socket.user._id);
+    const id = socket.user && socket.user.id;
     if (!id || String(id) !== target) continue;
     summary.matched += 1;
     try {

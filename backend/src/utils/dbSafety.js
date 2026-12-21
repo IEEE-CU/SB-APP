@@ -5,22 +5,23 @@
  * The policy fails closed. A destructive operation is permitted only when ALL
  * of the following hold:
  *
- *   1. A database URI is explicitly configured, non-empty and parseable.
- *      There is no fallback to a default database.
+ *   1. A database URL is explicitly configured (DATABASE_URL), non-empty and
+ *      parseable. There is no fallback to a default database.
  *   2. The environment is not production (NODE_ENV).
- *   3. The target is not a known hosted/production style target (SRV
- *      connection strings, Atlas / Cosmos / DocumentDB hosts, or a database
- *      name that looks like production).
+ *   3. The target is not a known hosted/production style target (managed
+ *      Postgres hosts such as RDS, Supabase, Neon, Azure, or a database name
+ *      that looks like production).
  *   4. The operator has authorized the operation for THIS database by setting
- *      ALLOW_DESTRUCTIVE_DB_OPS to the exact database name in the URI.
- *      NODE_ENV=test and localhost URIs are not authorization.
+ *      ALLOW_DESTRUCTIVE_DB_OPS to the exact database name in the URL.
+ *      NODE_ENV=test and localhost URLs are not authorization.
  *
- * The one exception is a disposable in-memory MongoDB that the current process
- * started itself: the process that created it registers its URI with
- * registerEphemeralTarget(), which authorizes exactly that URI, in this
- * process only (nothing is written to the environment).
+ * The one exception is a disposable database that the current process created
+ * itself (the integration harness and the per-test-file template clones): the
+ * process that created it registers its URL with registerEphemeralTarget(),
+ * which authorizes exactly that URL, in this process only (nothing is written
+ * to the environment).
  *
- * Error messages never include the URI, credentials or query string.
+ * Error messages never include the URL, credentials or query string.
  */
 
 const AUTHORIZATION_ENV_VAR = "ALLOW_DESTRUCTIVE_DB_OPS";
@@ -43,10 +44,19 @@ const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
 // Hosted database services that are production by default.
 const HOSTED_HOST_PATTERNS = [
-  /\.mongodb\.net$/i, // MongoDB Atlas
-  /\.mongo\.cosmos\.azure\.com$/i, // Azure Cosmos DB (Mongo API)
-  /\.documents\.azure\.com$/i,
-  /\.docdb\.amazonaws\.com$/i, // Amazon DocumentDB
+  /\.rds\.amazonaws\.com$/i, // Amazon RDS / Aurora
+  /\.amazonaws\.com$/i,
+  /\.supabase\.(co|com)$/i,
+  /\.pooler\.supabase\.com$/i,
+  /\.neon\.tech$/i,
+  /\.database\.azure\.com$/i, // Azure Database for PostgreSQL
+  /\.postgres\.database\.azure\.com$/i,
+  /\.render\.com$/i,
+  /\.railway\.app$/i,
+  /\.elephantsql\.com$/i,
+  /\.aivencloud\.com$/i,
+  /\.cockroachlabs\.cloud$/i,
+  /\.googleapis\.com$/i,
 ];
 
 // Heuristic only: a name that announces itself as production is refused even
@@ -55,18 +65,18 @@ const PRODUCTION_NAME_PATTERN = /(^|[-_.])(prod|production|live)([-_.]|$)/i;
 
 const VALID_DB_NAME = /^[A-Za-z0-9_.-]{1,63}$/;
 const VALID_HOST = /^[A-Za-z0-9._\-[\]:]+$/;
-const URI_PATTERN =
-  /^(mongodb(?:\+srv)?):\/\/(?:([^@/?#]*)@)?([^/?#]+)(?:\/([^?#]*))?(?:\?([^#]*))?$/;
+const URL_PATTERN =
+  /^(postgres(?:ql)?):\/\/(?:([^@/?#]*)@)?([^/?#]+)(?:\/([^?#]*))?(?:\?([^#]*))?$/;
 
 /**
- * Registers a URI belonging to a disposable database that this process
- * created (for example from MongoMemoryServer). Authorizes exactly that URI.
+ * Registers a URL belonging to a disposable database that this process
+ * created. Authorizes exactly that URL.
  */
-function registerEphemeralTarget(uri) {
-  if (typeof uri !== "string" || uri.trim() === "") {
-    throw new TypeError("registerEphemeralTarget requires a non-empty URI");
+function registerEphemeralTarget(url) {
+  if (typeof url !== "string" || url.trim() === "") {
+    throw new TypeError("registerEphemeralTarget requires a non-empty URL");
   }
-  ephemeralTargets.add(uri.trim());
+  ephemeralTargets.add(url.trim());
 }
 
 function clearEphemeralTargets() {
@@ -74,23 +84,51 @@ function clearEphemeralTargets() {
 }
 
 /**
- * Parses a MongoDB URI without ever echoing it. Throws a refusal for a
+ * Parses a PostgreSQL URL without ever echoing it. Throws a refusal for a
  * missing or malformed value.
  */
-function parseMongoUri(uri) {
-  if (typeof uri !== "string" || uri.trim() === "") {
+function parseDatabaseUrl(url) {
+  if (typeof url !== "string" || url.trim() === "") {
     refuse(
       "MISSING_URI",
-      "No database URI is configured (MONGODB_URI). Refusing to proceed.",
+      "No database URL is configured (DATABASE_URL). Refusing to proceed.",
     );
   }
 
-  const match = URI_PATTERN.exec(uri.trim());
+  const match = URL_PATTERN.exec(url.trim());
   if (!match) {
     refuse(
       "MALFORMED_URI",
-      "The configured database URI is not a valid mongodb:// or mongodb+srv:// URI. Refusing to proceed.",
+      "The configured database URL is not a valid postgresql:// URL. Refusing to proceed.",
     );
+  }
+
+  // These query parameters change where the driver connects, so the authority part alone would
+  // not describe the real target (postgresql://localhost/x?host=db.example.com). Refuse them.
+  if (match[5]) {
+    const TARGET_PARAMS = new Set([
+      "host",
+      "hostaddr",
+      "port",
+      "dbname",
+      "database",
+      "service",
+      "servicefile",
+    ]);
+    for (const pair of match[5].split("&")) {
+      let key = pair.split("=")[0];
+      try {
+        key = decodeURIComponent(key);
+      } catch {
+        /* keep raw key */
+      }
+      if (TARGET_PARAMS.has(key.trim().toLowerCase())) {
+        refuse(
+          "MALFORMED_URI",
+          "The configured database URL overrides its host or database in the query string. Refusing to proceed.",
+        );
+      }
+    }
   }
 
   const hosts = match[3]
@@ -100,7 +138,7 @@ function parseMongoUri(uri) {
   if (hosts.length === 0 || !hosts.every((h) => VALID_HOST.test(h))) {
     refuse(
       "MALFORMED_URI",
-      "The configured database URI has no valid host. Refusing to proceed.",
+      "The configured database URL has no valid host. Refusing to proceed.",
     );
   }
 
@@ -111,13 +149,12 @@ function parseMongoUri(uri) {
     } catch {
       refuse(
         "MALFORMED_URI",
-        "The configured database URI has an invalid database name. Refusing to proceed.",
+        "The configured database URL has an invalid database name. Refusing to proceed.",
       );
     }
   }
 
   return {
-    srv: match[1] === "mongodb+srv",
     hosts,
     dbName: dbName || null,
   };
@@ -143,7 +180,7 @@ function stripPort(host) {
  * @param {object}  options
  * @param {string}  options.operation - Label used in messages (e.g. "seed")
  * @param {object} [options.env]      - Environment (defaults to process.env)
- * @param {string} [options.uri]      - URI override (defaults to env.MONGODB_URI)
+ * @param {string} [options.uri]      - URL override (defaults to env.DATABASE_URL)
  * @returns {{operation: string, dbName: string|null, ephemeral: boolean}}
  */
 function assertDestructiveTargetAllowed({
@@ -152,7 +189,7 @@ function assertDestructiveTargetAllowed({
   uri,
 } = {}) {
   const label = operation || "destructive operation";
-  const configuredUri = uri === undefined ? env.MONGODB_URI : uri;
+  const configuredUrl = uri === undefined ? env.DATABASE_URL : uri;
 
   if (isProductionEnv(env)) {
     refuse(
@@ -161,21 +198,20 @@ function assertDestructiveTargetAllowed({
     );
   }
 
-  const target = parseMongoUri(configuredUri);
-  const ephemeral = ephemeralTargets.has(String(configuredUri).trim());
+  const target = parseDatabaseUrl(configuredUrl);
+  const ephemeral = ephemeralTargets.has(String(configuredUrl).trim());
 
   if (ephemeral) {
     if (!target.hosts.every((h) => LOOPBACK_HOSTS.has(stripPort(h)))) {
       refuse(
         "EPHEMERAL_TARGET_NOT_LOCAL",
-        `Refusing to run ${label}: the registered in-memory target is not a loopback address.`,
+        `Refusing to run ${label}: the registered disposable target is not a loopback address.`,
       );
     }
     return { operation: label, dbName: target.dbName, ephemeral: true };
   }
 
   if (
-    target.srv ||
     target.hosts.some((h) =>
       HOSTED_HOST_PATTERNS.some((p) => p.test(stripPort(h))),
     )
@@ -189,7 +225,7 @@ function assertDestructiveTargetAllowed({
   if (!target.dbName) {
     refuse(
       "NO_DATABASE_NAME",
-      `Refusing to run ${label}: the database URI must name a database explicitly (no default database).`,
+      `Refusing to run ${label}: the database URL must name a database explicitly (no default database).`,
     );
   }
 
@@ -243,8 +279,8 @@ function assertConnectedToValidatedTarget(validated, connectedName) {
  * instead of silently using an unset or malformed value.
  */
 function assertExplicitTarget({ operation, env = process.env, uri } = {}) {
-  const configuredUri = uri === undefined ? env.MONGODB_URI : uri;
-  const target = parseMongoUri(configuredUri);
+  const configuredUrl = uri === undefined ? env.DATABASE_URL : uri;
+  const target = parseDatabaseUrl(configuredUrl);
   return { operation: operation || "operation", dbName: target.dbName };
 }
 
@@ -254,7 +290,7 @@ module.exports = {
   assertDestructiveTargetAllowed,
   assertConnectedToValidatedTarget,
   assertExplicitTarget,
-  parseMongoUri,
+  parseDatabaseUrl,
   registerEphemeralTarget,
   clearEphemeralTargets,
 };

@@ -119,7 +119,7 @@ const aiLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   ...sharedStore("ai", { failOpen: false }),
-  keyGenerator: (req) => String(req.user && req.user._id),
+  keyGenerator: (req) => String(req.user && req.user.id),
   message: {
     success: false,
     message: "Too many AI audit requests. Please try again later.",

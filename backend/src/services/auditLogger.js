@@ -1,14 +1,20 @@
-const mongoose = require("mongoose");
-const AuditLog = require("../models/AuditLog");
+const { prisma } = require("../config/prisma");
+const { isValidId } = require("../db/ids");
 
 /**
  * Utility function to create an audit log entry.
  * Can be imported and called anywhere in the application.
  *
- * Persistence: the AuditLog schema stores the actor as `userId` and free-form
- * context in `details`. `user` is saved as `userId`; route, method, result,
- * reason and metadata are saved under `details`. Fields outside the schema
- * are never passed to the model, because Mongoose would silently drop them.
+ * Persistence: the audit_logs table stores the actor as `userId` and free-form
+ * context in the `details` jsonb column. `user` is saved as `userId`; route,
+ * method, result, reason and metadata are saved under `details`.
+ *
+ * Atomicity: pass the transaction client as `tx` when the audited action is
+ * itself part of a database transaction. The row is then written in that same
+ * transaction (it commits or rolls back with the action) and a failure to write
+ * it is NOT swallowed - it aborts the action, so a state change can never
+ * commit without its audit row. Without `tx` (access checks, denials) the
+ * write is best-effort and a failure is only logged.
  *
  * `user` must be the authenticated actor. Describe anyone the action was
  * performed on in `metadata` (for example `metadata.targetUserId`).
@@ -23,6 +29,7 @@ const AuditLog = require("../models/AuditLog");
  * @param {string} [params.reason] - Explanation for result
  * @param {string} [params.ipAddress] - IP address of request
  * @param {Object} [params.metadata] - Extra metadata context
+ * @param {Object} [params.tx] - Prisma transaction client to write the row through
  */
 async function logAudit({
   user,
@@ -34,22 +41,24 @@ async function logAudit({
   reason,
   ipAddress,
   metadata = {},
+  tx,
 }) {
   try {
-    const actorIsObjectId = Boolean(user) && mongoose.isValidObjectId(user);
+    const actorIsId = Boolean(user) && isValidId(user);
     const details = { route, method, result, reason, metadata };
-    // An actor that cannot be stored as an ObjectId is kept as text, not lost.
-    if (user && !actorIsObjectId) details.actor = String(user).slice(0, 100);
+    // The actor is always kept as text too: userId is set to null when the user is deleted,
+    // and the trail must still say who acted.
+    if (user) details.actor = String(user).slice(0, 100);
 
-    const auditEntry = new AuditLog({
-      userId: actorIsObjectId ? user : null,
-      action,
-      module,
-      details,
-      ipAddress,
+    const auditEntry = await (tx || prisma).auditLog.create({
+      data: {
+        userId: actorIsId ? user : null,
+        action,
+        module,
+        details,
+        ipAddress: ipAddress || "",
+      },
     });
-
-    await auditEntry.save();
 
     // Log to console for development visibility
     const statusColor =
@@ -60,6 +69,8 @@ async function logAudit({
 
     return auditEntry;
   } catch (error) {
+    // Inside a transaction a lost audit row must abort the action.
+    if (tx) throw error;
     console.error("Failed to write audit log:", error);
   }
 }

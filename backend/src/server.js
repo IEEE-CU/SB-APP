@@ -2,7 +2,7 @@ require("dotenv").config();
 
 // Fail fast if critical configuration is missing, instead of limping along
 // with an undefined JWT secret or no DB connection string.
-const REQUIRED_ENV_VARS = ["MONGODB_URI", "JWT_SECRET"];
+const REQUIRED_ENV_VARS = ["DATABASE_URL", "JWT_SECRET"];
 const missingEnvVars = REQUIRED_ENV_VARS.filter((key) => !process.env[key]);
 if (missingEnvVars.length > 0) {
   console.error(
@@ -67,8 +67,7 @@ function startServer() {
   const compression = require("compression");
   const mongoSanitize = require("express-mongo-sanitize");
   const hpp = require("hpp");
-  const mongoose = require("mongoose");
-  const connectDB = require("./config/database");
+  const { connectDB, disconnectDB, getPrisma } = require("./config/prisma");
   const routes = require("./routes");
   const { errorHandler, notFound } = require("./middleware/errorHandler");
   const { generalLimiter } = require("./middleware/rateLimiter");
@@ -79,13 +78,12 @@ function startServer() {
   connectDB().then(async (conn) => {
     if (!conn) return;
 
-    // In dev (esp. the in-memory DB used by `npm run dev:memory`) the
+    // In dev (esp. the disposable DB used by `npm run dev:temp`) the
     // Opportunity collection starts empty every boot, and the daily cron
     // wouldn't fill it until 3am. Seed it once on startup if empty so the
     // Awards & Scholarships page has data immediately.
     try {
-      const Opportunity = require("./models/Opportunity");
-      const count = await Opportunity.countDocuments();
+      const count = await getPrisma().opportunity.count();
       if (count === 0) {
         console.log("No opportunities found — running initial scrape...");
         const { scrapeAllSocieties } = require("./services/opportunityScraper");
@@ -245,10 +243,10 @@ function startServer() {
     );
     server.close(async () => {
       try {
-        await mongoose.connection.close(false);
-        console.log("MongoDB connection closed.");
+        await disconnectDB();
+        console.log("PostgreSQL connection closed.");
       } catch (err) {
-        console.error("Error closing MongoDB connection:", err.message);
+        console.error("Error closing PostgreSQL connection:", err.message);
       }
       process.exit(0);
     });
