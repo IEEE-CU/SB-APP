@@ -36,11 +36,11 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       
-      - uses: dorny/paths-filter@v3
+      - uses: dorny/paths-filter@v4
         id: filter
         with:
           filters: |
@@ -58,7 +58,7 @@ jobs:
               - '.nvmrc'
               - 'package-lock.json'
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: 'npm'
@@ -134,11 +134,11 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - uses: dorny/paths-filter@v3
+      - uses: dorny/paths-filter@v4
         id: filter
         with:
           filters: |
@@ -150,7 +150,7 @@ jobs:
               - '.nvmrc'
               - 'package-lock.json'
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: steps.filter.outputs.changed == 'true'
         with:
           node-version-file: .nvmrc
@@ -174,7 +174,7 @@ jobs:
 
       - name: Keep Playwright traces of failures
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-session-traces
           path: frontend/test-results/session
@@ -186,12 +186,12 @@ jobs:
     timeout-minutes: 15
     steps:
       # Full history: the secrets scan diffs base..head and needs more than the tip commit.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           fetch-depth: 0
 
-      - uses: dorny/paths-filter@v3
+      - uses: dorny/paths-filter@v4
         id: filter
         with:
           filters: |
@@ -209,13 +209,13 @@ jobs:
               - '.nvmrc'
               - 'package-lock.json'
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: 'npm'
 
       - name: Check for committed secrets (Repo-wide)
-        uses: trufflesecurity/trufflehog@v3.74.0
+        uses: trufflesecurity/trufflehog@v3.100.2
         with:
           extra_args: --only-verified
 
