@@ -107,42 +107,86 @@ function migrate(databaseUrl) {
   }
 }
 
+/**
+ * Prisma 7 has no postinstall hook, so a fresh clone has no generated client and
+ * the seed or tests fail on require. Generate it once when it is missing.
+ */
+function ensurePrismaClient() {
+  try {
+    require.resolve(".prisma/client/default", {
+      paths: [require.resolve("@prisma/client", { paths: [BACKEND_ROOT] })],
+    });
+    return;
+  } catch {
+    /* not generated yet */
+  }
+  const cli = require.resolve("prisma/build/index.js", {
+    paths: [BACKEND_ROOT],
+  });
+  const result = spawnSync(
+    process.execPath,
+    [
+      cli,
+      "generate",
+      "--schema",
+      path.join(BACKEND_ROOT, "prisma", "schema.prisma"),
+    ],
+    { cwd: BACKEND_ROOT, encoding: "utf8" },
+  );
+  if (result.status !== 0) {
+    throw new Error(
+      `prisma generate failed:\n${result.stdout}\n${result.stderr}`,
+    );
+  }
+}
+
 /** Builds (or rebuilds) the migrated template database when it is missing or stale. */
 async function ensureTemplate() {
-  const wanted = migrationsChecksum();
   await withAdmin(async (client, admin) => {
     // One builder at a time, even across processes.
     await client.query("SELECT pg_advisory_lock(727274)");
     try {
-      const existing = await client.query(
-        `SELECT shobj_description(oid, 'pg_database') AS comment
-           FROM pg_database WHERE datname = $1`,
-        [TEMPLATE],
-      );
-      if (existing.rowCount && existing.rows[0].comment === wanted) return;
-
-      if (existing.rowCount) {
-        await client.query(`DROP DATABASE ${quote(TEMPLATE)} WITH (FORCE)`);
-      }
-      await client.query(`CREATE DATABASE ${quote(TEMPLATE)}`);
-      migrate(urlFor(admin, TEMPLATE));
-      await client.query(
-        `COMMENT ON DATABASE ${quote(TEMPLATE)} IS '${wanted}'`,
-      );
+      await ensureTemplateLocked(client, admin);
     } finally {
       await client.query("SELECT pg_advisory_unlock(727274)");
     }
   });
 }
 
+/** Body of ensureTemplate; the caller must hold the advisory lock on this client. */
+async function ensureTemplateLocked(client, admin) {
+  const wanted = migrationsChecksum();
+  const existing = await client.query(
+    `SELECT shobj_description(oid, 'pg_database') AS comment
+       FROM pg_database WHERE datname = $1`,
+    [TEMPLATE],
+  );
+  if (existing.rowCount && existing.rows[0].comment === wanted) return;
+
+  if (existing.rowCount) {
+    await client.query(`DROP DATABASE ${quote(TEMPLATE)} WITH (FORCE)`);
+  }
+  await client.query(`CREATE DATABASE ${quote(TEMPLATE)}`);
+  migrate(urlFor(admin, TEMPLATE));
+  await client.query(`COMMENT ON DATABASE ${quote(TEMPLATE)} IS '${wanted}'`);
+}
+
 /** Creates a fresh database cloned from the template. Returns { name, url }. */
 async function createTestDatabase() {
-  await ensureTemplate();
+  ensurePrismaClient();
   const name = `${PREFIX}${crypto.randomBytes(6).toString("hex")}`;
   return withAdmin(async (client, admin) => {
-    await client.query(
-      `CREATE DATABASE ${quote(name)} TEMPLATE ${quote(TEMPLATE)}`,
-    );
+    // Hold the template lock from the checksum check through the clone, so a
+    // worktree with different migrations cannot rebuild it in between.
+    await client.query("SELECT pg_advisory_lock(727274)");
+    try {
+      await ensureTemplateLocked(client, admin);
+      await client.query(
+        `CREATE DATABASE ${quote(name)} TEMPLATE ${quote(TEMPLATE)}`,
+      );
+    } finally {
+      await client.query("SELECT pg_advisory_unlock(727274)");
+    }
     return { name, url: urlFor(admin, name) };
   });
 }

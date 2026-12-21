@@ -16,6 +16,7 @@ npm-workspaces monorepo:
 nvm use            # Node 24, pinned in .nvmrc (fnm use works too)
 npm install        # ONE install at the root covers both workspaces
 docker compose up -d postgres   # local PostgreSQL 16 on port 5432
+npx prisma generate --schema backend/prisma/schema.prisma   # once per clone (npm run dev also does it if missing)
 npm run dev        # API on :5000 + Vite on :5173, temporary PostgreSQL database, seeded data
 ```
 
