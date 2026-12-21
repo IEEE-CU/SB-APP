@@ -2,7 +2,7 @@
 
 /**
  * Phase 2.2: health and authentication, over real HTTP, against the isolated
- * integration harness (127.0.0.1:5057, disposable in-memory MongoDB).
+ * integration harness (127.0.0.1:5057, disposable PostgreSQL database).
  *
  * Run (the harness must already be running; see helpers/target.js):
  *   TEST_BASE_URL=http://127.0.0.1:5057 TEST_READY_FILE=<ready-file> \

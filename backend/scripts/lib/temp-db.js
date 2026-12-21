@@ -3,7 +3,7 @@
 // Starts a disposable PostgreSQL database (cloned from the migrated template, see
 // ./test-db.js), points DATABASE_URL at it and authorizes exactly that loopback
 // target for the destructive scripts. The caller owns it: call stop() when done.
-// Replaces the former in-memory MongoDB servers used by the dev/test runners.
+// Provides the temporary databases used by the dev/test runners.
 const { createTestDatabase, dropTestDatabase } = require("./test-db");
 const { registerEphemeralTarget } = require("../../src/utils/dbSafety");
 

@@ -4,11 +4,11 @@ Management app for an IEEE Student Branch and its societies: events, projects, t
 
 npm-workspaces monorepo:
 
-| Part        | Stack                                                    | Docs                                                                                           |
-| ----------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `backend/`  | Node 24, Express 4, MongoDB (Mongoose 9), Socket.IO, JWT | [`backend/README.md`](backend/README.md), [`docs/api-contract-v1.md`](docs/api-contract-v1.md) |
-| `frontend/` | React 19, TypeScript, Vite 6, Tailwind, Zustand          | [`frontend/README.md`](frontend/README.md)                                                     |
-| `docker/`   | Dev MongoDB + Garage (S3-compatible storage)             | [`docker/README.md`](docker/README.md)                                                         |
+| Part        | Stack                                                        | Docs                                                                                           |
+| ----------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `backend/`  | Node 24, Express 4, PostgreSQL 16 (Prisma 7), Socket.IO, JWT | [`backend/README.md`](backend/README.md), [`docs/api-contract-v1.md`](docs/api-contract-v1.md) |
+| `frontend/` | React 19, TypeScript, Vite 6, Tailwind, Zustand              | [`frontend/README.md`](frontend/README.md)                                                     |
+| `docker/`   | Dev PostgreSQL + Garage (S3-compatible storage)              | [`docker/README.md`](docker/README.md)                                                         |
 
 ## Quick start (5 minutes)
 
@@ -28,19 +28,20 @@ The first run migrates a template database, which takes a few seconds.
 
 Run from the repo root.
 
-| Command                                            | What it does                                                                                                                                                       |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `npm run dev`                                      | Everything: temporary PostgreSQL DB + seed + API + frontend                                                                                                        |
-| `npm run dev:backend` / `dev:frontend`             | One side only (the backend needs a running PostgreSQL and creates a temporary database)                                                                            |
-| `npm run lint` / `typecheck` / `test`              | Across both workspaces (`test` = unit tests)                                                                                                                       |
-| `npm run build`                                    | Production build of the frontend                                                                                                                                   |
-| `npm run start`                                    | Start the backend for real (needs `backend/.env`)                                                                                                                  |
+| Command                                            | What it does                                                                                                                                                                                                                                                                                                                                                                    |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run dev`                                      | Everything: temporary PostgreSQL DB + seed + API + frontend                                                                                                                                                                                                                                                                                                                     |
+| `npm run dev:backend` / `dev:frontend`             | One side only (the backend needs a running PostgreSQL and creates a temporary database)                                                                                                                                                                                                                                                                                         |
+| `npm run lint` / `typecheck` / `test`              | Across both workspaces (`test` = unit tests)                                                                                                                                                                                                                                                                                                                                    |
+| `npm run build`                                    | Production build of the frontend                                                                                                                                                                                                                                                                                                                                                |
+| `npm run start`                                    | Start the backend for real (needs `backend/.env`)                                                                                                                                                                                                                                                                                                                               |
 | `npm run seed`, `backup`, `restore`                | `seed` wipes and reseeds a local database (refuses production targets, `dbSafety`). `backup` writes a `pg_dump` custom-format file to `backups/` (git-ignored, contains password hashes); `restore` replays it in one transaction and only into the database it came from. Both need `pg_dump`/`pg_restore` 16 (`PG_DUMP_BIN`/`PG_RESTORE_BIN`, `PG_DOCKER_CONTAINER`, or PATH) |
-| `docker compose up -d` then `npm run storage:init` | Dev MongoDB + Garage S3 storage                                                                                                                                    |
+| `docker compose up -d` then `npm run storage:init` | Dev PostgreSQL + Garage S3 storage                                                                                                                                                                                                                                                                                                                                              |
 
 ### Backup and restore
 
 Both read `DATABASE_URL` from `backend/.env` and need the PostgreSQL 16 client tools (`pg_dump`, `pg_restore`), found in this order:
+
 1. `PG_DUMP_BIN` and `PG_RESTORE_BIN`: absolute paths to the binaries.
 2. `PG_DOCKER_CONTAINER`: name of a running Postgres container that publishes the target port (local targets only), e.g. `sb-app-dev-postgres-1`.
 3. `pg_dump` and `pg_restore` on your PATH.
@@ -49,6 +50,7 @@ Both read `DATABASE_URL` from `backend/.env` and need the PostgreSQL 16 client t
 npm run backup                                  # writes backups/backup-<db>-<timestamp>.dump
 ALLOW_DESTRUCTIVE_DB_OPS=<db name> npm run restore [-- <file>]   # default: newest .dump in backups/
 ```
+
 - `restore` overwrites the target database, so it needs `ALLOW_DESTRUCTIVE_DB_OPS` set to the exact database name. It always refuses production and hosted targets.
 - A backup only restores into the database it was taken from. It runs in one transaction: on any error nothing changes.
 - Backups contain password hashes. Keep `backups/` private (it is git-ignored).
@@ -56,7 +58,7 @@ ALLOW_DESTRUCTIVE_DB_OPS=<db name> npm run restore [-- <file>]   # default: newe
 ## How it fits together
 
 ```
- browser ──HTTP /api/v1──▶ Express routes ─▶ services ─▶ Mongoose models ─▶ MongoDB
+ browser ──HTTP /api/v1──▶ Express routes ─▶ services ─▶ Prisma ─▶ PostgreSQL
     │                          │ auth (JWT) + RBAC + society scope
     └──Socket.IO──────────────▶ presenceService (rooms, typing, live updates)
                                files ─▶ storage provider: local disk | S3 (Garage/AWS/R2/B2)
@@ -82,7 +84,7 @@ Copy `backend/.env.example` to `backend/.env` for anything other than `npm run d
 
 | Variable           | Notes                                                                                 |
 | ------------------ | ------------------------------------------------------------------------------------- |
-| `MONGODB_URI`      | Required outside dev. Use the same DB name everywhere (default `ieee_finance`)        |
+| `DATABASE_URL`     | Required outside dev. PostgreSQL connection string                                    |
 | `JWT_SECRET`       | Required. Long and random; never reuse the example value                              |
 | `FRONTEND_URL`     | Required in production (CORS origin)                                                  |
 | `TRUST_PROXY`      | Required in production behind a reverse proxy; `true` and `*` are rejected            |

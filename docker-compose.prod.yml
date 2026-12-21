@@ -1,19 +1,23 @@
 # DRAFT - NOT PRODUCTION READY. Used later when hosting.
 # Missing before go-live: frontend static hosting + reverse proxy/TLS (nginx or Caddy, to be added
-# at hosting time), production admin bootstrap (no seeded admin1234 accounts), storage service
+# at hosting time), applying the Prisma migrations on deploy (`prisma migrate deploy`), production admin bootstrap (no seeded admin1234 accounts), storage service
 # (garage, see docker-compose.yml) and backup job.
-#   cp docker/env.example .env   (then set JWT_SECRET)
+#   cp docker/env.example .env   (then set JWT_SECRET and POSTGRES_PASSWORD)
 #   docker compose -f docker-compose.prod.yml up -d --build
 name: sb-app-prod
 
 services:
-  mongo:
-    image: mongo:7.0
+  postgres:
+    image: postgres:16-alpine
     restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-sbapp}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (copy docker/env.example)}
+      POSTGRES_DB: ${DB_NAME:-sbapp}
     volumes:
-      - mongo-data:/data/db
+      - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -23,7 +27,18 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    command:
+      [
+        "redis-server",
+        "--save",
+        "",
+        "--appendonly",
+        "no",
+        "--maxmemory",
+        "128mb",
+        "--maxmemory-policy",
+        "noeviction",
+      ]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -37,14 +52,14 @@ services:
       dockerfile: backend/Dockerfile
     restart: unless-stopped
     depends_on:
-      mongo:
+      postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
     environment:
       NODE_ENV: production
       PORT: 5000
-      MONGODB_URI: mongodb://mongo:27017/${DB_NAME:-ieee_finance}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-sbapp}:${POSTGRES_PASSWORD}@postgres:5432/${DB_NAME:-sbapp}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (copy docker/env.example)}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-8h}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
@@ -57,4 +72,4 @@ services:
       - ./backups:/app/backups
 
 volumes:
-  mongo-data:
+  postgres-data:

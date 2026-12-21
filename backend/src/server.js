@@ -65,7 +65,6 @@ function startServer() {
   const cors = require("cors");
   const helmet = require("helmet");
   const compression = require("compression");
-  const mongoSanitize = require("express-mongo-sanitize");
   const hpp = require("hpp");
   const { connectDB, disconnectDB, getPrisma } = require("./config/prisma");
   const routes = require("./routes");
@@ -128,11 +127,10 @@ function startServer() {
   app.use(express.json({ limit: "10mb" }));
   app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 
-  // Strip any query/body keys starting with "$" or containing "." to block
-  // NoSQL operator injection (e.g. ?societyId[$ne]=1), then drop duplicate
-  // query params (HTTP parameter pollution) so a repeated ?limit=1&limit=2
-  // can't be used to smuggle arrays into code that expects a scalar.
-  app.use(mongoSanitize());
+  // Drop duplicate query params (HTTP parameter pollution) so a repeated
+  // ?limit=1&limit=2 can't be used to smuggle arrays into code that expects a
+  // scalar. Object-shaped values (?societyId[$ne]=1) are rejected by the
+  // handlers' typeof checks before they can reach a Prisma where clause.
   app.use(hpp());
 
   // Request logging in development

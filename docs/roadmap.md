@@ -42,7 +42,6 @@ Skip: time tracking, billing, sprints (unused sprint code should be removed).
 - Email invitations and password reset (needs the branch email account).
 - Two-step verification for super admin and advisors.
 - Audit log screen for role and document changes.
-- Upgrade to Mongoose 9 to clear the remaining critical advisories.
 
 **Reliability**
 

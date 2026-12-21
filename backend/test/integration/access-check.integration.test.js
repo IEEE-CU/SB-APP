@@ -158,7 +158,7 @@ before(async () => {
       201,
       "could not register the legacy admin",
     );
-    // (In the MongoDB era this account also carried a legacy `role: "ADMIN"` field to prove
+    // (In the Mongo era this account also carried a legacy `role: "ADMIN"` field to prove
     // it granted nothing. The users table has no such column any more, so the account is
     // simply one with no appointment at all.)
     const loginLegacy = await target.api("/auth/login", {

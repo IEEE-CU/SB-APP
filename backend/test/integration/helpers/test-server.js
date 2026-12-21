@@ -9,9 +9,8 @@
  *   harness.info.fixtures           // identifiers (no credentials)
  *   await harness.stop();           // graceful, ordered shutdown
  *
- * The launcher refuses to start if MONGODB_URI is present, so the caller's
- * environment is passed through unchanged apart from two TLS/loader settings
- * that are dropped for the launcher process only.
+ * The caller's environment is passed through unchanged apart from two
+ * TLS/loader settings that are dropped for the launcher process only.
  */
 
 const fs = require("fs");
@@ -73,7 +72,9 @@ async function startHarness({ timeoutMs = 120_000, maxSeconds = 300 } = {}) {
     }
     if (Date.now() > deadline) {
       child.kill();
-      throw new Error(`integration harness not ready within ${timeoutMs} ms:\n${output}`);
+      throw new Error(
+        `integration harness not ready within ${timeoutMs} ms:\n${output}`,
+      );
     }
     await sleep(100);
   }

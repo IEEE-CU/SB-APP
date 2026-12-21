@@ -3,7 +3,7 @@
 const bcrypt = require("bcryptjs");
 const { prisma } = require("../config/prisma");
 
-// Same cost the Mongoose pre-save hook used.
+// Same bcrypt cost the earlier save hook used.
 const BCRYPT_ROUNDS = 12;
 
 const hashPassword = (plain) => bcrypt.hash(plain, BCRYPT_ROUNDS);

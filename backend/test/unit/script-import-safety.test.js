@@ -8,7 +8,7 @@
 //   - src/scripts/testConnection.js, src/scripts/runWithMemoryDb.js, scripts/start-dev-server.js,
 //     scripts/start-test-server.js, backend/scripts/verify-rbac-matrix.js: ran on import;
 //   - scripts/verify-rbac-matrix.js (root, since removed): ran on import and, with --baseUrl, connected to
-//     MONGODB_URI or a DEFAULT local database (mongodb://127.0.0.1:27017/ieee_finance_pro) and
+//     the configured database (or a default local one) and
 //     created test users with a known password and role assignments there.
 //
 // Every child process below runs with a preload that REPLACES the pg Pool/Client connect and

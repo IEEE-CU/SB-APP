@@ -68,7 +68,6 @@ const runSpec = (spec, env) =>
     const env = { ...process.env };
     delete env.NODE_OPTIONS;
     delete env.NODE_TLS_REJECT_UNAUTHORIZED;
-    delete env.MONGODB_URI;
     env.TEST_BASE_URL = harness.info.baseUrl;
     env.TEST_READY_FILE = harness.readyFile;
 
