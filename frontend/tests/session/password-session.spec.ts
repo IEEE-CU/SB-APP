@@ -1,5 +1,5 @@
 // Browser verification of the password-change session flow (AUD-007B), run against the isolated
-// backend harness (in-memory MongoDB, loopback only) through the real frontend.
+// backend harness (disposable PostgreSQL database, loopback only) through the real frontend.
 //
 // Covered, in a real Chromium:
 //   1. a successful self-service change stores the replacement token;
@@ -81,24 +81,21 @@ async function disposableAdmin(label: string) {
   expect(created.status).toBe(201);
   const id: string = body.data.user.id;
   const adminId = await fixtureTokenUserId();
-  await withDatabase(target, async (db: any, ObjectId: any) => {
-    const role = await db
-      .collection("roles")
-      .findOne({ name: "sb_branch_counselor" });
-    await db
-      .collection("users")
-      .updateOne({ _id: new ObjectId(id) }, { $set: { role: "ADMIN" } });
-    await db.collection("appointments").insertOne({
-      user: new ObjectId(id),
-      role: role._id,
-      society: null,
-      status: "approved",
-      termStart: new Date(),
-      termEnd: null,
-      proposedBy: new ObjectId(adminId),
-      approvedBy: new ObjectId(adminId),
-      createdAt: new Date(),
-      updatedAt: new Date(),
+  await withDatabase(target, async (prisma: any) => {
+    const role = await prisma.role.findUnique({
+      where: { name: "sb_branch_counselor" },
+    });
+    await prisma.appointment.create({
+      data: {
+        userId: id,
+        roleId: role.id,
+        societyId: null,
+        status: "approved",
+        termStart: new Date(),
+        termEnd: null,
+        proposedById: adminId,
+        approvedById: adminId,
+      },
     });
   });
   return { id, email, token: body.data.token as string };

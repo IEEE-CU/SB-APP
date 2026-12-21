@@ -13,19 +13,17 @@ const { withDatabase } = createRequire(import.meta.url)(
 
 test.beforeAll(async () => {
   // The harness catalogue lacks roles_access permissions, so the administrator would get 403 on /roles.
-  await withDatabase(target, async (db: any) => {
+  await withDatabase(target, async (prisma: any) => {
     for (const action of ["view", "create", "edit", "delete"]) {
-      await db.collection("permissions").updateOne(
-        { key: `roles_access:${action}` },
-        {
-          $setOnInsert: {
-            module: "roles_access",
-            action,
-            key: `roles_access:${action}`,
-          },
+      await prisma.permission.upsert({
+        where: { key: `roles_access:${action}` },
+        update: {},
+        create: {
+          module: "roles_access",
+          action,
+          key: `roles_access:${action}`,
         },
-        { upsert: true },
-      );
+      });
     }
   });
 });

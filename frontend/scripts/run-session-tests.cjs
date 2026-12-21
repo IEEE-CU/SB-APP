@@ -2,7 +2,7 @@
 "use strict";
 
 /**
- * Runs the Playwright session specs, ONE SPEC FILE PER FRESH ISOLATED HARNESS (in-memory MongoDB
+ * Runs the Playwright session specs, ONE SPEC FILE PER FRESH ISOLATED HARNESS (disposable PostgreSQL database
  * backend on 127.0.0.1:5057; the frontend dev server on 5174 is started by Playwright's own
  * webServer config). One spec per harness because all browser traffic from one address shares the
  * backend's general rate limit (300 requests / 15 minutes); the limit is never relaxed.
@@ -21,7 +21,17 @@ const path = require("path");
 const { spawn } = require("child_process");
 
 const frontendRoot = path.resolve(__dirname, "..");
-const { startHarness } = require(path.join(frontendRoot, "..", "backend", "test", "integration", "helpers", "test-server.js"));
+const { startHarness } = require(
+  path.join(
+    frontendRoot,
+    "..",
+    "backend",
+    "test",
+    "integration",
+    "helpers",
+    "test-server.js",
+  ),
+);
 
 const sessionDir = path.join(frontendRoot, "tests", "session");
 const specs = process.argv.slice(2).length
@@ -36,7 +46,15 @@ const runSpec = (spec, env) =>
   new Promise((resolve) => {
     const child = spawn(
       "npx",
-      ["playwright", "test", "-c", "playwright.session.config.ts", spec, "--trace", "retain-on-failure"],
+      [
+        "playwright",
+        "test",
+        "-c",
+        "playwright.session.config.ts",
+        spec,
+        "--trace",
+        "retain-on-failure",
+      ],
       { cwd: frontendRoot, env, stdio: "inherit", shell: true },
     );
     child.on("exit", (code) => resolve(code));
@@ -58,12 +76,19 @@ const runSpec = (spec, env) =>
     const stopped = await harness.stop();
     const ok = code === 0 && stopped.exitCode === 0 && stopped.readyFileRemoved;
     results.push({ spec, ok, code, harnessExit: stopped.exitCode });
-    console.log(`[session] ${spec}: playwright exit=${code}; harness exit=${stopped.exitCode}; ready file removed=${stopped.readyFileRemoved}`);
+    console.log(
+      `[session] ${spec}: playwright exit=${code}; harness exit=${stopped.exitCode}; ready file removed=${stopped.readyFileRemoved}`,
+    );
   }
 
   const failed = results.filter((r) => !r.ok);
-  console.log(`\n[session] ${results.length - failed.length}/${results.length} specs passed`);
-  for (const r of failed) console.log(`[session] FAILED: ${r.spec} (playwright exit=${r.code}, harness exit=${r.harnessExit})`);
+  console.log(
+    `\n[session] ${results.length - failed.length}/${results.length} specs passed`,
+  );
+  for (const r of failed)
+    console.log(
+      `[session] FAILED: ${r.spec} (playwright exit=${r.code}, harness exit=${r.harnessExit})`,
+    );
   process.exit(failed.length === 0 ? 0 : 1);
 })().catch((error) => {
   console.error("[session] ERROR", error.message);

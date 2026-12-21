@@ -1,5 +1,5 @@
 // Shared helpers for the browser session specs. Everything runs against the isolated backend
-// harness (loopback 127.0.0.1:5057, in-memory MongoDB); requireHarnessTarget() refuses to run
+// harness (loopback 127.0.0.1:5057, disposable PostgreSQL database); requireHarnessTarget() refuses to run
 // without it.
 import { expect, type Page, type WebSocket } from "@playwright/test";
 import { createRequire } from "node:module";
@@ -69,24 +69,22 @@ export async function disposableAdmin(label: string) {
   const body = await created.json();
   expect(created.status).toBe(201);
   const id: string = body.data.user.id;
-  await withDatabase(target, async (db: any, ObjectId: any) => {
-    const role = await db
-      .collection("roles")
-      .findOne({ name: "sb_branch_counselor" });
-    await db
-      .collection("users")
-      .updateOne({ _id: new ObjectId(id) }, { $set: { role: "ADMIN" } });
-    await db.collection("appointments").insertOne({
-      user: new ObjectId(id),
-      role: role._id,
-      society: null,
-      status: "approved",
-      termStart: new Date(),
-      termEnd: null,
-      proposedBy: new ObjectId(target.ready.fixtures.users.admin.id),
-      approvedBy: new ObjectId(target.ready.fixtures.users.admin.id),
-      createdAt: new Date(),
-      updatedAt: new Date(),
+  await withDatabase(target, async (prisma: any) => {
+    const role = await prisma.role.findUnique({
+      where: { name: "sb_branch_counselor" },
+    });
+    expect(role, "seeded sb_branch_counselor role").toBeTruthy();
+    await prisma.appointment.create({
+      data: {
+        userId: id,
+        roleId: role.id,
+        societyId: null,
+        status: "approved",
+        termStart: new Date(),
+        termEnd: null,
+        proposedById: target.ready.fixtures.users.admin.id,
+        approvedById: target.ready.fixtures.users.admin.id,
+      },
     });
   });
   return { id, email, token: body.data.token as string };
@@ -109,25 +107,23 @@ export async function disposableMember(
   const body = await created.json();
   expect(created.status).toBe(201);
   const id: string = body.data.user.id;
-  await withDatabase(target, async (db: any, ObjectId: any) => {
-    const role = await db.collection("roles").findOne({ name: "ieee_member" });
-    await db
-      .collection("users")
-      .updateOne(
-        { _id: new ObjectId(id) },
-        { $set: { societyId: new ObjectId(societyId) } },
-      );
-    await db.collection("appointments").insertOne({
-      user: new ObjectId(id),
-      role: role._id,
-      society: new ObjectId(societyId),
-      status: "approved",
-      termStart: new Date(),
-      termEnd: null,
-      proposedBy: new ObjectId(target.ready.fixtures.users.admin.id),
-      approvedBy: new ObjectId(target.ready.fixtures.users.admin.id),
-      createdAt: new Date(),
-      updatedAt: new Date(),
+  await withDatabase(target, async (prisma: any) => {
+    const role = await prisma.role.findUnique({
+      where: { name: "ieee_member" },
+    });
+    expect(role, "seeded ieee_member role").toBeTruthy();
+    await prisma.user.update({ where: { id }, data: { societyId } });
+    await prisma.appointment.create({
+      data: {
+        userId: id,
+        roleId: role.id,
+        societyId,
+        status: "approved",
+        termStart: new Date(),
+        termEnd: null,
+        proposedById: target.ready.fixtures.users.admin.id,
+        approvedById: target.ready.fixtures.users.admin.id,
+      },
     });
   });
   return { id, email, token: body.data.token as string };
@@ -135,15 +131,14 @@ export async function disposableMember(
 
 /** A society with no channels, for the empty-list case. */
 export async function emptySociety(label: string) {
-  return withDatabase(target, async (db: any) => {
-    const now = new Date();
-    const inserted = await db.collection("societies").insertOne({
-      name: `Empty Society ${label} ${RUN}`,
-      shortName: `E${String(RUN).slice(-6)}`,
-      createdAt: now,
-      updatedAt: now,
+  return withDatabase(target, async (prisma: any) => {
+    const created = await prisma.society.create({
+      data: {
+        name: `Empty Society ${label} ${RUN}`,
+        shortName: `E${String(RUN).slice(-6)}`,
+      },
     });
-    return String(inserted.insertedId);
+    return String(created.id);
   });
 }
 

@@ -28,19 +28,17 @@ const societyA = () => target.ready.fixtures.societies.A.id as string;
 test.beforeAll(async () => {
   // The harness catalogue has no roles_access permissions; the administrator's "everything" is
   // derived from the catalogue, so add the ones the admin pages need.
-  await withDatabase(target, async (db: any) => {
+  await withDatabase(target, async (prisma: any) => {
     for (const action of ["view", "create", "edit", "delete"]) {
-      await db.collection("permissions").updateOne(
-        { key: `roles_access:${action}` },
-        {
-          $setOnInsert: {
-            module: "roles_access",
-            action,
-            key: `roles_access:${action}`,
-          },
+      await prisma.permission.upsert({
+        where: { key: `roles_access:${action}` },
+        update: {},
+        create: {
+          module: "roles_access",
+          action,
+          key: `roles_access:${action}`,
         },
-        { upsert: true },
-      );
+      });
     }
   });
 });

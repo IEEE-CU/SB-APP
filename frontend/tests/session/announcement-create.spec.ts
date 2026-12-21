@@ -28,8 +28,8 @@ const { withDatabase } = nodeRequire(
 const stamp = (label: string) =>
   `ann-${label}-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 const storedByTitle = (title: string) =>
-  withDatabase(target, (db: any) =>
-    db.collection("announcements").find({ title }).toArray(),
+  withDatabase(target, (prisma: any) =>
+    prisma.announcement.findMany({ where: { title } }),
   );
 
 async function fillAndPublish(
@@ -112,7 +112,7 @@ test.describe("announcement creation", () => {
       const [doc] = await storedByTitle(title);
       expect(doc.targetAudience).toBe(c.value);
       expect(String(doc.societyId ?? "")).toBe(c.societyId ?? "");
-      expect(String(doc.createdBy)).toBe(admin.id);
+      expect(String(doc.createdById)).toBe(admin.id);
     }
 
     const posts = apiLog.requests.filter(
@@ -149,7 +149,7 @@ test.describe("announcement creation", () => {
     const [doc] = await storedByTitle(title);
     expect(doc.targetAudience).toBe("SOCIETY");
     expect(String(doc.societyId)).toBe(societyA);
-    expect(String(doc.createdBy)).toBe(target.ready.fixtures.users.chairA.id);
+    expect(String(doc.createdById)).toBe(target.ready.fixtures.users.chairA.id);
 
     const post = apiLog.requests.find(
       (r) => r.method === "POST" && r.path === "/api/v1/announcements",

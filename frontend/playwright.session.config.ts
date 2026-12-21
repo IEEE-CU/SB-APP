@@ -1,10 +1,10 @@
-import { defineConfig } from '@playwright/test';
+import { defineConfig } from "@playwright/test";
 
 // Browser tests for the session flow (AUD-007B/C). Deliberately separate from tests/e2e.spec.ts,
 // which expects a live backend on localhost:5000.
 //
 // These tests need the ISOLATED backend harness (backend/test/integration/helpers/test-server.js,
-// loopback 127.0.0.1:5057, in-memory MongoDB) to be running, with TEST_BASE_URL and
+// loopback 127.0.0.1:5057, disposable PostgreSQL database) to be running, with TEST_BASE_URL and
 // TEST_READY_FILE set in the environment. The spec refuses to run otherwise. The frontend dev
 // server is started here on its own port and pointed at the harness.
 //
@@ -20,28 +20,30 @@ import { defineConfig } from '@playwright/test';
 const PORT = 5174; // one of the origins the backend's CORS allow-list already contains
 
 export default defineConfig({
-  testDir: './tests/session',
-  testMatch: '**/*.spec.ts',
+  testDir: "./tests/session",
+  testMatch: "**/*.spec.ts",
   fullyParallel: false,
   workers: 1,
   retries: 0,
   timeout: 90_000,
-  reporter: [['list']],
-  outputDir: './test-results/session',
+  reporter: [["list"]],
+  outputDir: "./test-results/session",
   use: {
     baseURL: `http://localhost:${PORT}`,
-    browserName: 'chromium',
+    browserName: "chromium",
     headless: true,
-    trace: 'off',
+    trace: "off",
     // Optional: use an already-installed Chromium (full path to chrome.exe / chrome) instead of
     // the revision this Playwright version would download. Unset = Playwright's own browser.
-    launchOptions: { executablePath: process.env.PW_CHROMIUM_PATH || undefined },
+    launchOptions: {
+      executablePath: process.env.PW_CHROMIUM_PATH || undefined,
+    },
   },
   webServer: {
     command: `npm run dev -- --port ${PORT} --strictPort --host localhost`,
     url: `http://localhost:${PORT}`,
     reuseExistingServer: false,
     timeout: 120_000,
-    env: { VITE_API_BASE_URL: 'http://127.0.0.1:5057/api/v1' },
+    env: { VITE_API_BASE_URL: "http://127.0.0.1:5057/api/v1" },
   },
 });
