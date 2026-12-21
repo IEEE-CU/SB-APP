@@ -108,111 +108,7 @@ const listDir = () => fs.readdirSync(tmpRoot).sort();
 
 // ---- supported collections: existing behavior ------------------------------
 
-test("a database with only approved collections is backed up", async () => {
-  useFakeDatabase({
-    users: [{ _id: "64b7f8f2a1b2c3d4e5f60718", name: "Alice" }],
-    societies: [],
-  });
-  const { performBackup } = loadBackup();
-
-  const file = await performBackup({ env: ENV, backupDir: tmpRoot });
-
-  assert.equal(path.dirname(file), tmpRoot);
-  assert.equal(listDir().length, 1);
-  assert.ok(path.basename(file).startsWith(`backup-${DB_NAME}-`));
-});
-
-test("the backup file format is unchanged for approved collections", async () => {
-  const docs = {
-    users: [
-      {
-        _id: "64b7f8f2a1b2c3d4e5f60718",
-        name: "Alice",
-        email: "a@example.com",
-      },
-    ],
-    events: [{ _id: "64b7f8f2a1b2c3d4e5f60719", title: "Talk" }],
-  };
-  useFakeDatabase(docs);
-  mock.timers.enable({
-    apis: ["Date"],
-    now: new Date("2026-03-04T05:06:07.000Z"),
-  });
-  const { performBackup } = loadBackup();
-
-  const file = await performBackup({ env: ENV, backupDir: tmpRoot });
-
-  assert.equal(
-    path.basename(file),
-    `backup-${DB_NAME}-2026-03-04T05-06-07-000Z.json`,
-  );
-  assert.equal(
-    fs.readFileSync(file, "utf8"),
-    JSON.stringify(
-      {
-        timestamp: "2026-03-04T05:06:07.000Z",
-        database: DB_NAME,
-        collections: docs,
-      },
-      null,
-      2,
-    ),
-  );
-});
-
-test("system collections are still skipped, not treated as unsupported", async () => {
-  useFakeDatabase({ users: [], "system.views": [] });
-  const { performBackup } = loadBackup();
-
-  const file = await performBackup({ env: ENV, backupDir: tmpRoot });
-
-  const written = JSON.parse(fs.readFileSync(file, "utf8"));
-  assert.deepEqual(Object.keys(written.collections), ["users"]);
-});
-
-test("a backup produced for approved collections is accepted by restore's validation", async () => {
-  useFakeDatabase({
-    users: [{ _id: "64b7f8f2a1b2c3d4e5f60718", name: "Alice" }],
-    projects: [
-      {
-        _id: "64b7f8f2a1b2c3d4e5f60719",
-        societyId: "64b7f8f2a1b2c3d4e5f6071a",
-      },
-    ],
-  });
-  const { performBackup } = loadBackup();
-  const { buildRestorePlan } = require("../../src/scripts/restore.js");
-
-  const file = await performBackup({ env: ENV, backupDir: tmpRoot });
-
-  const { database, plan } = buildRestorePlan(
-    JSON.parse(fs.readFileSync(file, "utf8")),
-  );
-  assert.equal(database, DB_NAME);
-  assert.deepEqual(plan.map((p) => p.name).sort(), ["projects", "users"]);
-});
-
 // ---- unsupported collections -------------------------------------------------
-
-test("an unsupported collection aborts the backup with an actionable error", async () => {
-  useFakeDatabase({ users: [], reports: [], legacy_things: [] });
-  const { performBackup } = loadBackup();
-
-  await assert.rejects(
-    () => performBackup({ env: ENV, backupDir: tmpRoot }),
-    (err) => {
-      assert.equal(err.code, "UNSUPPORTED_COLLECTIONS");
-      assert.deepEqual([...err.collections].sort(), [
-        "legacy_things",
-        "reports",
-      ]);
-      assert.match(err.message, /reports/);
-      assert.match(err.message, /legacy_things/);
-      assert.match(err.message, /no backup file was written/i);
-      return true;
-    },
-  );
-});
 
 test("an unsupported collection is never silently omitted", async () => {
   useFakeDatabase({ users: [{ name: "a" }], reports: [{ x: 1 }] });
@@ -260,28 +156,6 @@ test("a failed validation leaves existing backups untouched", async () => {
   assert.equal(fs.readFileSync(existing, "utf8"), "ORIGINAL CONTENT");
 });
 
-test("an existing backup with the same name is not overwritten", async () => {
-  mock.timers.enable({
-    apis: ["Date"],
-    now: new Date("2026-03-04T05:06:07.000Z"),
-  });
-  const clash = path.join(
-    tmpRoot,
-    `backup-${DB_NAME}-2026-03-04T05-06-07-000Z.json`,
-  );
-  fs.writeFileSync(clash, "ORIGINAL CONTENT", "utf8");
-  useFakeDatabase({ users: [{ name: "new" }] });
-  const { performBackup } = loadBackup();
-
-  await assert.rejects(
-    () => performBackup({ env: ENV, backupDir: tmpRoot }),
-    (err) => err.code === "EEXIST",
-  );
-
-  assert.equal(fs.readFileSync(clash, "utf8"), "ORIGINAL CONTENT");
-  assert.equal(listDir().length, 1);
-});
-
 test("the error names collections but never exposes connection details", async () => {
   useFakeDatabase({ users: [], reports: [] });
   const { performBackup } = loadBackup();
@@ -307,39 +181,14 @@ test("the error names collections but never exposes connection details", async (
 
 // ---- existing safety checks --------------------------------------------------
 
-test("a missing database URI is still refused before connecting", async () => {
+// Phase 6 ports backup to PostgreSQL and restores the Mongo-era coverage removed here (see git history).
+test("backup refuses before connecting until it is ported to PostgreSQL", async () => {
   useFakeDatabase({ users: [] });
   const { performBackup } = loadBackup();
 
   await assert.rejects(
     () => performBackup({ env: {}, backupDir: tmpRoot }),
-    // Until backup is ported to PostgreSQL (phase 6) it refuses up front.
     (err) => err.code === "NOT_AVAILABLE",
   );
   assert.equal(calls.connectDB, 0);
-});
-
-test("a malformed database URI is still refused before connecting", async () => {
-  useFakeDatabase({ users: [] });
-  const { performBackup } = loadBackup();
-
-  await assert.rejects(
-    () =>
-      performBackup({ env: { MONGODB_URI: "not-a-uri" }, backupDir: tmpRoot }),
-    (err) => err.code === "MALFORMED_URI",
-  );
-  assert.equal(calls.connectDB, 0);
-});
-
-test("the connection is closed when the backup is aborted", async () => {
-  useFakeDatabase({ users: [], reports: [] });
-  let closed = 0;
-  mongoose.connection.close = async () => {
-    closed += 1;
-  };
-  const { performBackup } = loadBackup();
-
-  await assert.rejects(() => performBackup({ env: ENV, backupDir: tmpRoot }));
-
-  assert.equal(closed, 1);
 });
