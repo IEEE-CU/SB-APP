@@ -37,7 +37,7 @@ const session = createSession(target);
 const { users, societies } = target.ready.fixtures;
 
 const RUN = Date.now();
-const MISSING_SOCIETY = "64b7f8f2a1b2c3d4e5f6ffff";
+const MISSING_SOCIETY = "5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5f5f";
 const NO_PERMISSION_EMAIL = `importer-no-permission-${RUN}@integration.test`;
 
 let noPermission; // { id, token }: society A, role granting nothing
@@ -72,16 +72,14 @@ async function asToken(account, societyId, kind, body) {
 }
 
 const tasksTitled = (title) =>
-  withDatabase(target, (db) =>
-    db.collection("tasks").find({ title }).toArray(),
-  );
+  withDatabase(target, (prisma) => prisma.task.findMany({ where: { title } }));
 const channelsNamed = (name) =>
-  withDatabase(target, (db) =>
-    db.collection("channels").find({ name }).toArray(),
+  withDatabase(target, (prisma) =>
+    prisma.channel.findMany({ where: { name } }),
   );
 const messagesBodied = (body) =>
-  withDatabase(target, (db) =>
-    db.collection("messages").find({ body }).toArray(),
+  withDatabase(target, (prisma) =>
+    prisma.message.findMany({ where: { body } }),
   );
 
 /** A Todoist payload and a Slack payload that carry a unique marker. */
@@ -96,8 +94,7 @@ const slackPayload = (name, extra = {}) => ({
 });
 
 before(async () => {
-  await withDatabase(target, async (db, ObjectId) => {
-    const now = new Date();
+  await withDatabase(target, async (prisma) => {
     const register = await target.registerAccount({
       name: "Disposable No Permission",
       email: NO_PERMISSION_EMAIL,
@@ -111,39 +108,31 @@ before(async () => {
     );
     const id = registered.data.user.id;
 
-    await db
-      .collection("users")
-      .updateOne(
-        { _id: new ObjectId(id) },
-        { $set: { societyId: new ObjectId(societies.A.id) } },
-      );
-    const role = await db.collection("roles").findOneAndUpdate(
-      { name: "it_no_hub_permission" },
-      {
-        $setOnInsert: {
-          name: "it_no_hub_permission",
-          displayName: "Integration role without permissions",
-          level: "member",
-          scope: "society",
-          description: "Integration test role",
-          isSystemRole: false,
-          createdAt: now,
-          updatedAt: now,
-        },
+    await prisma.user.update({
+      where: { id },
+      data: { societyId: societies.A.id },
+    });
+    const role = await prisma.role.upsert({
+      where: { name: "it_no_hub_permission" },
+      update: {},
+      create: {
+        name: "it_no_hub_permission",
+        displayName: "Integration role without permissions",
+        level: "member",
+        scope: "society",
+        description: "Integration test role",
+        isSystemRole: false,
       },
-      { upsert: true, returnDocument: "after" },
-    );
-    await db.collection("appointments").insertOne({
-      user: new ObjectId(id),
-      role: role._id,
-      society: new ObjectId(societies.A.id),
-      status: "approved",
-      termStart: now,
-      termEnd: null,
-      proposedBy: new ObjectId(users.admin.id),
-      approvedBy: new ObjectId(users.admin.id),
-      createdAt: now,
-      updatedAt: now,
+    });
+    await prisma.appointment.create({
+      data: {
+        userId: id,
+        roleId: role.id,
+        societyId: societies.A.id,
+        status: "approved",
+        proposedById: users.admin.id,
+        approvedById: users.admin.id,
+      },
     });
 
     const login = await target.api("/auth/login", {
@@ -162,10 +151,8 @@ before(async () => {
 
 after(async () => {
   if (!noPermission) return;
-  await withDatabase(target, (db, ObjectId) =>
-    db
-      .collection("appointments")
-      .deleteOne({ user: new ObjectId(noPermission.id) }),
+  await withDatabase(target, (prisma) =>
+    prisma.appointment.deleteMany({ where: { userId: noPermission.id } }),
   );
   await deleteDisposableUser(target, noPermission.id, NO_PERMISSION_EMAIL);
 });
@@ -510,7 +497,7 @@ describe("Slack import: valid payloads (schema mapping)", () => {
       assert.equal(stored[0].plainText, body, label);
       assert.equal(String(stored[0].authorId), users.chairA.id, label);
       assert.equal(String(stored[0].societyId), societies.A.id, label);
-      assert.equal(String(stored[0].channelId), String(channels[0]._id), label);
+      assert.equal(String(stored[0].channelId), channels[0].id, label);
       assert.equal(stored[0].parentMessageId, null, label);
     }
   });
@@ -550,7 +537,7 @@ describe("Slack import: valid payloads (schema mapping)", () => {
     const channels = await channelsNamed(name);
     assert.equal(channels.length, 1);
     const [stored] = await messagesBodied(later);
-    assert.equal(String(stored.channelId), String(channels[0]._id));
+    assert.equal(String(stored.channelId), channels[0].id);
   });
 
   test("a mixed-case channel name is stored lowercase and re-importing it is not a duplicate error", async () => {

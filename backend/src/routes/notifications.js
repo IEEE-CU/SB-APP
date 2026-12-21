@@ -1,61 +1,68 @@
-const express = require('express');
+const express = require("express");
 const router = express.Router();
-const { authenticate } = require('../middleware/auth');
-const Notification = require('../models/Notification');
+const { prisma } = require("../config/prisma");
+const { toApi } = require("../db/serialize");
+const { isValidId } = require("../db/ids");
+const { authenticate } = require("../middleware/auth");
 
 // GET /api/v1/notifications
-router.get('/', authenticate, async (req, res, next) => {
+router.get("/", authenticate, async (req, res, next) => {
   try {
-    const userId = req.user.id || req.user._id;
-    const notifications = await Notification.find({ userId })
-      .sort({ createdAt: -1 })
-      .limit(50);
-
-    const unreadCount = await Notification.countDocuments({
-      userId,
-      isRead: false,
-    });
+    const userId = req.user.id;
+    const [notifications, unreadCount] = await Promise.all([
+      prisma.notification.findMany({
+        where: { userId },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 50,
+      }),
+      prisma.notification.count({ where: { userId, isRead: false } }),
+    ]);
 
     res.json({
       success: true,
       unreadCount,
       count: notifications.length,
-      data: notifications,
+      data: toApi(notifications),
     });
-  } catch (err) {
-    next(err);
-  }
-});
-
-// PATCH /api/v1/notifications/:id/read
-router.patch('/:id/read', authenticate, async (req, res, next) => {
-  try {
-    const userId = req.user.id || req.user._id;
-    const notification = await Notification.findOneAndUpdate(
-      { _id: req.params.id, userId },
-      { isRead: true },
-      { new: true }
-    );
-
-    if (!notification) {
-      return res
-        .status(404)
-        .json({ success: false, message: 'Notification not found' });
-    }
-
-    res.json({ success: true, data: notification });
   } catch (err) {
     next(err);
   }
 });
 
 // PATCH /api/v1/notifications/read-all
-router.patch('/read-all', authenticate, async (req, res, next) => {
+router.patch("/read-all", authenticate, async (req, res, next) => {
   try {
-    const userId = req.user.id || req.user._id;
-    await Notification.updateMany({ userId, isRead: false }, { isRead: true });
+    await prisma.notification.updateMany({
+      where: { userId: req.user.id, isRead: false },
+      data: { isRead: true },
+    });
 
-    res.json({ success: true, message: 'All notifications marked as read' });
+    res.json({ success: true, message: "All notifications marked as read" });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PATCH /api/v1/notifications/:id/read
+router.patch("/:id/read", authenticate, async (req, res, next) => {
+  try {
+    const notFound = () =>
+      res
+        .status(404)
+        .json({ success: false, message: "Notification not found" });
+    if (!isValidId(req.params.id)) return notFound();
+
+    // Own notifications only: the user id is part of the match.
+    const { count } = await prisma.notification.updateMany({
+      where: { id: req.params.id.toLowerCase(), userId: req.user.id },
+      data: { isRead: true },
+    });
+    if (count === 0) return notFound();
+
+    const notification = await prisma.notification.findUnique({
+      where: { id: req.params.id.toLowerCase() },
+    });
+    res.json({ success: true, data: toApi(notification) });
   } catch (err) {
     next(err);
   }
