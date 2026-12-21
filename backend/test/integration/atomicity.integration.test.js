@@ -406,6 +406,62 @@ describe("row locks: simultaneous writers run one after the other", () => {
   });
 });
 
+describe("finance delete: the audit entry describes the row that was removed", () => {
+  test("an edit that commits while the delete waits is what the audit records", async () => {
+    const created = await admin("POST", "/transactions", {
+      societyId: A,
+      type: "EXPENSE",
+      amount: 10,
+      category: "StaleAudit",
+      description: `stale-audit-${RUN}`,
+    });
+    assert.equal(created.status, 201, created.text.slice(0, 200));
+    const id = created.body.data.id;
+
+    let release;
+    const gate = new Promise((resolve) => (release = resolve));
+    let held;
+    const holder = withDatabase(target, (prisma) =>
+      prisma.$transaction(
+        async (tx) => {
+          await tx.$queryRawUnsafe(
+            `SELECT id FROM transactions WHERE id = $1::uuid FOR UPDATE`,
+            id,
+          );
+          await tx.transaction.update({
+            where: { id },
+            data: { amount: "77.00", category: "StaleAuditEdited" },
+          });
+          held();
+          await gate;
+        },
+        { timeout: 20000 },
+      ),
+    );
+    await new Promise((resolve) => (held = resolve));
+
+    // The delete reads the OLD row, then blocks on the row lock until the edit commits.
+    const deleting = admin("DELETE", `/transactions/${id}`);
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    release();
+    await holder;
+    const res = await deleting;
+    assert.equal(res.status, 200, res.text.slice(0, 200));
+
+    const rows = await db((p) =>
+      p.auditLog.findMany({ where: { action: "finance_transaction_deleted" } }),
+    );
+    const mine = rows.find((r) => r.details?.metadata?.transactionId === id);
+    assert.ok(mine, "the delete wrote an audit row");
+    assert.equal(
+      mine.details.metadata.amount,
+      "77",
+      "audit shows the edited amount",
+    );
+    assert.equal(mine.details.metadata.category, "StaleAuditEdited");
+  });
+});
+
 describe("societies: a term and its audit row commit together", () => {
   test("creating a society term", async () => {
     const year = `ATOM-${RUN}`;

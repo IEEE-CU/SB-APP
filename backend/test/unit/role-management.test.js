@@ -297,8 +297,9 @@ test("role-permission: only the super_admin level may edit the shared matrix", a
   for (const level of ["super_admin"]) {
     callerLevel = level;
 
-    const { res } = await updateRolePermission(rpBody());
+    const { res, error } = await updateRolePermission(rpBody());
 
+    assert.equal(error, null, level);
     assert.equal(res.statusCode, 200, level);
   }
 });
@@ -355,10 +356,11 @@ test("role-permission: an invalid access level and missing fields keep their 400
 });
 
 test("role-permission: a valid update upserts exactly the verified role and permission", async () => {
-  const { res } = await updateRolePermission(
+  const { res, error } = await updateRolePermission(
     rpBody({ accessLevel: "approval" }),
   );
 
+  assert.equal(error, null);
   assert.equal(res.statusCode, 200);
   assert.equal(upserts.length, 1);
   assert.deepEqual(upserts[0].where.roleId_permissionId, {

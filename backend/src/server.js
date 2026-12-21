@@ -243,10 +243,25 @@ function startServer() {
       `\n${signal} received (pid ${process.pid}). Closing server gracefully...`,
     );
     // Test and dev runners register cleanups (such as dropping a temporary database).
-    const runShutdownHooks = () =>
-      Promise.allSettled(
+    // Resolves true only if every hook succeeded; a failed cleanup must not exit 0.
+    const runShutdownHooks = async () => {
+      const results = await Promise.allSettled(
         (globalThis.__sbShutdownHooks || []).map((hook) => hook()),
       );
+      let ok = true;
+      for (const result of results) {
+        if (result.status === "rejected") {
+          ok = false;
+          console.error(
+            "Shutdown cleanup failed:",
+            result.reason && result.reason.message
+              ? result.reason.message
+              : result.reason,
+          );
+        }
+      }
+      return ok;
+    };
 
     // io.close() disconnects every WebSocket client and then closes the HTTP
     // server; server.close() alone would wait for upgraded connections forever.
@@ -257,14 +272,16 @@ function startServer() {
       } catch (err) {
         console.error("Error closing PostgreSQL connection:", err.message);
       }
-      await runShutdownHooks();
-      process.exit(0);
+      const hooksOk = await runShutdownHooks();
+      process.exit(hooksOk ? 0 : 1);
     });
 
     // Safety net in case something keeps the event loop alive: still run the
     // cleanups (they are idempotent) so a temporary database is not leaked.
     setTimeout(async () => {
       console.error("Graceful shutdown timed out. Forcing exit.");
+      // Independent terminal deadline: cleanup gets a bounded chance, then we exit anyway.
+      setTimeout(() => process.exit(1), 5000).unref();
       await runShutdownHooks();
       process.exit(1);
     }, 10000).unref();

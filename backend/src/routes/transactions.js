@@ -1,6 +1,7 @@
 const express = require("express");
 const { prisma } = require("../config/prisma");
 const { isValidId } = require("../db/ids");
+const { lockTransaction } = require("../db/locks");
 const {
   authenticate,
   adminOnly,
@@ -418,18 +419,22 @@ router.delete(
       // The delete and its audit entry are one database transaction, so a deleted row
       // always leaves durable evidence of who removed it.
       const deleted = await prisma.$transaction(async (tx) => {
-        const removed = await tx.transaction.deleteMany({
-          where: { id: transaction.id, approvalStatus: "PENDING" },
+        // Lock and reload: a concurrent edit may have changed the row since loadInScope,
+        // and the audit entry must describe what is actually removed.
+        await lockTransaction(tx, transaction.id);
+        const current = await tx.transaction.findUnique({
+          where: { id: transaction.id },
         });
-        if (removed.count === 0) return false;
+        if (!current || current.approvalStatus !== "PENDING") return false;
+        await tx.transaction.delete({ where: { id: current.id } });
         await audit(
           req,
           "finance_transaction_deleted",
-          transaction,
+          current,
           {
-            type: transaction.type,
-            amount: String(transaction.amount),
-            category: transaction.category,
+            type: current.type,
+            amount: String(current.amount),
+            category: current.category,
           },
           tx,
         );

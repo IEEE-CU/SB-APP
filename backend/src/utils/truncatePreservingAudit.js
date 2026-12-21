@@ -12,6 +12,12 @@
  * `tables` are trusted constants from the calling script, never request input.
  */
 async function truncatePreservingAudit(tx, tables) {
+  // Take the lock TRUNCATE needs BEFORE copying: a request that commits an audit row
+  // between the copy and the TRUNCATE would otherwise lose it. Writers wait here and
+  // then insert into the restored table.
+  await tx.$executeRawUnsafe(
+    `LOCK TABLE "audit_logs" IN ACCESS EXCLUSIVE MODE`,
+  );
   await tx.$executeRawUnsafe(
     `CREATE TEMP TABLE "_audit_keep" ON COMMIT DROP AS SELECT * FROM "audit_logs"`,
   );

@@ -287,11 +287,14 @@ async function runChild() {
     counters: { blockedHttpRequests: 0, cronSchedules: [] },
   };
 
+  // Returns true when every step succeeded. A failed drop must not look like a clean exit.
   const cleanup = async () => {
+    let allOk = true;
     const step = async (name, fn) => {
       try {
         await fn();
       } catch (error) {
+        allOk = false;
         logError(`cleanup step "${name}" failed: ${error.message}`);
       }
     };
@@ -327,13 +330,16 @@ async function runChild() {
     await step("ready-file", async () => {
       if (readyFile) fs.rmSync(readyFile, { force: true });
     });
+    return allOk;
   };
 
   // Idempotent: repeated signals reuse the same cleanup.
   const shutdown = (reason, exitCode = 0) => {
     if (!state.stopping) {
       log(`stopping (${reason})`);
-      state.stopping = cleanup().then(() => exitCode);
+      state.stopping = cleanup().then((ok) =>
+        ok && exitCode === 0 ? 0 : exitCode || 1,
+      );
     }
     return state.stopping.then((code) => {
       process.exit(code);

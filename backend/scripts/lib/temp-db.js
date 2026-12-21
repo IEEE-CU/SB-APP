@@ -8,19 +8,23 @@ const { createTestDatabase, dropTestDatabase } = require("./test-db");
 const { registerEphemeralTarget } = require("../../src/utils/dbSafety");
 
 async function startTempDatabase() {
-  const db = await createTestDatabase();
-  process.env.DATABASE_URL = db.url;
-  registerEphemeralTarget(db.url);
-
+  // Register cleanup BEFORE the clone exists: a signal during CREATE DATABASE must still
+  // drop it. createTestDatabase announces the name before it issues the CREATE.
+  let pendingName = null;
+  let creating = null;
+  let db = null;
   let stopping = null;
   const stop = () => (stopping ||= doStop());
   async function doStop() {
+    // Let an in-flight creation settle so the drop sees the finished database.
+    if (creating) await creating.catch(() => {});
     try {
       await require("../../src/config/prisma").disconnectDB();
     } catch {
       /* already closed */
     }
-    await dropTestDatabase(db.name);
+    const name = db ? db.name : pendingName;
+    if (name) await dropTestDatabase(name);
   }
 
   // Ctrl+C / kill must not leak the database. server.js owns shutdown when it is loaded:
@@ -41,6 +45,15 @@ async function startTempDatabase() {
       );
     });
   }
+  creating = createTestDatabase({ onName: (name) => (pendingName = name) });
+  try {
+    db = await creating;
+  } catch (error) {
+    await stop().catch(() => {});
+    throw error;
+  }
+  process.env.DATABASE_URL = db.url;
+  registerEphemeralTarget(db.url);
   return { ...db, stop };
 }
 
