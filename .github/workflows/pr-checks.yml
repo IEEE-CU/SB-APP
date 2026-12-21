@@ -78,6 +78,10 @@ jobs:
         if: steps.filter.outputs.backend == 'true' && hashFiles('backend/package.json') != ''
         run: npm ci
 
+      - name: Backend - Generate Prisma client
+        if: steps.filter.outputs.backend == 'true' && hashFiles('backend/package.json') != ''
+        run: npx prisma generate --schema backend/prisma/schema.prisma
+
       - name: Backend - Checks
         if: steps.filter.outputs.backend == 'true' && hashFiles('backend/package.json') != ''
         run: |
@@ -155,6 +159,10 @@ jobs:
       - name: Install backend and frontend dependencies
         if: steps.filter.outputs.changed == 'true'
         run: npm ci
+
+      - name: Generate Prisma client
+        if: steps.filter.outputs.changed == 'true'
+        run: npx prisma generate --schema backend/prisma/schema.prisma
 
       - name: Install Chromium for Playwright
         if: steps.filter.outputs.changed == 'true'
