@@ -372,8 +372,13 @@ test.describe("administrator password reset", () => {
     await expect(page).toHaveURL(/\/login/);
     expect(await sessionMarker(page)).toBeNull();
 
-    // and they can sign in again with the new password
-    await signIn(page, target1.email, NEW_PASSWORD);
+    // and they can sign in again with the new password; an administrator-set password must be
+    // replaced first, so the app sends them to the change-password page instead of the dashboard
+    await page.goto("/login");
+    await page.locator('input[type="email"]').fill(target1.email);
+    await page.locator('input[type="password"]').fill(NEW_PASSWORD);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page).toHaveURL(/\/change-password/);
     expect((await storedToken(page)) as string).toMatch(JWT_SHAPE);
   });
 });
