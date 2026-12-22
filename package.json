@@ -13,7 +13,7 @@
   ],
   "scripts": {
     "prepare": "husky",
-    "dev": "node start.js",
+    "dev": "concurrently --kill-others --names api,web --prefix-colors cyan,magenta \"npm run dev:backend\" \"npm run dev:frontend\"",
     "dev:backend": "npm run dev:temp -w backend",
     "dev:frontend": "npm run dev -w frontend",
     "start": "npm run start -w backend",
@@ -30,10 +30,11 @@
     "storage:init": "bash docker/garage/init.sh"
   },
   "devDependencies": {
+    "concurrently": "^10.1.0",
+    "effect": "3.22.6",
     "husky": "^9.0.0",
     "lint-staged": "^15.0.0",
-    "prettier": "^3.9.8",
-    "effect": "3.22.6"
+    "prettier": "^3.9.8"
   },
   "lint-staged": {
     "frontend/**/*.{js,jsx,ts,tsx}": [

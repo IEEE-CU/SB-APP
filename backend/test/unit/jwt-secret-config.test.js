@@ -115,7 +115,6 @@ test("no active script or source file falls back to a literal secret or contains
   const files = [
     ...sourceFiles(path.join(BACKEND, "src")),
     ...sourceFiles(path.join(BACKEND, "scripts")),
-    path.join(REPO, "start.js"),
   ];
   assert.ok(files.length > 20);
   const offenders = [];
