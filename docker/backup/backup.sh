@@ -26,6 +26,8 @@ run_once() {
   final="$DIR/backup-$PGDATABASE-$stamp.dump"
   part="$final.partial"
   mkdir -p "$DIR" || return 1
+  # Leftovers of a dump that was killed midway. Older than a day, so a concurrent run is never hit.
+  find "$DIR" -name 'backup-*.dump.partial' -mmin +1440 -print -delete | sed 's/^/[backup] removed stale partial /'
   if ! pg_dump --format=custom --no-owner --file="$part"; then
     log "pg_dump FAILED"; rm -f "$part"; return 1
   fi
