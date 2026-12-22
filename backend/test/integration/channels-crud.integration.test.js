@@ -234,9 +234,20 @@ describe("messages, replies and polls", () => {
     assert.equal(top.status, 201);
     assert.equal(top.body.data.body, "hello");
 
+    // A real message that lives in a different channel, so the check that
+    // fails is "parent exists but belongs elsewhere", not "parent missing".
+    const other = await makeChannel("chairA", { name: `${RUN}-msg-other` });
+    const otherMsg = await call(
+      "chairA",
+      "POST",
+      `/channels/${other.id}/messages`,
+      { content: "elsewhere" },
+    );
+    assert.equal(otherMsg.status, 201);
+
     const crossParent = await post({
       body: "reply",
-      parentId: channels.A.id,
+      parentId: otherMsg.body.data.id,
     });
     assert.equal(crossParent.status, 400);
     assert.equal(
