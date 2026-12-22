@@ -1,36 +1,58 @@
 echo "🚀 Running Husky pre-push checks..."
 
-echo "🧪 Checking for changes to run tests..."
-
-# Run diff once, capture output and exit code
-# (the command sits in the `if` so a failing diff does not abort the hook under `sh -e`)
+# Only run unit tests for a workspace when code it ships or its unit tests changed.
+# Docs, integration tests and browser specs are covered by CI (the full suite runs there).
+# If the diff cannot be computed (no origin/main, rewritten history), run everything to be safe.
 if ! DIFF_OUTPUT=$(git diff --name-only origin/main...HEAD 2>/dev/null); then
-  # If diff fails (no origin/main, or no common history after a rewrite), run all tests to be safe
   FRONTEND_CHANGED="true"
   BACKEND_CHANGED="true"
 else
-  echo "$DIFF_OUTPUT" | grep -q '^frontend/' && FRONTEND_CHANGED="true" || FRONTEND_CHANGED="false"
-  echo "$DIFF_OUTPUT" | grep -q '^backend/' && BACKEND_CHANGED="true" || BACKEND_CHANGED="false"
+  echo "$DIFF_OUTPUT" | grep -v -E '\.md$|^frontend/tests/(session|e2e)' | grep -q '^frontend/' && FRONTEND_CHANGED="true" || FRONTEND_CHANGED="false"
+  echo "$DIFF_OUTPUT" | grep -v -E '\.md$|^backend/test/integration/[^/]+\.integration\.test\.js$' | grep -q '^backend/' && BACKEND_CHANGED="true" || BACKEND_CHANGED="false"
 fi
 
+# Run both suites at the same time and show each one's output only if it fails.
+LOG_DIR=$(mktemp -d)
+# Remove the logs on any exit, including Ctrl-C or a killed hook; the exit status is kept.
+trap 'rm -rf "$LOG_DIR"' EXIT
+trap 'exit 1' INT TERM
+FRONTEND_PID=""
+BACKEND_PID=""
+
 if [ -f "frontend/package.json" ] && [ "$FRONTEND_CHANGED" = "true" ]; then
-  echo "Running frontend tests..."
-  (cd frontend && npm run test:unit) || {
-    echo "❌ Frontend tests failed! Fix them before pushing."
-    exit 1
-  }
+  echo "Running frontend unit tests..."
+  (cd frontend && npm run test:unit >"$LOG_DIR/frontend.log" 2>&1) &
+  FRONTEND_PID=$!
 else
-  echo "⏭️ Skipping frontend tests (no changes detected)."
+  echo "⏭️ Skipping frontend tests (no frontend code changes)."
 fi
 
 if [ -f "backend/package.json" ] && [ "$BACKEND_CHANGED" = "true" ]; then
-  echo "Running backend tests..."
-  (cd backend && npm run test:unit) || {
-    echo "❌ Backend tests failed! Fix them before pushing."
-    exit 1
-  }
+  echo "Running backend unit tests..."
+  (cd backend && npm run test:unit >"$LOG_DIR/backend.log" 2>&1) &
+  BACKEND_PID=$!
 else
-  echo "⏭️ Skipping backend tests (no changes detected)."
+  echo "⏭️ Skipping backend tests (no backend code changes)."
+fi
+
+FAILED=0
+if [ -n "$FRONTEND_PID" ]; then
+  wait "$FRONTEND_PID" || {
+    echo "❌ Frontend tests failed! Fix them before pushing."
+    tail -n 60 "$LOG_DIR/frontend.log"
+    FAILED=1
+  }
+fi
+if [ -n "$BACKEND_PID" ]; then
+  wait "$BACKEND_PID" || {
+    echo "❌ Backend tests failed! Fix them before pushing."
+    tail -n 60 "$LOG_DIR/backend.log"
+    FAILED=1
+  }
+fi
+
+if [ "$FAILED" -ne 0 ]; then
+  exit 1
 fi
 
 echo "✅ All pre-push checks passed!"

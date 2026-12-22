@@ -8,6 +8,15 @@ dist-ssr/
 build/
 coverage/
 
+# Test output
+lcov.info
+lcov-*.info
+pw-out/
+coverage-it/
+test-results/
+playwright-report/
+*.tsbuildinfo
+
 # Environment files
 .env
 .env.*
