@@ -131,7 +131,7 @@ test.describe("ChannelDetailPage opened directly", () => {
     // direct navigation: no Community visit first
     await page.goto("/channels/general");
     await expect
-      .poll(() => connectTokens(wire).includes(token), {
+      .poll(() => connectTokens(wire).length > 0, {
         timeout: 20_000,
         message: "the page never connected its socket",
       })
@@ -143,9 +143,8 @@ test.describe("ChannelDetailPage opened directly", () => {
       })
       .toBeGreaterThan(0);
     await expectDelivery(wire, probe, channelId, "first connection");
-    expect(new Set(connectTokens(wire)), "one socket, one token").toEqual(
-      new Set([token]),
-    );
+    // the session rides in the httpOnly cookie: the JWT is never in the handshake packet
+    expect(connectTokens(wire).includes(token)).toBe(false);
 
     // a reconnect while the page stays mounted: exactly one new join, and delivery resumes
     const connectsBefore = connectTokens(wire).length;

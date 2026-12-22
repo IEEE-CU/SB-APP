@@ -58,7 +58,9 @@ class TestSocket {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this._acks.delete(id);
-        reject(new Error(`no acknowledgement for "${event}" within ${timeoutMs} ms`));
+        reject(
+          new Error(`no acknowledgement for "${event}" within ${timeoutMs} ms`),
+        );
       }, timeoutMs);
       this._acks.set(id, { resolve, reject, timer });
       this.ws.send(`42${id}${JSON.stringify([event, payload])}`);
@@ -69,19 +71,28 @@ class TestSocket {
    * Resolves with the first matching event's first argument. Looks at events
    * already logged at index `since` or later, then waits.
    */
-  waitFor(event, predicate = () => true, timeoutMs = 3000, since = this.events.length) {
+  waitFor(
+    event,
+    predicate = () => true,
+    timeoutMs = 3000,
+    since = this.events.length,
+  ) {
     const found = this.events
       .slice(since)
       .find((e) => e.event === event && predicate(e.args[0]));
     if (found) return Promise.resolve(found.args[0]);
     if (this.closed) {
-      return Promise.reject(new Error(`socket closed while waiting for "${event}"`));
+      return Promise.reject(
+        new Error(`socket closed while waiting for "${event}"`),
+      );
     }
     return new Promise((resolve, reject) => {
       const waiter = { event, predicate, resolve, reject };
       waiter.timer = setTimeout(() => {
         this._waiters.delete(waiter);
-        reject(new Error(`timed out after ${timeoutMs} ms waiting for "${event}"`));
+        reject(
+          new Error(`timed out after ${timeoutMs} ms waiting for "${event}"`),
+        );
       }, timeoutMs);
       this._waiters.add(waiter);
     });
@@ -91,7 +102,12 @@ class TestSocket {
    * Waits `ms` and returns the matching events received in that window since
    * `since` (use for negative assertions; pair with a positive control).
    */
-  async collect(event, predicate = () => true, ms = 1000, since = this.events.length) {
+  async collect(
+    event,
+    predicate = () => true,
+    ms = 1000,
+    since = this.events.length,
+  ) {
     await new Promise((resolve) => setTimeout(resolve, ms));
     return this.events
       .slice(since)
@@ -221,13 +237,19 @@ class TestSocket {
  * @param {string} baseUrl  http://127.0.0.1:5057
  * @param {object} [opts]
  * @param {string} [opts.token]  JWT for the auth payload; omit for none
+ * @param {object} [opts.extraHeaders]  extra upgrade-request headers (Cookie, Origin)
  * @returns {Promise<{ok:true, client:TestSocket} | {ok:false, error:string}>}
  */
-function connectSocket(baseUrl, { token, timeoutMs = DEFAULT_CONNECT_TIMEOUT_MS } = {}) {
+function connectSocket(
+  baseUrl,
+  { token, extraHeaders, timeoutMs = DEFAULT_CONNECT_TIMEOUT_MS } = {},
+) {
   const url = `${baseUrl.replace(/^http/, "ws")}/socket.io/?EIO=4&transport=websocket`;
 
   return new Promise((resolve) => {
-    const ws = new WebSocket(url);
+    const ws = extraHeaders
+      ? new WebSocket(url, { headers: extraHeaders })
+      : new WebSocket(url);
     const client = new TestSocket(ws);
     let settled = false;
 
@@ -246,7 +268,11 @@ function connectSocket(baseUrl, { token, timeoutMs = DEFAULT_CONNECT_TIMEOUT_MS 
     };
 
     const timer = setTimeout(
-      () => finish({ ok: false, error: `handshake timed out after ${timeoutMs} ms` }),
+      () =>
+        finish({
+          ok: false,
+          error: `handshake timed out after ${timeoutMs} ms`,
+        }),
       timeoutMs,
     );
 
@@ -255,7 +281,9 @@ function connectSocket(baseUrl, { token, timeoutMs = DEFAULT_CONNECT_TIMEOUT_MS 
       if (!settled && typeof data === "string") {
         if (data[0] === "0") {
           // Engine.IO open -> send Socket.IO CONNECT (with auth if given).
-          ws.send(token === undefined ? "40" : `40${JSON.stringify({ token })}`);
+          ws.send(
+            token === undefined ? "40" : `40${JSON.stringify({ token })}`,
+          );
           return;
         }
         if (data.startsWith("40")) {
@@ -282,7 +310,10 @@ function connectSocket(baseUrl, { token, timeoutMs = DEFAULT_CONNECT_TIMEOUT_MS 
     });
     ws.addEventListener("close", () => {
       client._onClosed("websocket closed");
-      finish({ ok: false, error: "connection closed before the handshake completed" });
+      finish({
+        ok: false,
+        error: "connection closed before the handshake completed",
+      });
     });
     ws.addEventListener("error", () => {
       finish({ ok: false, error: "websocket error" });

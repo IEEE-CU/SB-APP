@@ -2,31 +2,22 @@ import { io, Socket } from "socket.io-client";
 
 let socket: Socket | null = null;
 
-// The credential is read from the same storage the HTTP client uses, on EVERY connection attempt
-// (including Socket.IO's own automatic reconnects) - never captured once when the socket is
-// created. So a reconnect after a password change uses the replacement token, and after logout
-// there is no token to reconnect with.
-const currentToken = (): string | null => {
-  try {
-    return localStorage.getItem("token");
-  } catch {
-    return null;
-  }
-};
-
+// The socket authenticates with the httpOnly session cookie the browser sends on the
+// handshake (withCredentials). No credential is held in script, so a reconnect after a
+// password change uses the replacement cookie, and after logout there is none.
 export function getSocket(): Socket {
   if (!socket) {
     socket = io(
+      // Same origin by default (the Vite dev proxy and Caddy both forward /socket.io), so the
+      // SameSite=Strict session cookie is sent.
       import.meta.env.VITE_API_BASE_URL?.replace("/api/v1", "") ||
-        (import.meta.env.DEV
-          ? "http://localhost:5000"
-          : window.location.origin),
+        window.location.origin,
       {
         autoConnect: false,
         reconnection: true,
         reconnectionDelay: 1000,
         reconnectionAttempts: 10,
-        auth: (callback) => callback({ token: currentToken() }),
+        withCredentials: true,
       },
     );
   }

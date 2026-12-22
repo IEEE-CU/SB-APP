@@ -3,6 +3,8 @@ const { ipKeyGenerator } = require("express-rate-limit");
 const jwt = require("jsonwebtoken");
 const { RedisStore } = require("rate-limit-redis");
 const { getRedis } = require("../config/redis");
+const { credentialFrom } = require("../utils/sessionCookie");
+const { JWT_ALGORITHM } = require("../utils/authTokens");
 
 /**
  * With REDIS_URL set, counters live in Redis so every backend instance shares them; without
@@ -32,10 +34,12 @@ function sharedStore(prefix, { failOpen }) {
  * made-up token; anything that does not verify counts as anonymous and is limited by IP.
  */
 function accountOf(req) {
-  const header = req.headers.authorization;
-  if (typeof header !== "string" || !header.startsWith("Bearer ")) return null;
+  const { token } = credentialFrom(req);
+  if (!token) return null;
   try {
-    const { id } = jwt.verify(header.slice(7), process.env.JWT_SECRET);
+    const { id } = jwt.verify(token, process.env.JWT_SECRET, {
+      algorithms: [JWT_ALGORITHM],
+    });
     return typeof id === "string" && id ? id : null;
   } catch {
     return null;
@@ -92,6 +96,56 @@ const authLimiter = rateLimit({
   },
 });
 
+const emailOf = (req) => {
+  const email = req.body && req.body.email;
+  return typeof email === "string" && email.trim()
+    ? email.trim().toLowerCase().slice(0, 254)
+    : null;
+};
+const tooMany = {
+  success: false,
+  message: "Too many attempts. Please try again in 15 minutes.",
+};
+
+/**
+ * Failed sign-ins per account AND address: 10 per 15 minutes. Keyed on the pair, so a stranger
+ * who fails on purpose against a known e-mail only locks out their own address, never the owner
+ * (who signs in from a different one).
+ */
+const loginAccountIpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  ...sharedStore("login-account-ip", { failOpen: false }),
+  keyGenerator: (req) => {
+    const email = emailOf(req);
+    const ip = ipKeyGenerator(req.ip);
+    return email ? `acct:${email}|${ip}` : `ip:${ip}`;
+  },
+  message: tooMany,
+});
+
+/**
+ * Ceiling on failed sign-ins per account across ALL addresses: 100 per 15 minutes. This stops a
+ * botnet that rotates addresses to guess one account, and is high enough that a lockout attack
+ * costs the attacker far more than the single-address limit above. Failures only.
+ */
+const loginAccountGlobalLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  ...sharedStore("login-account-all", { failOpen: false }),
+  keyGenerator: (req) => {
+    const email = emailOf(req);
+    return email ? `acct-all:${email}` : `ip:${ipKeyGenerator(req.ip)}`;
+  },
+  message: tooMany,
+});
+
 /**
  * Limiter for account registration. Unlike authLimiter it counts successful
  * requests too, since each signup costs a bcrypt hash and a DB write.
@@ -129,6 +183,8 @@ const aiLimiter = rateLimit({
 module.exports = {
   generalLimiter,
   authLimiter,
+  loginAccountIpLimiter,
+  loginAccountGlobalLimiter,
   registrationLimiter,
   aiLimiter,
 };

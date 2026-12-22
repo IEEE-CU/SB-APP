@@ -81,6 +81,10 @@ async function issueToken(routePath, body) {
       this.body = b;
       return this;
     },
+    cookie(name, value, options) {
+      this.cookies = { ...this.cookies, [name]: { value, options } };
+    },
+    clearCookie() {},
   };
   let error = null;
   await authHandler(routePath)({ body }, res, (e) => {

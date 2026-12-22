@@ -74,6 +74,10 @@ function mockRes() {
     res.body = body;
     return res;
   };
+  res.cookie = (name, value, options) => {
+    res.cookies = { ...res.cookies, [name]: { value, options } };
+  };
+  res.clearCookie = () => {};
   return res;
 }
 
@@ -192,7 +196,13 @@ test("correct credentials still produce the unchanged token contract", async () 
   });
 
   assert.equal(res.statusCode, 200);
-  assert.deepEqual(Object.keys(res.body.data).sort(), ["token", "user"]);
+  assert.deepEqual(Object.keys(res.body.data).sort(), [
+    "mustChangePassword",
+    "token",
+    "user",
+  ]);
+  assert.equal(res.cookies.sb_session.value, res.body.data.token);
+  assert.equal(res.cookies.sb_session.options.httpOnly, true);
   assert.deepEqual(Object.keys(res.body.data.user).sort(), [
     "email",
     "id",

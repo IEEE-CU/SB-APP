@@ -2,6 +2,9 @@ import React, { useRef, useEffect, useState } from "react";
 import { getSocket } from "../../lib/socket";
 import { rejoinOnConnect } from "../../lib/socketRejoin";
 
+// Each point is about 25 bytes as JSON; 150 points stays well under the server 8 KB stroke cap.
+const MAX_POINTS_PER_CHUNK = 150;
+
 interface Point {
   x: number;
   y: number;
@@ -98,13 +101,16 @@ export const CollaborativeCanvas: React.FC<CollaborativeCanvasProps> = ({
     setIsDrawing(false);
 
     if (currentStroke.current.length > 1) {
-      const stroke: Stroke = {
-        points: currentStroke.current,
-        color,
-        width,
-      };
       const socket = getSocket();
-      socket.emit("canvas:draw", { channelId, stroke });
+      // The server rejects a stroke over 8 KB, so long strokes go as chunks. Each chunk starts at
+      // the previous chunk's last point so the line stays connected.
+      const all = currentStroke.current;
+      for (let i = 0; i < all.length - 1; i += MAX_POINTS_PER_CHUNK - 1) {
+        const points = all.slice(i, i + MAX_POINTS_PER_CHUNK);
+        if (points.length < 2) break;
+        const stroke: Stroke = { points, color, width };
+        socket.emit("canvas:draw", { channelId, stroke });
+      }
     }
     currentStroke.current = [];
   };

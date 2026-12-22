@@ -12,11 +12,13 @@ const isPasswordCheck = (url?: string) =>
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || "/api/v1",
+  withCredentials: true,
 });
 
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem("token");
-  if (token) config.headers.Authorization = `Bearer ${token}`;
+  // The session cookie is attached by the browser. This header is what the server requires on
+  // cookie-authenticated writes (CSRF defence): a cross-site form cannot add it.
+  config.headers["x-requested-with"] = "sb-app";
   const unitId = useSocietyStore.getState().activeSocietyId;
   if (unitId) {
     config.headers["x-unit-id"] = unitId;
@@ -36,6 +38,14 @@ api.interceptors.response.use(
       useSocietyStore.getState().reset();
       clearQueryCache();
       window.location.href = "/login";
+    } else if (
+      err.response?.status === 403 &&
+      err.response?.data?.code === "PASSWORD_CHANGE_REQUIRED"
+    ) {
+      // An administrator reset this password: nothing works until the user chooses their own.
+      if (window.location.pathname !== "/change-password") {
+        window.location.href = "/change-password";
+      }
     } else if (
       err.response?.status === 403 &&
       err.config?.headers?.["x-unit-id"] &&

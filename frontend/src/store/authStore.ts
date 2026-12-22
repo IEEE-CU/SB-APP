@@ -10,6 +10,7 @@ import {
   scopeOf,
 } from "@/lib/queryClient";
 import { disconnectSocket, reconnectSocket } from "@/lib/socket";
+import { newSessionMarker } from "@/lib/sessionMarker";
 import { useSocietyStore } from "@/store/societyStore";
 
 interface AuthState {
@@ -20,9 +21,12 @@ interface AuthState {
   userScope: { type: string; societyId: string | null } | null;
   isAuthenticated: boolean;
   login: (email: string, password: string) => Promise<void>;
-  register: (name: string, email: string, password: string) => Promise<void>;
-  logout: () => void;
-  replaceToken: (token: string) => void;
+  /** Ends the session on the server first (cookie), then locally. Rejects if the server call fails. */
+  logout: () => Promise<void>;
+  /** Local cleanup only (no network): for a session the server already rejected. */
+  clearLocalSession: () => void;
+  /** After a password change the server issued a new session cookie: renew the marker. */
+  renewSession: () => void;
   fetchPermissions: () => Promise<void>;
   /** Internal: the actual request. Call fetchPermissions instead. */
   _loadPermissions: () => Promise<void>;
@@ -54,25 +58,22 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     useSocietyStore.getState().reset();
     clearQueryCache();
     const res = await authService.login(email, password);
-    const { token, user } = res.data.data;
+    // The server has set the httpOnly session cookie; the JWT in the body is not kept.
+    const { user } = res.data.data;
+    const token = newSessionMarker();
     localStorage.setItem("token", token);
     localStorage.setItem("user", JSON.stringify(user));
     set({ token, user: user as User, isAuthenticated: true });
     await get().fetchPermissions();
   },
 
-  register: async (name, email, password) => {
-    useSocietyStore.getState().reset();
-    clearQueryCache();
-    const res = await authService.register(name, email, password);
-    const { token, user } = res.data.data;
-    localStorage.setItem("token", token);
-    localStorage.setItem("user", JSON.stringify(user));
-    set({ token, user: user as User, isAuthenticated: true });
-    await get().fetchPermissions();
+  logout: async () => {
+    // Only the server can clear the httpOnly cookie. If that fails, keep the session so the user can retry.
+    await api.post("/auth/logout", undefined, { timeout: 8000 });
+    get().clearLocalSession();
   },
 
-  logout: () => {
+  clearLocalSession: () => {
     // End the realtime session with the user: leaving the socket open would keep the previous
     // user's rooms and let it reconnect on its own.
     disconnectSocket();
@@ -93,8 +94,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     });
   },
 
-  // The token returned by a password change (the old one is no longer accepted).
-  replaceToken: (token) => {
+  // A password change replaces the session cookie (the old one is no longer accepted).
+  renewSession: () => {
+    const token = newSessionMarker();
     localStorage.setItem("token", token);
     set({ token, isAuthenticated: true });
     reconnectSocket();
@@ -138,7 +140,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       set({ permissions: perms, userRole: role, userScope: scope });
     } catch (error: any) {
       if (error?.response?.status === 401) {
-        get().logout();
+        get().clearLocalSession();
       }
       // Keep existing permissions if fetch fails (e.g. offline) unless unauthenticated
     }

@@ -11,6 +11,8 @@ const DEV_ORIGINS = [
   "http://localhost:5173",
   "http://localhost:5174",
   "http://localhost:5175",
+  // the browser-spec harness serves the page from 127.0.0.1 (same site as its API)
+  "http://127.0.0.1:5174",
 ];
 
 /**

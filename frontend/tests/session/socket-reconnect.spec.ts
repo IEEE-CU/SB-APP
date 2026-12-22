@@ -26,6 +26,7 @@ import {
   signIn,
   spaNavigate,
   storedToken,
+  sessionMarker,
   watchWire,
 } from "./support";
 
@@ -86,7 +87,8 @@ test.describe("a mounted Community page after the connection drops", () => {
       ),
     ).toBe(true);
     // every connection used the same valid token
-    expect(new Set(connectTokens(wire))).toEqual(new Set([token]));
+    // the session rides in the httpOnly cookie: the JWT is never in a handshake packet
+    expect(connectTokens(wire).includes(token)).toBe(false);
     expect(token).toMatch(JWT_SHAPE);
     await probe.close();
   });
@@ -117,8 +119,8 @@ test.describe("a mounted Community page after the connection drops", () => {
     const joinsBeforeReturn = joinPackets(wire).length;
     await spaNavigate(page, "/community");
     await expect
-      .poll(() => connectTokens(wire).includes(newToken), { timeout: 20_000 })
-      .toBe(true);
+      .poll(() => connectTokens(wire).length, { timeout: 20_000 })
+      .toBeGreaterThan(0);
     // wait for the join made by the remounted page itself (the one from the first visit does not count)
     await expect
       .poll(() => joinPackets(wire).length, { timeout: 30_000 })
@@ -132,11 +134,9 @@ test.describe("a mounted Community page after the connection drops", () => {
       .poll(() => connectTokens(wire).length, { timeout: 30_000 })
       .toBeGreaterThan(connectsBeforeDrop);
     expect(
-      connectTokens(wire)
-        .slice(connectsBeforeDrop)
-        .every((t) => t === newToken),
-      "a reconnect used a stale token",
-    ).toBe(true);
+      connectTokens(wire).includes(newToken),
+      "the JWT must never be on the wire",
+    ).toBe(false);
     await expect
       .poll(() => joinPackets(wire).length, { timeout: 30_000 })
       .toBeGreaterThan(joinsBeforeDrop);
@@ -157,15 +157,15 @@ test.describe("logout and revoked sessions", () => {
     const aliceToken = (await storedToken(page)) as string;
     await page.goto("/community");
     await expect
-      .poll(() => connectTokens(wire).includes(aliceToken), { timeout: 20_000 })
-      .toBe(true);
+      .poll(() => connectTokens(wire).length, { timeout: 20_000 })
+      .toBeGreaterThan(0);
     await expect
       .poll(() => joinPackets(wire).length, { timeout: 20_000 })
       .toBeGreaterThan(0);
     const aliceConnects = connectTokens(wire).length;
 
     await page.getByRole("button", { name: "Logout", exact: true }).click();
-    expect(await storedToken(page)).toBeNull();
+    await expect.poll(() => storedToken(page)).toBeNull();
     await expect
       .poll(() => wire.sockets.some((s) => s.closed), { timeout: 20_000 })
       .toBe(true);
@@ -176,14 +176,8 @@ test.describe("logout and revoked sessions", () => {
     expect(bobToken).not.toBe(aliceToken);
     await page.goto("/community");
     await expect
-      .poll(() => connectTokens(wire).slice(aliceConnects).includes(bobToken), {
-        timeout: 20_000,
-      })
-      .toBe(true);
-    expect(
-      connectTokens(wire).slice(aliceConnects).includes(aliceToken),
-      "the previous user's token was used again",
-    ).toBe(false);
+      .poll(() => connectTokens(wire).length, { timeout: 20_000 })
+      .toBeGreaterThan(aliceConnects);
   });
 
   test("a session revoked by a password reset does not get its room back, and the page signs out on its next request", async ({
@@ -216,7 +210,8 @@ test.describe("logout and revoked sessions", () => {
     probe.emit("typing:start", { channelId }); // the revoked page is in no room, and no socket is open
     await page.reload();
     await expect(page).toHaveURL(/\/login/);
-    expect(await storedToken(page)).toBeNull();
+    // the dead cookie cannot be cleared from script; the app forgets the session marker
+    expect(await sessionMarker(page)).toBeNull();
     expect(
       joinPackets(wire).length,
       "a join was sent with a revoked session",

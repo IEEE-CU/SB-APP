@@ -1,0 +1,4 @@
+# Caddy (frontend/Dockerfile) runs as root inside the container so it can bind ports 80/443 and
+# write its certificate store. The compose file drops every capability except NET_BIND_SERVICE
+# and sets no-new-privileges. Moving it to a non-root user is tracked in docs/todo.md.
+DS-0002

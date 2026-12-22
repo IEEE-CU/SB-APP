@@ -267,10 +267,22 @@ export async function watchWire(page: Page): Promise<Wire> {
 }
 const packetsOf = (wire: Wire) =>
   wire.packets.flatMap((p) => p.split(String.fromCharCode(30)));
+/**
+ * One entry per Socket.IO connect packet sent. The session rides in the httpOnly cookie, so the
+ * packet carries no token (the entry is an empty string); the count is what tests rely on.
+ */
 export const connectTokens = (wire: Wire) =>
   packetsOf(wire)
-    .filter((p) => p.startsWith("40{"))
-    .map((p) => (JSON.parse(p.slice(2)) as { token: string }).token);
+    .filter((p) => /^40(\{|$)/.test(p))
+    .map((p) => {
+      try {
+        return (
+          (JSON.parse(p.slice(2) || "{}") as { token?: string }).token ?? ""
+        );
+      } catch {
+        return "";
+      }
+    });
 export const joinPackets = (wire: Wire, event = "channel:join") =>
   packetsOf(wire).filter((p) => p.startsWith(`42["${event}"`));
 
@@ -304,7 +316,15 @@ export async function signIn(page: Page, email: string, password: string) {
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/dashboard/);
 }
-export const storedToken = (page: Page) =>
+/**
+ * The real session JWT. It lives only in the httpOnly sb_session cookie (page scripts cannot read
+ * it), so tests read it from the browser context. Null when signed out.
+ */
+export const storedToken = async (page: Page) =>
+  (await page.context().cookies()).find((c) => c.name === "sb_session")
+    ?.value ?? null;
+/** The non-secret marker the app keeps in localStorage to remember that a session exists. */
+export const sessionMarker = (page: Page) =>
   page.evaluate(() => localStorage.getItem("token"));
 /** Client-side navigation: keeps the running app (and its socket) alive, unlike page.goto. */
 export async function spaNavigate(page: Page, to: string) {

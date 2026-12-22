@@ -17,7 +17,7 @@ import { defineConfig } from "@playwright/test";
 //
 // Browser: Playwright's own Chromium if installed; otherwise set PW_CHROMIUM_PATH to an
 // existing chrome executable (nothing is downloaded by these tests).
-const PORT = 5174; // one of the origins the backend's CORS allow-list already contains
+const PORT = 5174; // the runner adds this origin to the harness's FRONTEND_URL
 
 export default defineConfig({
   testDir: "./tests/session",
@@ -29,7 +29,7 @@ export default defineConfig({
   reporter: [["list"]],
   outputDir: "./test-results/session",
   use: {
-    baseURL: `http://localhost:${PORT}`,
+    baseURL: `http://127.0.0.1:${PORT}`,
     browserName: "chromium",
     headless: true,
     trace: "off",
@@ -40,10 +40,12 @@ export default defineConfig({
     },
   },
   webServer: {
-    command: `npm run dev -- --port ${PORT} --strictPort --host localhost`,
-    url: `http://localhost:${PORT}`,
+    command: `npm run dev -- --port ${PORT} --strictPort --host 127.0.0.1`,
+    url: `http://127.0.0.1:${PORT}`,
     reuseExistingServer: false,
     timeout: 120_000,
+    // Page and API share one site (127.0.0.1, ports differ), so the SameSite=Strict session
+    // cookie is sent. ("localhost" is avoided: Chromium network emulation does not drop its sockets.)
     env: { VITE_API_BASE_URL: "http://127.0.0.1:5057/api/v1" },
   },
 });

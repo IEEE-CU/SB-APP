@@ -114,7 +114,9 @@ router.post(
       // setPassword stamps passwordChangedAt in the same statement: every token issued to
       // this user before now is refused, and their live sockets are closed (only after the
       // new password is stored).
-      const user = await setPassword(target.id, newPassword);
+      const user = await setPassword(target.id, newPassword, undefined, {
+        mustChange: true,
+      });
       try {
         const io =
           req.app && typeof req.app.get === "function"
@@ -166,8 +168,23 @@ router.patch("/:id", async (req, res, next) => {
     }
 
     const { name, avatarUrl } = req.body;
+    if (
+      name !== undefined &&
+      (typeof name !== "string" || !name.trim() || name.length > 100)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Name must be 1 to 100 characters",
+      });
+    }
+    if (avatarUrl !== undefined && typeof avatarUrl !== "string") {
+      return res.status(400).json({
+        success: false,
+        message: "avatarUrl must be a string",
+      });
+    }
     const data = {};
-    if (name !== undefined) data.name = name;
+    if (name !== undefined) data.name = name.trim();
     if (avatarUrl !== undefined) data.avatarUrl = avatarUrl;
 
     const user = await prisma.user.update({
