@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Build from the repo root:  docker build -f backend/Dockerfile .
-FROM node:22-alpine AS build
+FROM node:24-alpine AS build
 ENV NODE_ENV=production
 WORKDIR /app
 # Workspace manifests first so the dependency layer is cached.

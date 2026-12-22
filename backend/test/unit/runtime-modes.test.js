@@ -134,6 +134,7 @@ function childEnv(extra) {
     JWT_SECRET: SECRET,
     DATABASE_URL: "postgresql://nobody:nothing@127.0.0.1:1/unused",
     PORT: "0",
+    FRONTEND_URL: "https://sb.example.org",
     ...extra,
   };
 }
@@ -281,6 +282,17 @@ test("valid TRUST_PROXY values start; development may omit it (trusting nothing)
       JSON.stringify(extra) + "\n" + result.output.slice(0, 300),
     );
   }
+});
+
+test("production without FRONTEND_URL refuses to start", async () => {
+  const result = await startServer({
+    NODE_ENV: "production",
+    TRUST_PROXY: "0",
+    FRONTEND_URL: "",
+  });
+
+  assert.equal(result.started, false);
+  assert.match(result.output, /FRONTEND_URL must be set in production/);
 });
 
 test("the cluster npm script that could only fail is gone", () => {
