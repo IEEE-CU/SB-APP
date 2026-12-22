@@ -53,11 +53,16 @@ async function setPassword(
   }
   // Conditional write: only if the stored hash is still the one the caller verified, so a
   // concurrent administrator reset is never overwritten. Returns null when it changed.
-  const { count } = await db.user.updateMany({
-    where: { id: userId, password: ifPasswordIs },
-    data,
-  });
-  return count === 1 ? db.user.findUnique({ where: { id: userId } }) : null;
+  // The write and the read-back share one transaction: a failed read rolls the password back,
+  // and a concurrent reset waits for the commit so the read can never return its row.
+  const run = async (tx) => {
+    const { count } = await tx.user.updateMany({
+      where: { id: userId, password: ifPasswordIs },
+      data,
+    });
+    return count === 1 ? tx.user.findUnique({ where: { id: userId } }) : null;
+  };
+  return typeof db.$transaction === "function" ? db.$transaction(run) : run(db);
 }
 
 module.exports = {

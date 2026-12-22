@@ -4,4 +4,8 @@
 // on every login and password change, and removed on logout or when the server says 401.
 export const SESSION_MARKER_KEY = "token";
 
-export const newSessionMarker = (): string => crypto.randomUUID();
+// getRandomValues works on plain-HTTP deployments too; randomUUID needs a secure context.
+export const newSessionMarker = (): string => {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+};
