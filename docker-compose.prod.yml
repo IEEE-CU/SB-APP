@@ -146,7 +146,6 @@ services:
       PGDATABASE: ${DB_NAME:-sbapp}
       BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-168}
       BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-35}
-      BACKUP_RCLONE_REMOTE: ${BACKUP_RCLONE_REMOTE:-}
     volumes:
       - backup-data:/backups
     healthcheck:

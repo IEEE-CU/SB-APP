@@ -34,15 +34,19 @@ run_once() {
   fi
   mv "$part" "$final" || return 1
   log "wrote $final ($(wc -c <"$final") bytes)"
-  find "$DIR" -name 'backup-*.dump' -mtime "+$KEEP_DAYS" -print -delete | sed 's/^/[backup] pruned /'
+  rc=0
+  if ! find "$DIR" -name 'backup-*.dump' -mtime "+$KEEP_DAYS" -print -delete >"$DIR/.pruned"; then
+    log "pruning old dumps FAILED (new dump kept)"; rc=1
+  fi
+  sed 's/^/[backup] pruned /' "$DIR/.pruned"; rm -f "$DIR/.pruned"
   if [ -n "${BACKUP_RCLONE_REMOTE:-}" ]; then
     if rclone copy "$final" "$BACKUP_RCLONE_REMOTE"; then
       log "copied to off-site remote"
     else
-      log "off-site copy FAILED (local dump kept)"; return 1
+      log "off-site copy FAILED (local dump kept)"; rc=1
     fi
   fi
-  return 0
+  return "$rc"
 }
 
 if [ "${BACKUP_ONCE:-false}" = "true" ]; then
