@@ -96,31 +96,60 @@ const authLimiter = rateLimit({
   },
 });
 
+const emailOf = (req) => {
+  const email = req.body && req.body.email;
+  return typeof email === "string" && email.trim()
+    ? email.trim().toLowerCase().slice(0, 254)
+    : null;
+};
+const tooMany = {
+  success: false,
+  message: "Too many attempts. Please try again in 15 minutes.",
+};
+
 /**
- * Per-ACCOUNT limit on failed sign-ins, on top of the per-IP authLimiter: a botnet that
- * rotates addresses still hits this ceiling for the one account it is guessing. Only failures
- * count (a correct password never uses it up). The trade-off is that someone can lock a known
- * address out for up to 15 minutes by failing on purpose; the owner can still reach the
- * account again after the window, and an administrator can reset the password.
+ * Failed sign-ins per account AND address: 10 per 15 minutes. Keyed on the pair, so a stranger
+ * who fails on purpose against a known e-mail only locks out their own address, never the owner
+ * (who signs in from a different one).
  */
-const loginAccountLimiter = rateLimit({
+const loginAccountIpLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
   standardHeaders: true,
   legacyHeaders: false,
   skipSuccessfulRequests: true,
-  ...sharedStore("login-account", { failOpen: false }),
+  ...sharedStore("login-account-ip", { failOpen: false }),
   keyGenerator: (req) => {
-    const email = req.body && req.body.email;
-    return typeof email === "string" && email.trim()
-      ? `acct:${email.trim().toLowerCase().slice(0, 254)}`
-      : `ip:${ipKeyGenerator(req.ip)}`;
+    const email = emailOf(req);
+    const ip = ipKeyGenerator(req.ip);
+    return email ? `acct:${email}|${ip}` : `ip:${ip}`;
   },
-  message: {
-    success: false,
-    message: "Too many attempts. Please try again in 15 minutes.",
-  },
+  message: tooMany,
 });
+
+/**
+ * Ceiling on failed sign-ins per account across ALL addresses: 100 per 15 minutes. This stops a
+ * botnet that rotates addresses to guess one account, and is high enough that a lockout attack
+ * costs the attacker far more than the single-address limit above. Failures only.
+ */
+const loginAccountGlobalLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  ...sharedStore("login-account-all", { failOpen: false }),
+  keyGenerator: (req) => {
+    const email = emailOf(req);
+    return email ? `acct-all:${email}` : `ip:${ipKeyGenerator(req.ip)}`;
+  },
+  message: tooMany,
+});
+
+const loginAccountLimiter = (req, res, next) =>
+  loginAccountIpLimiter(req, res, (err) =>
+    err ? next(err) : loginAccountGlobalLimiter(req, res, next),
+  );
 
 /**
  * Limiter for account registration. Unlike authLimiter it counts successful

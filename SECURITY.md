@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Do not open a public issue. Use GitHub's private reporting: Security tab, then "Report a vulnerability". Include what you found, how to reproduce it, and the affected version or commit. We aim to answer within 7 days.
+Do not open a public issue. Use GitHub's private reporting (Security tab, then "Report a vulnerability"); if that option is not shown, contact a repository admin privately instead. Include what you found, how to reproduce it, and the affected version or commit. We aim to answer within 7 days.
 
 ## How sessions work
 

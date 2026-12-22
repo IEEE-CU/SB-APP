@@ -49,9 +49,10 @@ test("Bearer wins over the cookie, and only cookies need the CSRF header", () =>
   );
 });
 
-test("the per-account login limiter locks one e-mail after 10 failures, not others", async () => {
+test("the login limiter locks one e-mail from one address after 10 failures, not others or other addresses", async () => {
   const { loginAccountLimiter } = require("../../src/middleware/rateLimiter");
   const app = express();
+  app.set("trust proxy", 1);
   app.use(express.json());
   app.post("/login", loginAccountLimiter, (req, res) =>
     res.status(req.body.ok ? 200 : 401).json({}),
@@ -59,11 +60,11 @@ test("the per-account login limiter locks one e-mail after 10 failures, not othe
   const server = http.createServer(app);
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const { port } = server.address();
-  const post = async (body) =>
+  const post = async (body, ip = "203.0.113.7") =>
     (
       await fetch(`http://127.0.0.1:${port}/login`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Forwarded-For": ip },
         body: JSON.stringify(body),
       })
     ).status;
@@ -76,6 +77,11 @@ test("the per-account login limiter locks one e-mail after 10 failures, not othe
     }
     // same account (case and spaces ignored) is now locked, even with a good password
     assert.equal(await post({ email: " victim@example.test ", ok: true }), 429);
+    // the real owner, on another address, is not locked out by the attacker
+    assert.equal(
+      await post({ email: "victim@example.test", ok: true }, "198.51.100.9"),
+      200,
+    );
     // another account is unaffected
     assert.equal(await post({ email: "other@example.test", ok: false }), 401);
   } finally {
