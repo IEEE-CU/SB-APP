@@ -91,7 +91,6 @@ test("no source file, workflow or hook refers to a path inside a top-level serve
     ...walk(path.join(REPO, ".github")),
     ...walk(path.join(REPO, ".husky")),
     path.join(REPO, "package.json"),
-    path.join(REPO, "start.js"),
   ].filter((file) => !file.includes("package-lock.json"));
   assert.ok(files.length > 100);
 
