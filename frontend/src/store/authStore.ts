@@ -21,7 +21,10 @@ interface AuthState {
   userScope: { type: string; societyId: string | null } | null;
   isAuthenticated: boolean;
   login: (email: string, password: string) => Promise<void>;
-  logout: () => void;
+  /** Ends the session on the server first (cookie), then locally. Rejects if the server call fails. */
+  logout: () => Promise<void>;
+  /** Local cleanup only (no network): for a session the server already rejected. */
+  clearLocalSession: () => void;
   /** After a password change the server issued a new session cookie: renew the marker. */
   renewSession: () => void;
   fetchPermissions: () => Promise<void>;
@@ -64,9 +67,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     await get().fetchPermissions();
   },
 
-  logout: () => {
-    // Ask the server to clear the cookie (script cannot); a failure still ends the session here.
-    void api.post("/auth/logout").catch(() => undefined);
+  logout: async () => {
+    // Only the server can clear the httpOnly cookie. If that fails, keep the session so the user can retry.
+    await api.post("/auth/logout", undefined, { timeout: 8000 });
+    get().clearLocalSession();
+  },
+
+  clearLocalSession: () => {
     // End the realtime session with the user: leaving the socket open would keep the previous
     // user's rooms and let it reconnect on its own.
     disconnectSocket();
@@ -133,7 +140,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       set({ permissions: perms, userRole: role, userScope: scope });
     } catch (error: any) {
       if (error?.response?.status === 401) {
-        get().logout();
+        get().clearLocalSession();
       }
       // Keep existing permissions if fetch fails (e.g. offline) unless unauthenticated
     }

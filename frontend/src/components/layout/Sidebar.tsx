@@ -1,3 +1,4 @@
+import toast from "react-hot-toast";
 import { NavLink, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard,
@@ -116,9 +117,13 @@ export default function Sidebar({
     return hasAccess(module, action ?? "read");
   };
 
-  const handleLogout = () => {
-    logout();
-    void navigate("/login");
+  const handleLogout = async () => {
+    try {
+      await logout();
+      void navigate("/login");
+    } catch {
+      toast.error("Could not sign out. Check your connection and try again.");
+    }
   };
 
   const linkClass = ({ isActive }: { isActive: boolean }) =>

@@ -341,7 +341,7 @@ JWT_EXPIRES_IN=8h
 Authorization: Bearer <jwt_token>
 ```
 
-`POST /auth/logout` clears the cookie. After an admin password reset the account gets `403 PASSWORD_CHANGE_REQUIRED` on everything except change-password and logout until the user sets a new password. Tokens are HS256 only; `JWT_SECRET` must be at least 32 characters.
+`POST /auth/logout` clears the cookie. After an admin password reset the account gets `403 PASSWORD_CHANGE_REQUIRED` on everything except change-password, logout, `GET /auth/me` and `GET /user/permissions` (and the socket handshake is refused) until the user sets a new password. Tokens are HS256 only; `JWT_SECRET` must be at least 32 characters.
 
 ### Role-Based Access Control (RBAC)
 

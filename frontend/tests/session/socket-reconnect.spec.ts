@@ -165,7 +165,7 @@ test.describe("logout and revoked sessions", () => {
     const aliceConnects = connectTokens(wire).length;
 
     await page.getByRole("button", { name: "Logout", exact: true }).click();
-    expect(await storedToken(page)).toBeNull();
+    await expect.poll(() => storedToken(page)).toBeNull();
     await expect
       .poll(() => wire.sockets.some((s) => s.closed), { timeout: 20_000 })
       .toBe(true);

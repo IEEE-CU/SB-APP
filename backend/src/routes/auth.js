@@ -11,6 +11,7 @@ const { signAuthToken } = require("../utils/authTokens");
 const {
   setSessionCookie,
   clearSessionCookie,
+  requireAppRequest,
 } = require("../utils/sessionCookie");
 const { disconnectUserSockets } = require("../services/presenceService");
 const {
@@ -40,6 +41,7 @@ const timingHash = bcrypt.hash("timing-equalizer-not-a-real-password", 12);
  */
 router.post(
   "/login",
+  requireAppRequest,
   authLimiter,
   loginAccountLimiter,
   async (req, res, next) => {
@@ -254,7 +256,16 @@ router.post(
 
       // Update password. The save also stamps passwordChangedAt, which ends every session
       // issued before now - including the one making this request.
-      const user = await setPassword(req.user.id, newPassword);
+      const user = await setPassword(req.user.id, newPassword, undefined, {
+        ifPasswordIs: current.password,
+      });
+      if (!user) {
+        return res.status(409).json({
+          success: false,
+          message:
+            "Your password was changed elsewhere meanwhile. Sign in again.",
+        });
+      }
 
       // Close the user's live sockets on every device; they reconnect with the new token.
       try {
@@ -289,7 +300,7 @@ router.post(
  * @desc    End the browser session (clears the cookie)
  * @access  Public (nothing to protect: it only removes the caller's own cookie)
  */
-router.post("/logout", (req, res) => {
+router.post("/logout", requireAppRequest, (req, res) => {
   clearSessionCookie(req, res);
   res.json({ success: true, message: "Signed out" });
 });

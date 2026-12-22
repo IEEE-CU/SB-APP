@@ -24,6 +24,7 @@ const authenticateSocket = async (socket, next) => {
   }
 
   let decoded;
+  let pendingPasswordChange = false;
   try {
     decoded = jwt.verify(token, process.env.JWT_SECRET, {
       algorithms: [JWT_ALGORITHM],
@@ -34,7 +35,11 @@ const authenticateSocket = async (socket, next) => {
     const user = isValidId(decoded.id)
       ? await prisma.user.findUnique({
           where: { id: decoded.id },
-          select: { id: true, passwordChangedAt: true },
+          select: {
+            id: true,
+            passwordChangedAt: true,
+            passwordMustChange: true,
+          },
         })
       : null;
     if (!user) {
@@ -43,10 +48,17 @@ const authenticateSocket = async (socket, next) => {
     if (isTokenRevoked(decoded, user)) {
       throw new Error("Session ended");
     }
+    pendingPasswordChange = user.passwordMustChange === true;
   } catch {
     // Same message for a bad token and a missing user, and for lookup
     // failures (fail closed).
     return next(new Error("Authentication error: Invalid token"));
+  }
+
+  // Same rule as REST: after an administrator reset the account may do nothing in real time
+  // until it has chosen its own password (the change replaces the session and reconnects).
+  if (pendingPasswordChange) {
+    return next(new Error("Authentication error: Password change required"));
   }
 
   socket.user = decoded;

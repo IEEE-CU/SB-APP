@@ -97,6 +97,24 @@ describe("session cookie", () => {
     assert.notEqual(res.status, 403, res.text.slice(0, 120));
   });
 
+  test("login and logout from a browser origin need the app header", async () => {
+    const origin = { Origin: "https://evil.example" };
+    const login = await call("POST", "/auth/login", {
+      headers: origin,
+      body: { email: USERS.chairA.email, password: TEST_PASSWORD },
+    });
+    assert.equal(login.status, 403);
+    assert.equal(cookieOf(login.res), undefined);
+    const logout = await call("POST", "/auth/logout", { headers: origin });
+    assert.equal(logout.status, 403);
+    assert.equal(cookieOf(logout.res), undefined);
+    const ok = await call("POST", "/auth/login", {
+      headers: { ...origin, ...CSRF },
+      body: { email: USERS.chairA.email, password: TEST_PASSWORD },
+    });
+    assert.equal(ok.status, 200);
+  });
+
   test("logout clears the cookie", async () => {
     const res = await call("POST", "/auth/logout", { headers: CSRF });
     assert.equal(res.status, 200);
@@ -166,6 +184,18 @@ describe("forced password change after an administrator reset", () => {
     assert.equal(blocked.json.code, "PASSWORD_CHANGE_REQUIRED");
     assert.equal((await call("GET", "/auth/me", { token })).status, 200);
 
+    // Real time is closed too, for the token and for the cookie.
+    const viaToken = await tracker.connect(target.baseUrl, { token });
+    assert.equal(viaToken.ok, false, "socket accepted a pending-change token");
+    const viaCookie = await tracker.connect(target.baseUrl, {
+      extraHeaders: { Cookie: `sb_session=${token}` },
+    });
+    assert.equal(
+      viaCookie.ok,
+      false,
+      "socket accepted a pending-change cookie",
+    );
+
     const changed = await call("POST", "/auth/change-password", {
       token,
       body: { currentPassword: NEW_PASSWORD, newPassword: FINAL_PASSWORD },
@@ -174,6 +204,10 @@ describe("forced password change after an administrator reset", () => {
 
     const again = await loginRaw(email, FINAL_PASSWORD);
     assert.equal(again.json.data.mustChangePassword, false);
+    const reconnect = await tracker.connect(target.baseUrl, {
+      token: again.json.data.token,
+    });
+    assert.equal(reconnect.ok, true, reconnect.error);
     assert.notEqual(
       (await call("GET", "/events", { token: again.json.data.token })).status,
       403,

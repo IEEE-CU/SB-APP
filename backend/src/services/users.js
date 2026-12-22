@@ -41,16 +41,23 @@ async function setPassword(
   userId,
   newPassword,
   db = prisma,
-  { mustChange = false } = {},
+  { mustChange = false, ifPasswordIs } = {},
 ) {
-  return db.user.update({
-    where: { id: userId },
-    data: {
-      password: await hashPassword(newPassword),
-      passwordChangedAt: new Date(),
-      passwordMustChange: mustChange,
-    },
+  const data = {
+    password: await hashPassword(newPassword),
+    passwordChangedAt: new Date(),
+    passwordMustChange: mustChange,
+  };
+  if (typeof ifPasswordIs !== "string") {
+    return db.user.update({ where: { id: userId }, data });
+  }
+  // Conditional write: only if the stored hash is still the one the caller verified, so a
+  // concurrent administrator reset is never overwritten. Returns null when it changed.
+  const { count } = await db.user.updateMany({
+    where: { id: userId, password: ifPasswordIs },
+    data,
   });
+  return count === 1 ? db.user.findUnique({ where: { id: userId } }) : null;
 }
 
 module.exports = {

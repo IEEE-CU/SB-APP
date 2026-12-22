@@ -22,7 +22,7 @@ Test against Garage: `S3_TEST_ENDPOINT=http://127.0.0.1:3900 S3_TEST_BUCKET=sb-a
 
 Services: `web` (Caddy: serves the built frontend, proxies `/api` and `/socket.io` to the backend, automatic HTTPS), `backend`, `migrate` (one-shot), `postgres`, `redis`, `backup` (weekly dumps), and optional `garage` (`--profile storage`). Only `web` publishes ports.
 
-1. Copy `docker/env.example` to `.env`, fill `JWT_SECRET`, `POSTGRES_PASSWORD`, `DATABASE_URL`, `FRONTEND_URL`.
+1. Copy `docker/env.example` to `.env`, fill `JWT_SECRET`, `POSTGRES_PASSWORD`, `REDIS_PASSWORD` (Redis refuses to start without it), `DATABASE_URL`, `FRONTEND_URL`.
 2. For HTTPS set `SITE_ADDRESS=sb.example.org` and `FRONTEND_URL=https://sb.example.org`; open ports 80 and 443; point DNS at the server. Leave `SITE_ADDRESS=:80` for plain HTTP.
 3. `docker compose -f docker-compose.prod.yml up -d --build`, then run the admin bootstrap below.
 

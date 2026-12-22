@@ -131,8 +131,7 @@ function watchWire(page: Page): Wire {
 const connectPackets = (wire: Wire) =>
   wire.packets
     .flatMap((p) => p.split("\u001e"))
-    .filter((p) => /^40(\{|$)/.test(p))
-    .map(() => "connect"); // the session rides in the httpOnly cookie, never in the packet
+    .filter((p) => /^40(\{|$)/.test(p)); // keep the payload: it must never carry a session token
 const joinPackets = (wire: Wire) =>
   wire.packets
     .flatMap((p) => p.split("\u001e"))
@@ -183,7 +182,7 @@ test.describe("existing session behavior is intact", () => {
     expect((await api("GET", "/auth/me", token)).status).toBe(200);
 
     await page.getByRole("button", { name: /logout/i }).click();
-    expect(await storedToken(page)).toBeNull();
+    await expect.poll(() => storedToken(page)).toBeNull();
     await page.goto("/dashboard");
     await expect(page).toHaveURL(/\/login/);
   });

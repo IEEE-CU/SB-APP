@@ -469,7 +469,21 @@ describe("administrator password reset", () => {
       (await raw("GET", "/auth/me", good.json.data.token)).status,
       200,
     );
-    const reconnected = await connected(good.json.data.token);
+    // the reset flags the account: realtime stays closed until the user picks their own password
+    const flagged = await connectWith(good.json.data.token);
+    assert.equal(flagged.ok, false);
+    assert.match(String(flagged.error), /Password change required/);
+    const changed = await raw(
+      "POST",
+      "/auth/change-password",
+      good.json.data.token,
+      {
+        currentPassword: NEW_PASSWORD,
+        newPassword: "own-chosen-password-9876",
+      },
+    );
+    assert.equal(changed.status, 200, changed.text.slice(0, 160));
+    const reconnected = await connected(changed.json.data.token);
     assert.deepEqual(
       await reconnected.emitWithAck("channel:join", channels.A.id),
       { success: true },

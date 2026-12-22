@@ -74,8 +74,23 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const csrfOk = (req) =>
   SAFE_METHODS.has(req.method) || req.headers[CSRF_HEADER] === CSRF_VALUE;
 
+/**
+ * Login and logout set or clear the browser's cookie, so a cross-site form must not be able to
+ * call them. A browser always sends `Origin` on such a POST; when it is present the app header
+ * is required too (a cross-site page cannot add it). Scripts send no Origin and are unaffected.
+ */
+const requireAppRequest = (req, res, next) => {
+  if (req.headers.origin && req.headers[CSRF_HEADER] !== CSRF_VALUE) {
+    return res
+      .status(403)
+      .json({ success: false, message: "Missing request header." });
+  }
+  return next();
+};
+
 module.exports = {
   COOKIE_NAME,
+  requireAppRequest,
   CSRF_HEADER,
   CSRF_VALUE,
   readCookie,

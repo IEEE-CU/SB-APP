@@ -59,7 +59,7 @@ services:
       [
         "redis-server",
         "--requirepass",
-        "$${REDIS_PASSWORD}",
+        "${REDIS_PASSWORD}",
         "--save",
         "",
         "--appendonly",
@@ -69,6 +69,9 @@ services:
         "--maxmemory-policy",
         "noeviction",
       ]
+    # Start as the redis user directly: with every capability dropped the image entrypoint cannot
+    # switch from root to redis (it needs SETUID/SETGID) and Redis would exit.
+    user: redis
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env (copy docker/env.example)}
     security_opt:
