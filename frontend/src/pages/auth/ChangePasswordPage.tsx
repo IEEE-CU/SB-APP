@@ -30,7 +30,7 @@ export default function ChangePasswordPage() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const navigate = useNavigate();
-  const replaceToken = useAuthStore((state) => state.replaceToken);
+  const renewSession = useAuthStore((state) => state.renewSession);
   const user = useAuthStore((state) => state.user);
   const {
     register,
@@ -51,7 +51,7 @@ export default function ChangePasswordPage() {
       // The server ended every earlier session, including this one; keep the user signed in
       // with the replacement token - and never overwrite the stored token with anything else.
       const replacement = acceptReplacementToken(res.data?.data);
-      if (replacement) replaceToken(replacement);
+      if (replacement) renewSession();
       toast.success("Password changed successfully");
       void navigate("/profile");
     } catch (err) {

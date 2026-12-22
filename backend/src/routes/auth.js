@@ -8,9 +8,14 @@ const {
 } = require("../services/users");
 const { authenticate, adminOnly } = require("../middleware/auth");
 const { signAuthToken } = require("../utils/authTokens");
+const {
+  setSessionCookie,
+  clearSessionCookie,
+} = require("../utils/sessionCookie");
 const { disconnectUserSockets } = require("../services/presenceService");
 const {
   authLimiter,
+  loginAccountLimiter,
   registrationLimiter,
 } = require("../middleware/rateLimiter");
 
@@ -33,66 +38,73 @@ const timingHash = bcrypt.hash("timing-equalizer-not-a-real-password", 12);
  * @desc    Authenticate user and get token
  * @access  Public
  */
-router.post("/login", authLimiter, async (req, res, next) => {
-  try {
-    const { email, password } =
-      req.body && typeof req.body === "object" ? req.body : {};
+router.post(
+  "/login",
+  authLimiter,
+  loginAccountLimiter,
+  async (req, res, next) => {
+    try {
+      const { email, password } =
+        req.body && typeof req.body === "object" ? req.body : {};
 
-    // Only strings reach the string methods and the database query: objects, arrays,
-    // numbers and null are malformed requests, not authentication failures.
-    if (
-      typeof email !== "string" ||
-      typeof password !== "string" ||
-      !email.trim() ||
-      !password ||
-      email.length > MAX_EMAIL_LENGTH ||
-      password.length > MAX_PASSWORD_LENGTH
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: "Please provide email and password",
+      // Only strings reach the string methods and the database query: objects, arrays,
+      // numbers and null are malformed requests, not authentication failures.
+      if (
+        typeof email !== "string" ||
+        typeof password !== "string" ||
+        !email.trim() ||
+        !password ||
+        email.length > MAX_EMAIL_LENGTH ||
+        password.length > MAX_PASSWORD_LENGTH
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Please provide email and password",
+        });
+      }
+
+      const user = await prisma.user.findUnique({
+        where: { email: email.trim().toLowerCase() },
       });
-    }
 
-    const user = await prisma.user.findUnique({
-      where: { email: email.trim().toLowerCase() },
-    });
+      if (!user) {
+        await bcrypt.compare(password, await timingHash);
+        return res.status(401).json({
+          success: false,
+          message: INVALID_CREDENTIALS,
+        });
+      }
 
-    if (!user) {
-      await bcrypt.compare(password, await timingHash);
-      return res.status(401).json({
-        success: false,
-        message: INVALID_CREDENTIALS,
-      });
-    }
+      const isMatch = await verifyPassword(password, user.password);
+      if (!isMatch) {
+        return res.status(401).json({
+          success: false,
+          message: INVALID_CREDENTIALS,
+        });
+      }
 
-    const isMatch = await verifyPassword(password, user.password);
-    if (!isMatch) {
-      return res.status(401).json({
-        success: false,
-        message: INVALID_CREDENTIALS,
-      });
-    }
+      // Generate JWT. Browsers keep it in an httpOnly cookie; the body copy is for scripts.
+      const token = signAuthToken(user);
+      setSessionCookie(req, res, token);
 
-    // Generate JWT
-    const token = signAuthToken(user);
-
-    res.json({
-      success: true,
-      data: {
-        token,
-        user: {
-          id: user.id,
-          email: user.email,
-          name: user.name,
-          societyId: user.societyId || undefined,
+      res.json({
+        success: true,
+        data: {
+          token,
+          mustChangePassword: user.passwordMustChange,
+          user: {
+            id: user.id,
+            email: user.email,
+            name: user.name,
+            societyId: user.societyId || undefined,
+          },
         },
-      },
-    });
-  } catch (error) {
-    next(error);
-  }
-});
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 /**
  * @route   POST /api/auth/register
@@ -258,16 +270,28 @@ router.post(
         );
       }
 
-      // A replacement token keeps the current client signed in (additive response field).
+      // A replacement token keeps the current client signed in (new cookie; body copy is for scripts).
+      const replacement = signAuthToken(user);
+      setSessionCookie(req, res, replacement);
       res.json({
         success: true,
         message: "Password updated successfully",
-        data: { token: signAuthToken(user) },
+        data: { token: replacement },
       });
     } catch (error) {
       next(error);
     }
   },
 );
+
+/**
+ * @route   POST /api/auth/logout
+ * @desc    End the browser session (clears the cookie)
+ * @access  Public (nothing to protect: it only removes the caller's own cookie)
+ */
+router.post("/logout", (req, res) => {
+  clearSessionCookie(req, res);
+  res.json({ success: true, message: "Signed out" });
+});
 
 module.exports = router;

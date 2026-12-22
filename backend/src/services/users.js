@@ -34,14 +34,21 @@ async function createUser(
  * Sets a new password and stamps passwordChangedAt in ONE statement, so there
  * is never a moment where the new hash is live but old tokens are still
  * accepted (or the reverse). Tokens issued at or before the stamp are refused
- * (utils/authTokens.js). Returns the updated user.
+ * (utils/authTokens.js). `mustChange` (administrator resets) forces the user to pick their
+ * own password before anything else. Returns the updated user.
  */
-async function setPassword(userId, newPassword, db = prisma) {
+async function setPassword(
+  userId,
+  newPassword,
+  db = prisma,
+  { mustChange = false } = {},
+) {
   return db.user.update({
     where: { id: userId },
     data: {
       password: await hashPassword(newPassword),
       passwordChangedAt: new Date(),
+      passwordMustChange: mustChange,
     },
   });
 }

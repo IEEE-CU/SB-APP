@@ -1,7 +1,8 @@
 const jwt = require("jsonwebtoken");
 const { prisma } = require("../config/prisma");
 const { isValidId } = require("../db/ids");
-const { isTokenRevoked } = require("../utils/authTokens");
+const { isTokenRevoked, JWT_ALGORITHM } = require("../utils/authTokens");
+const { credentialFrom, csrfOk } = require("../utils/sessionCookie");
 const requestContext = require("../utils/requestContext");
 const {
   selectAppointment,
@@ -31,24 +32,40 @@ const applyUnit = async (user, unitId) => {
   return true;
 };
 
+// Paths (relative to the API root) usable while a password change is pending.
+const MUST_CHANGE_ALLOWED = new Set([
+  "/api/v1/auth/change-password",
+  "/api/v1/auth/logout",
+  "/api/v1/auth/me",
+  "/api/v1/user/permissions",
+]);
+
 /**
  * Authentication middleware - verifies JWT token
  */
 const authenticate = async (req, res, next) => {
   try {
-    // Get token from header
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    // Credential: Authorization header, or the browser's httpOnly session cookie.
+    const { token, viaCookie } = credentialFrom(req);
+    if (!token) {
       return res.status(401).json({
         success: false,
         message: "Access denied. No token provided.",
       });
     }
+    // A cookie is sent by the browser on its own, so an unsafe request that relies on it
+    // must carry the header only this app's frontend adds (CSRF defence).
+    if (viaCookie && !csrfOk(req)) {
+      return res.status(403).json({
+        success: false,
+        message: "Missing request header.",
+      });
+    }
 
-    const token = authHeader.split(" ")[1];
-
-    // Verify token
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    // Verify token (algorithm pinned: nothing but our own HS256 signature is accepted)
+    const decoded = jwt.verify(token, process.env.JWT_SECRET, {
+      algorithms: [JWT_ALGORITHM],
+    });
 
     // Find user
     // A malformed id in a (validly signed) token is simply "no such user".
@@ -70,6 +87,19 @@ const authenticate = async (req, res, next) => {
       return res.status(401).json({
         success: false,
         message: "Session ended. Please sign in again.",
+      });
+    }
+
+    // An administrator-reset password must be replaced first: until then only the calls the
+    // change-password screen needs are served.
+    if (
+      user.passwordMustChange &&
+      !MUST_CHANGE_ALLOWED.has(req.baseUrl + req.path)
+    ) {
+      return res.status(403).json({
+        success: false,
+        code: "PASSWORD_CHANGE_REQUIRED",
+        message: "You must choose a new password before continuing.",
       });
     }
 

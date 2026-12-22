@@ -9,6 +9,13 @@
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
 		X-Frame-Options DENY
+		# The SPA loads only its own scripts; styles may be inline (React style props); images may
+		# be data: URLs (avatars); API and websocket calls stay on this origin.
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' wss: ws:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Cross-Origin-Opener-Policy same-origin
+		# Only meaningful (and only honoured by browsers) over HTTPS, i.e. when SITE_ADDRESS is a domain.
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		-Server
 	}
 

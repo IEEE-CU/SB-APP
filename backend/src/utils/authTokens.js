@@ -20,6 +20,9 @@
 
 const jwt = require("jsonwebtoken");
 
+// The only signing algorithm this app issues or accepts.
+const JWT_ALGORITHM = "HS256";
+
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 
 function markerSeconds(value) {
@@ -55,8 +58,9 @@ function signAuthToken(user) {
   if (marker !== null && Number.isFinite(marker))
     payload.iat = Math.max(nowSeconds(), marker + 1);
   return jwt.sign(payload, process.env.JWT_SECRET, {
+    algorithm: JWT_ALGORITHM,
     expiresIn: process.env.JWT_EXPIRES_IN || "8h",
   });
 }
 
-module.exports = { isTokenRevoked, signAuthToken };
+module.exports = { isTokenRevoked, signAuthToken, JWT_ALGORITHM };

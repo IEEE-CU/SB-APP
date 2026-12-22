@@ -131,8 +131,8 @@ function watchWire(page: Page): Wire {
 const connectPackets = (wire: Wire) =>
   wire.packets
     .flatMap((p) => p.split("\u001e"))
-    .filter((p) => p.startsWith("40{"))
-    .map((p) => (JSON.parse(p.slice(2)) as { token: string }).token);
+    .filter((p) => /^40(\{|$)/.test(p))
+    .map(() => "connect"); // the session rides in the httpOnly cookie, never in the packet
 const joinPackets = (wire: Wire) =>
   wire.packets
     .flatMap((p) => p.split("\u001e"))
@@ -147,7 +147,11 @@ async function signIn(page: Page, email: string, password: string) {
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/dashboard/);
 }
-const storedToken = (page: Page) =>
+// The real JWT lives only in the httpOnly sb_session cookie; the page keeps a non-secret marker.
+const storedToken = async (page: Page) =>
+  (await page.context().cookies()).find((c) => c.name === "sb_session")
+    ?.value ?? null;
+const sessionMarker = (page: Page) =>
   page.evaluate(() => localStorage.getItem("token"));
 /** Client-side navigation: keeps the running app (and its socket) alive, unlike page.goto. */
 async function spaNavigate(page: Page, to: string) {
@@ -199,8 +203,8 @@ test.describe("self-service password change", () => {
     // Community page connects the socket and joins the first channel.
     await page.goto("/community");
     await expect
-      .poll(() => connectPackets(wire).includes(oldToken), { timeout: 20_000 })
-      .toBe(true);
+      .poll(() => connectPackets(wire).length, { timeout: 20_000 })
+      .toBeGreaterThan(0);
     await expect
       .poll(() => joinPackets(wire).length, { timeout: 20_000 })
       .toBeGreaterThan(0);
@@ -226,11 +230,10 @@ test.describe("self-service password change", () => {
       .poll(() => wire.sockets.some((s) => s.closed), { timeout: 20_000 })
       .toBe(true);
     await expect
-      .poll(
-        () => connectPackets(wire).slice(connectsBefore).includes(newToken),
-        { timeout: 20_000 },
-      )
-      .toBe(true);
+      .poll(() => connectPackets(wire).slice(connectsBefore).length, {
+        timeout: 20_000,
+      })
+      .toBeGreaterThan(0);
     expect(connectPackets(wire).slice(connectsBefore).includes(oldToken)).toBe(
       false,
     );
@@ -246,7 +249,7 @@ test.describe("self-service password change", () => {
     await expect
       .poll(() => joinPackets(wire).length, { timeout: 20_000 })
       .toBeGreaterThan(joinsBefore);
-    expect(connectPackets(wire).at(-1)).toBe(newToken);
+    expect(connectPackets(wire).length).toBeGreaterThan(connectsBefore);
 
     // the new password signs in, the old one does not
     expect(
@@ -273,6 +276,7 @@ test.describe("self-service password change", () => {
     const user = await disposableAdmin("malformed");
     await signIn(page, user.email, OLD_PASSWORD);
     const stored = (await storedToken(page)) as string;
+    const storedMarker = await sessionMarker(page);
     const variants: unknown[] = [
       { success: true, message: "ok" }, // no data at all
       { success: true, message: "ok", data: null },
@@ -296,6 +300,9 @@ test.describe("self-service password change", () => {
       await submitPasswordChange(page, OLD_PASSWORD, NEW_PASSWORD);
       await expect(page).toHaveURL(/\/profile/);
 
+      expect(await sessionMarker(page), JSON.stringify(body)).toBe(
+        storedMarker,
+      );
       expect(await storedToken(page), JSON.stringify(body)).toBe(stored);
       await page.unroute("**/auth/change-password");
     }
@@ -324,7 +331,7 @@ test.describe("self-service password change", () => {
     // socket), which aborts a concurrent reload; the outcome asserted below is the same either way.
     await page.reload().catch(() => {});
     await expect(page).toHaveURL(/\/login/, { timeout: 20_000 });
-    expect(await storedToken(page)).toBeNull();
+    expect(await sessionMarker(page)).toBeNull();
   });
 });
 
@@ -338,8 +345,8 @@ test.describe("administrator password reset", () => {
     const oldToken = (await storedToken(page)) as string;
     await page.goto("/community");
     await expect
-      .poll(() => connectPackets(wire).includes(oldToken), { timeout: 20_000 })
-      .toBe(true);
+      .poll(() => connectPackets(wire).length, { timeout: 20_000 })
+      .toBeGreaterThan(0);
     await expect
       .poll(() => joinPackets(wire).length, { timeout: 20_000 })
       .toBeGreaterThan(0);
@@ -364,7 +371,7 @@ test.describe("administrator password reset", () => {
     // the user's next action in the app signs them out through the 401 handler
     await page.reload();
     await expect(page).toHaveURL(/\/login/);
-    expect(await storedToken(page)).toBeNull();
+    expect(await sessionMarker(page)).toBeNull();
 
     // and they can sign in again with the new password
     await signIn(page, target1.email, NEW_PASSWORD);

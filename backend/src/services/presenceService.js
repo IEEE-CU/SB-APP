@@ -33,6 +33,10 @@ const TYPING_TTL_MS = 3000;
 // stream of presence events to its society.
 const HEARTBEAT_STATUSES = new Set(["online", "idle", "dnd"]);
 const HEARTBEAT_BURST = 5;
+// canvas:draw: strokes are relayed to the room, so cap size and rate per socket.
+const MAX_STROKE_BYTES = 8 * 1024;
+const CANVAS_BURST = 60;
+const CANVAS_PER_SECOND = 60;
 const HEARTBEAT_REFILL_MS = 1000;
 const HEARTBEAT_REFRESH_MS = 30000;
 
@@ -342,10 +346,32 @@ function setupPresenceHandlers(io) {
     });
 
     // Canvas stroke broadcasting
+    const canvasBucket = { tokens: CANVAS_BURST, refilledAt: Date.now() };
     onEvent("canvas:draw", (payload) => {
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+        return;
+      }
       const channelId = idFromPayload(payload, "channelId");
-      if (!channelId || typeof payload !== "object") return;
+      if (!channelId) return;
       if (!socket.rooms.has(`channel:${channelId}`)) return;
+      const stroke = payload.stroke;
+      if (!stroke || typeof stroke !== "object") return;
+      let size;
+      try {
+        size = JSON.stringify(stroke).length;
+      } catch {
+        return;
+      }
+      if (size > MAX_STROKE_BYTES) return;
+      const now = Date.now();
+      canvasBucket.tokens = Math.min(
+        CANVAS_BURST,
+        canvasBucket.tokens +
+          ((now - canvasBucket.refilledAt) / 1000) * CANVAS_PER_SECOND,
+      );
+      canvasBucket.refilledAt = now;
+      if (canvasBucket.tokens < 1) return;
+      canvasBucket.tokens -= 1;
       socket.to(`channel:${channelId}`).emit("canvas:draw", {
         channelId,
         stroke: payload.stroke,

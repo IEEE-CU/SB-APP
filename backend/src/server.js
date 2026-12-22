@@ -193,6 +193,13 @@ function startServer() {
       origin: frontendOrigins,
       credentials: true,
     },
+    // CORS does not stop a web page on another site from opening a WebSocket that carries the
+    // session cookie. A browser always sends Origin, so one that is not ours is refused;
+    // scripts and tests send none.
+    allowRequest: (req, callback) => {
+      const origin = req.headers.origin;
+      callback(null, !origin || frontendOrigins.includes(origin));
+    },
   });
 
   // Socket.io JWT Authentication Middleware (token must verify and the user

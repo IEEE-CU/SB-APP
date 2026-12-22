@@ -3,6 +3,8 @@ const { ipKeyGenerator } = require("express-rate-limit");
 const jwt = require("jsonwebtoken");
 const { RedisStore } = require("rate-limit-redis");
 const { getRedis } = require("../config/redis");
+const { credentialFrom } = require("../utils/sessionCookie");
+const { JWT_ALGORITHM } = require("../utils/authTokens");
 
 /**
  * With REDIS_URL set, counters live in Redis so every backend instance shares them; without
@@ -32,10 +34,12 @@ function sharedStore(prefix, { failOpen }) {
  * made-up token; anything that does not verify counts as anonymous and is limited by IP.
  */
 function accountOf(req) {
-  const header = req.headers.authorization;
-  if (typeof header !== "string" || !header.startsWith("Bearer ")) return null;
+  const { token } = credentialFrom(req);
+  if (!token) return null;
   try {
-    const { id } = jwt.verify(header.slice(7), process.env.JWT_SECRET);
+    const { id } = jwt.verify(token, process.env.JWT_SECRET, {
+      algorithms: [JWT_ALGORITHM],
+    });
     return typeof id === "string" && id ? id : null;
   } catch {
     return null;
@@ -93,6 +97,32 @@ const authLimiter = rateLimit({
 });
 
 /**
+ * Per-ACCOUNT limit on failed sign-ins, on top of the per-IP authLimiter: a botnet that
+ * rotates addresses still hits this ceiling for the one account it is guessing. Only failures
+ * count (a correct password never uses it up). The trade-off is that someone can lock a known
+ * address out for up to 15 minutes by failing on purpose; the owner can still reach the
+ * account again after the window, and an administrator can reset the password.
+ */
+const loginAccountLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  ...sharedStore("login-account", { failOpen: false }),
+  keyGenerator: (req) => {
+    const email = req.body && req.body.email;
+    return typeof email === "string" && email.trim()
+      ? `acct:${email.trim().toLowerCase().slice(0, 254)}`
+      : `ip:${ipKeyGenerator(req.ip)}`;
+  },
+  message: {
+    success: false,
+    message: "Too many attempts. Please try again in 15 minutes.",
+  },
+});
+
+/**
  * Limiter for account registration. Unlike authLimiter it counts successful
  * requests too, since each signup costs a bcrypt hash and a DB write.
  */
@@ -129,6 +159,7 @@ const aiLimiter = rateLimit({
 module.exports = {
   generalLimiter,
   authLimiter,
+  loginAccountLimiter,
   registrationLimiter,
   aiLimiter,
 };

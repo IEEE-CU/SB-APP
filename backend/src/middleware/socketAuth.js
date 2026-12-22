@@ -1,7 +1,8 @@
 const jwt = require("jsonwebtoken");
 const { prisma } = require("../config/prisma");
 const { isValidId } = require("../db/ids");
-const { isTokenRevoked } = require("../utils/authTokens");
+const { isTokenRevoked, JWT_ALGORITHM } = require("../utils/authTokens");
+const { readCookie, COOKIE_NAME } = require("../utils/sessionCookie");
 
 /**
  * Socket.IO handshake authentication.
@@ -14,14 +15,19 @@ const { isTokenRevoked } = require("../utils/authTokens");
  * @param {(err?: Error) => void} next
  */
 const authenticateSocket = async (socket, next) => {
-  const token = socket.handshake?.auth?.token;
+  // Browsers authenticate with the httpOnly session cookie; scripts and tests may pass a token.
+  const token =
+    socket.handshake?.auth?.token ||
+    readCookie(socket.handshake?.headers?.cookie, COOKIE_NAME);
   if (!token) {
     return next(new Error("Authentication error: Token required"));
   }
 
   let decoded;
   try {
-    decoded = jwt.verify(token, process.env.JWT_SECRET);
+    decoded = jwt.verify(token, process.env.JWT_SECRET, {
+      algorithms: [JWT_ALGORITHM],
+    });
     if (!decoded || typeof decoded !== "object" || !decoded.id) {
       throw new Error("Token has no subject");
     }

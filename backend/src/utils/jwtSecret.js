@@ -17,13 +17,20 @@
 
 const crypto = require("crypto");
 
-const PLACEHOLDER_PATTERN = /change[-_ ]?in[-_ ]?production|do[-_ ]not[-_ ]use[-_ ]in[-_ ]production/i;
+// 32 characters is the floor for an HS256 key (generate one with `openssl rand -hex 32`).
+const MIN_SECRET_LENGTH = 32;
+
+const PLACEHOLDER_PATTERN =
+  /change[-_ ]?in[-_ ]?production|do[-_ ]not[-_ ]use[-_ ]in[-_ ]production/i;
 
 /** A short reason the value cannot be used, or null if it can. */
 function jwtSecretProblem(value) {
   if (typeof value !== "string") return "is not set";
   if (value.trim() === "") return "is empty";
-  if (PLACEHOLDER_PATTERN.test(value)) return "is a published placeholder value, not a real secret";
+  if (PLACEHOLDER_PATTERN.test(value))
+    return "is a published placeholder value, not a real secret";
+  if (value.length < MIN_SECRET_LENGTH)
+    return `is shorter than ${MIN_SECRET_LENGTH} characters`;
   return null;
 }
 
@@ -38,7 +45,8 @@ function assertJwtSecret(env = process.env) {
  * it is valid, otherwise a fresh random one. `generated` tells the caller which happened.
  */
 function secretForLocalRun(env = process.env) {
-  if (jwtSecretProblem(env.JWT_SECRET) === null) return { secret: env.JWT_SECRET, generated: false };
+  if (jwtSecretProblem(env.JWT_SECRET) === null)
+    return { secret: env.JWT_SECRET, generated: false };
   return { secret: crypto.randomBytes(48).toString("hex"), generated: true };
 }
 

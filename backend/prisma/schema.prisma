@@ -231,6 +231,8 @@ model User {
   societyId         String?   @db.Uuid
   avatarUrl         String    @default("")
   passwordChangedAt DateTime?
+  // Set when an administrator resets the password: the user must choose their own before doing anything else.
+  passwordMustChange Boolean  @default(false)
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
