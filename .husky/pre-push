@@ -8,11 +8,14 @@ if ! DIFF_OUTPUT=$(git diff --name-only origin/main...HEAD 2>/dev/null); then
   BACKEND_CHANGED="true"
 else
   echo "$DIFF_OUTPUT" | grep -v -E '\.md$|^frontend/tests/(session|e2e)' | grep -q '^frontend/' && FRONTEND_CHANGED="true" || FRONTEND_CHANGED="false"
-  echo "$DIFF_OUTPUT" | grep -v -E '\.md$|^backend/test/integration/' | grep -q '^backend/' && BACKEND_CHANGED="true" || BACKEND_CHANGED="false"
+  echo "$DIFF_OUTPUT" | grep -v -E '\.md$|^backend/test/integration/[^/]+\.integration\.test\.js$' | grep -q '^backend/' && BACKEND_CHANGED="true" || BACKEND_CHANGED="false"
 fi
 
 # Run both suites at the same time and show each one's output only if it fails.
 LOG_DIR=$(mktemp -d)
+# Remove the logs on any exit, including Ctrl-C or a killed hook; the exit status is kept.
+trap 'rm -rf "$LOG_DIR"' EXIT
+trap 'exit 1' INT TERM
 FRONTEND_PID=""
 BACKEND_PID=""
 
@@ -47,7 +50,6 @@ if [ -n "$BACKEND_PID" ]; then
     FAILED=1
   }
 fi
-rm -rf "$LOG_DIR"
 
 if [ "$FAILED" -ne 0 ]; then
   exit 1
