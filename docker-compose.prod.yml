@@ -1,12 +1,34 @@
-# DRAFT - NOT PRODUCTION READY. Used later when hosting.
-# Missing before go-live: frontend static hosting + reverse proxy/TLS (nginx or Caddy, to be added
-# at hosting time), storage service (garage, see docker-compose.yml) and backup job.
-# First admin (once, on the empty database, after `up`): see "Production admin bootstrap" in docker/README.md.
-#   cp docker/env.example .env   (then set JWT_SECRET and POSTGRES_PASSWORD)
+# Production stack: web (Caddy: static site, TLS, proxy to the API), backend, Postgres, Redis,
+# a one-shot migration, a scheduled backup job, and optional Garage object storage.
+#
+#   cp docker/env.example .env   (set JWT_SECRET, POSTGRES_PASSWORD, DATABASE_URL, FRONTEND_URL, SITE_ADDRESS)
 #   docker compose -f docker-compose.prod.yml up -d --build
+#   with Garage storage:  docker compose -f docker-compose.prod.yml --profile storage up -d --build
+# First admin (once, on the empty database, after `up`): see "Production admin bootstrap" in docker/README.md.
+# Only the web service publishes ports (80 and 443). Everything else stays on the internal network.
 name: sb-app-prod
 
 services:
+  # Static site + reverse proxy. SITE_ADDRESS=your.domain makes Caddy obtain a TLS certificate;
+  # the default ":80" serves plain HTTP (local test, or another proxy terminates TLS).
+  web:
+    image: sb-app-web:latest
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
@@ -82,13 +104,85 @@ services:
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (copy docker/env.example)}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-8h}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      # One hop: the web service (Caddy) in front of the backend.
       TRUST_PROXY: 1
+      FRONTEND_URL: ${FRONTEND_URL:?Set FRONTEND_URL in .env (the public site origin, e.g. https://sb.example.org)}
+      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-local}
+      STORAGE_LOCAL_DIR: /app/storage-data
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://garage:3900}
+      S3_REGION: ${S3_REGION:-garage}
+      S3_BUCKET: ${S3_BUCKET:-sb-app}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
       REDIS_URL: redis://redis:6379
       RATE_LIMIT_ACCOUNT_MAX: ${RATE_LIMIT_ACCOUNT_MAX:-600}
       RATE_LIMIT_ANON_MAX: ${RATE_LIMIT_ANON_MAX:-300}
       ENABLE_CLUSTER: "false"
     volumes:
       - ./backups:/app/backups
+      - storage-data:/app/storage-data
+
+  # Weekly pg_dump (custom format), verified, pruned after BACKUP_KEEP_DAYS. Dumps live in the
+  # backup-data volume; set BACKUP_RCLONE_REMOTE (+ RCLONE_CONFIG_* variables) to copy each one
+  # off-site. See "Backups" in docker/README.md.
+  backup:
+    image: sb-app-backup:latest
+    build:
+      context: .
+      dockerfile: docker/backup/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    env_file:
+      - path: .env.backup
+        required: false
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-sbapp}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${DB_NAME:-sbapp}
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-168}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-35}
+    volumes:
+      - backup-data:/backups
+    healthcheck:
+      # Fails when the newest dump is older than two intervals (or none exists after the grace period).
+      test:
+        [
+          "CMD-SHELL",
+          "find /backups -name 'backup-*.dump' -mmin -$$(( ${BACKUP_INTERVAL_HOURS:-168} * 120 )) | grep -q .",
+        ]
+      interval: 1h
+      timeout: 10s
+      retries: 1
+      start_period: 10m
+
+  # Optional S3-compatible object storage (profile "storage"). Alternatively point S3_ENDPOINT at
+  # AWS S3, Cloudflare R2 or Backblaze B2, or leave STORAGE_PROVIDER=local (files in a volume).
+  garage:
+    profiles: ["storage"]
+    image: dxflrs/garage:v2.2.0
+    restart: unless-stopped
+    environment:
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:-}  # required with the "storage" profile (64 hex chars); Garage refuses to start without it
+    volumes:
+      - ./docker/garage/garage.prod.toml:/etc/garage.toml:ro
+      - garage-meta:/var/lib/garage/meta
+      - garage-data:/var/lib/garage/data
+    healthcheck:
+      test: ["CMD", "/garage", "status"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
 volumes:
+  caddy-data:
+  caddy-config:
+  backup-data:
+  storage-data:
+  garage-meta:
+  garage-data:
   postgres-data:

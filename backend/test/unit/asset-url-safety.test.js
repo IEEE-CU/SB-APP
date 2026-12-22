@@ -27,7 +27,7 @@ test("isSafeAssetUrl rejects script, file, svg, protocol-relative and oversized 
     "//evil.example/x.png",
     "/\\evil.example",
     "https://example.org/" + "a".repeat(2100),
-    "data:image/png;base64," + "A".repeat(2 * 1024 * 1024 + 10),
+    "data:image/png;base64," + "A".repeat(900 * 1024 + 10),
   ]) {
     assert.equal(isSafeAssetUrl(v), false, v.slice(0, 40));
   }

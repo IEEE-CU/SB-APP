@@ -177,6 +177,7 @@ function childEnv(extra) {
     NODE_ENV: "production",
     DATABASE_URL: "postgresql://nobody:nothing@127.0.0.1:1/unused",
     PORT: "0",
+    FRONTEND_URL: "https://sb.example.org",
     ...extra,
   };
 }

@@ -133,9 +133,15 @@ const isSafeWebUrl = (value) => parseWebUrl(value) !== null;
  * ("/uploads/x.png", never protocol-relative "//host"), or a raster image data URL.
  * javascript:, file:, SVG data URLs and the like are refused.
  */
+// JSON bodies are capped at 1 MiB (server.js), so a data URL must fit inside that after base64
+// overhead and the rest of the body. Larger images must be resized or hosted externally until an
+// authenticated upload route exists (the storage router is deliberately not mounted).
+const MAX_ASSET_URL_LENGTH = 900 * 1024;
+
 const isSafeAssetUrl = (value) => {
   if (value === undefined || value === null || value === "") return true;
-  if (typeof value !== "string" || value.length > 2 * 1024 * 1024) return false;
+  if (typeof value !== "string" || value.length > MAX_ASSET_URL_LENGTH)
+    return false;
   if (value.startsWith("/"))
     return !value.startsWith("//") && !value.includes("\\");
   if (/^data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+$/i.test(value))

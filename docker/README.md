@@ -18,9 +18,37 @@ Garage config is `docker/garage/garage.toml` (dev secrets only). Deleted objects
 `STORAGE_PROVIDER=local|s3` (see `backend/.env.example`). `s3` talks to Garage here; the same code works with AWS S3, R2, B2.
 Test against Garage: `S3_TEST_ENDPOINT=http://127.0.0.1:3900 S3_TEST_BUCKET=sb-app S3_TEST_ACCESS_KEY_ID=... S3_TEST_SECRET_ACCESS_KEY=... npm run test:unit -w backend`.
 
-## Production (draft, `docker-compose.prod.yml`)
+## Production (`docker-compose.prod.yml`)
 
-Not ready: no frontend hosting/reverse proxy yet (nginx/Caddy added at hosting time), no storage service or backup job. Backend image builds from the repo root: `docker build -f backend/Dockerfile .`.
+Services: `web` (Caddy: serves the built frontend, proxies `/api` and `/socket.io` to the backend, automatic HTTPS), `backend`, `migrate` (one-shot), `postgres`, `redis`, `backup` (weekly dumps), and optional `garage` (`--profile storage`). Only `web` publishes ports.
+
+1. Copy `docker/env.example` to `.env`, fill `JWT_SECRET`, `POSTGRES_PASSWORD`, `DATABASE_URL`, `FRONTEND_URL`.
+2. For HTTPS set `SITE_ADDRESS=sb.example.org` and `FRONTEND_URL=https://sb.example.org`; open ports 80 and 443; point DNS at the server. Leave `SITE_ADDRESS=:80` for plain HTTP.
+3. `docker compose -f docker-compose.prod.yml up -d --build`, then run the admin bootstrap below.
+
+Build the images yourself with `docker build -f backend/Dockerfile .` and `docker build -f frontend/Dockerfile .` (both from the repo root).
+
+### Backups
+
+The `backup` service runs `pg_dump` (custom format) at start and then every `BACKUP_INTERVAL_HOURS` (default 168 = weekly) into the `backup-data` volume. Each dump is verified with `pg_restore --list` before it is kept; dumps older than `BACKUP_KEEP_DAYS` (35) are pruned. Its healthcheck turns unhealthy if the newest dump is older than two intervals.
+
+Off-site copy (recommended; the volume lives on the same server): create `.env.backup` (git-ignored by the `.env*` rules; never commit it) with an rclone remote, for example for an S3-compatible bucket:
+
+```
+BACKUP_RCLONE_REMOTE=offsite:my-backup-bucket/sb-app
+RCLONE_CONFIG_OFFSITE_TYPE=s3
+RCLONE_CONFIG_OFFSITE_PROVIDER=Cloudflare
+RCLONE_CONFIG_OFFSITE_ENDPOINT=https://<account>.r2.cloudflarestorage.com
+RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID=...
+RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY=...
+```
+
+Restore: copy a dump out (`docker compose -f docker-compose.prod.yml cp backup:/backups/<file> .`) and use `pg_restore --clean --if-exists -d <db>` against an empty or disposable database first. Test a restore before you rely on it.
+
+### Storage
+
+`STORAGE_PROVIDER=local` keeps uploads in the `storage-data` volume (not included in the database backups). For S3, point `S3_*` at AWS/R2/B2, or run the bundled Garage with `--profile storage`; Garage needs its layout, bucket and key created once (the dev helper `npm run storage:init` is dev-only) and `GARAGE_RPC_SECRET` set.
+
 Never run `seed` against a persistent database: it creates known-password admin accounts.
 
 ### Production admin bootstrap
