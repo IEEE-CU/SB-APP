@@ -50,12 +50,18 @@ test("Bearer wins over the cookie, and only cookies need the CSRF header", () =>
 });
 
 test("the login limiter locks one e-mail from one address after 10 failures, not others or other addresses", async () => {
-  const { loginAccountLimiter } = require("../../src/middleware/rateLimiter");
+  const {
+    loginAccountIpLimiter,
+    loginAccountGlobalLimiter,
+  } = require("../../src/middleware/rateLimiter");
   const app = express();
   app.set("trust proxy", 1);
   app.use(express.json());
-  app.post("/login", loginAccountLimiter, (req, res) =>
-    res.status(req.body.ok ? 200 : 401).json({}),
+  app.post(
+    "/login",
+    loginAccountIpLimiter,
+    loginAccountGlobalLimiter,
+    (req, res) => res.status(req.body.ok ? 200 : 401).json({}),
   );
   const server = http.createServer(app);
   await new Promise((r) => server.listen(0, "127.0.0.1", r));

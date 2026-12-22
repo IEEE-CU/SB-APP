@@ -146,11 +146,6 @@ const loginAccountGlobalLimiter = rateLimit({
   message: tooMany,
 });
 
-const loginAccountLimiter = (req, res, next) =>
-  loginAccountIpLimiter(req, res, (err) =>
-    err ? next(err) : loginAccountGlobalLimiter(req, res, next),
-  );
-
 /**
  * Limiter for account registration. Unlike authLimiter it counts successful
  * requests too, since each signup costs a bcrypt hash and a DB write.
@@ -188,7 +183,8 @@ const aiLimiter = rateLimit({
 module.exports = {
   generalLimiter,
   authLimiter,
-  loginAccountLimiter,
+  loginAccountIpLimiter,
+  loginAccountGlobalLimiter,
   registrationLimiter,
   aiLimiter,
 };

@@ -16,7 +16,8 @@ const {
 const { disconnectUserSockets } = require("../services/presenceService");
 const {
   authLimiter,
-  loginAccountLimiter,
+  loginAccountIpLimiter,
+  loginAccountGlobalLimiter,
   registrationLimiter,
 } = require("../middleware/rateLimiter");
 
@@ -43,7 +44,8 @@ router.post(
   "/login",
   requireAppRequest,
   authLimiter,
-  loginAccountLimiter,
+  loginAccountIpLimiter,
+  loginAccountGlobalLimiter,
   async (req, res, next) => {
     try {
       const { email, password } =
