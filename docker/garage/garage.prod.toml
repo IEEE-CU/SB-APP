@@ -1,0 +1,13 @@
+# Production Garage config. The RPC secret is NOT in this file: set GARAGE_RPC_SECRET in .env
+# (node -e "console.log(require('crypto').randomBytes(32).toString('hex'))").
+# Garage listens on the internal compose network only; nothing here is published to the host.
+metadata_dir = "/var/lib/garage/meta"
+data_dir = "/var/lib/garage/data"
+db_engine = "sqlite"
+replication_factor = 1
+
+rpc_bind_addr = "0.0.0.0:3901"
+
+[s3_api]
+s3_region = "garage"
+api_bind_addr = "0.0.0.0:3900"
