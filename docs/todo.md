@@ -4,12 +4,12 @@ Placeholders that exist in the code on purpose, plus follow-ups from the audits.
 
 ## Placeholder stubs (kept, not mounted)
 
-| Item                  | Where                                                                                                                | State                                                                                                                                      |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Email delivery        | `backend/src/routes/email.js`, `controllers/emailController.js`, `services/email/EmailService.js`, `config/email.js` | `send()` throws TODO. Route not mounted in `server.js`.                                                                                    |
-| PDF generation        | `backend/src/routes/pdf.js`, `controllers/pdfController.js`, `services/pdf/PdfService.js`                            | Generate and preview throw TODO. Route not mounted.                                                                                        |
-| Backup service        | `backend/src/services/backup/BackupService.js`                                                                       | Throws TODO. Real backup today is `backend/src/scripts/backup.js` (`npm run backup`). Decide: wire the script in here, or delete the stub. |
-| Storage HTTP handlers | `backend/src/services/storage/StorageService.js` (`upload`, `remove`, `list` handlers)                               | Throw TODO. The `/storage` router stays unmounted until it has auth (AUD-001, guarded by `test/unit/storage-unmounted.test.js`).           |
+| Item                  | Where                                                                                                                | State                                                                                                                                                                                                                  |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Email delivery        | `backend/src/routes/email.js`, `controllers/emailController.js`, `services/email/EmailService.js`, `config/email.js` | `send()` throws TODO. Route not mounted in `server.js`.                                                                                                                                                                |
+| PDF generation        | `backend/src/routes/pdf.js`, `controllers/pdfController.js`, `services/pdf/PdfService.js`                            | Generate and preview throw TODO. Route not mounted.                                                                                                                                                                    |
+| Backup service        | `backend/src/services/backup/BackupService.js`                                                                       | Throws TODO. Real backup is `backend/src/scripts/backup.js` (`npm run backup`) and the weekly `backup` compose service. Nothing calls this class; delete the stub (or wire an admin-triggered backup to it if wanted). |
+| Storage HTTP handlers | `backend/src/services/storage/StorageService.js` (`upload`, `remove`, `list` handlers)                               | Throw TODO. The `/storage` router stays unmounted until it has auth (AUD-001, guarded by `test/unit/storage-unmounted.test.js`).                                                                                       |
 
 ## Follow-ups
 
@@ -49,11 +49,13 @@ Migration finished and merged (phases 1-9). The original plan doc was removed; i
 
 ### Progress snapshot (update this as you go)
 
-All routes, scripts, CI, backup/restore and the Mongo dependency removal are done on `main` (phases 1 to 8). Phase 9 checks run on 2026-12-21 against `main` c62f4bc: integration suite 49/49 files, unit 459 pass (1 skipped), browser specs 15/15, lint 0 errors, typecheck clean, `mongoose`/`mongodb`/`MONGO` grep finds only historical comments, and a fresh clone (`npm ci`, Postgres on a spare port, migrate + seed, API boot) answers `/api/v1/health` with the database connected. Still open: Sonar scan (needs a token), a manual run through every page, hosting and backup scheduling decisions, and archiving the migration plan. The prod compose now runs `prisma migrate deploy` through a one-shot `migrate` service before the backend starts (verified on an empty database: 41 tables, backend healthy).
+All routes, scripts, CI, backup/restore and the Mongo dependency removal are done on `main` (phases 1 to 8). Phase 9 checks run on 2026-12-21 against `main` c62f4bc: integration suite 49/49 files, unit 459 pass (1 skipped), browser specs 15/15, lint 0 errors, typecheck clean, `mongoose`/`mongodb`/`MONGO` grep finds only historical comments, and a fresh clone (`npm ci`, Postgres on a spare port, migrate + seed, API boot) answers `/api/v1/health` with the database connected. The manual UI run through every page passed and the migration plan doc is removed. Still open: Sonar scan (needs a token) and the hosting decisions (domain, server, off-site backup target). The prod compose now runs `prisma migrate deploy` through a one-shot `migrate` service before the backend starts (verified on an empty database: 41 tables, backend healthy).
 
 Local run `docker compose up -d postgres`, then `node scripts/run-integration-tests.js <file>` from `backend/` (the harness creates and drops its own database).
 
 ### Gate 1: RBAC must be proven, not assumed
+
+Status: done. The RBAC matrix check, the access-check and permission integration suites, and the route-guard test all pass on Postgres (integration 49/49 on 2026-12-21). Kept below as the standard any RBAC change must still meet.
 
 RBAC (roles, permissions, appointments, society scope) is the most security-critical read path and the hardest to port. It is not done until every item below has a test that fails when the behaviour is broken:
 
@@ -66,9 +68,13 @@ RBAC (roles, permissions, appointments, society scope) is the most security-crit
 
 ### Gate 2: atomicity must be proven
 
+Status: done. The forced-failure and concurrency tests exist in the integration suite and were mutation-checked. Kept below as the standard for new multi-write operations.
+
 Each operation below runs in one database transaction, and has a test that forces a failure halfway and checks nothing was written: transaction approval plus its audit row, role assignment plus its audit row, event registration plus its audit row (the app has no seat limit today, so the race that matters is the same person registering twice: eight parallel requests, exactly one wins; `event-registration-index.integration.test.js`; a real capacity limit would be a new feature and is not part of this migration), society creation with its default channels and roles, and any other route that writes more than one row.
 
 ### Gate 3: the rest
+
+Status: done (verified in phase 9, 2026-12-21).
 
 Backend unit, contract and integration suites green on Postgres in CI; every frontend browser spec green; a fresh clone starts with `docker compose up`; no `mongoose`, `mongodb` or `MONGO` reference remains (done in phase 8); `backup` then `restore` round-trips a seeded database.
 
