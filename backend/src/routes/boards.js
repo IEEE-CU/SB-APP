@@ -9,7 +9,12 @@ const {
 const { isValidId } = require("../db/ids");
 const { toDate, toInt } = require("../db/coerce");
 const { lockChannel } = require("../db/locks");
-const { notify, deliver, quoted } = require("../services/notifications");
+const {
+  notify,
+  deliver,
+  quoted,
+  withAccess,
+} = require("../services/notifications");
 
 const router = express.Router();
 router.use(authenticate);
@@ -206,9 +211,9 @@ async function loadScopedChannel(req, res, channelId) {
 }
 
 /** Tells people a card was just assigned to them (inside the card's transaction). */
-const notifyAssigned = (tx, req, channel, card, recipients) =>
+const notifyAssigned = async (tx, req, channel, card, recipients) =>
   notify(tx, {
-    recipients,
+    recipients: await withAccess(tx, recipients, channel.societyId),
     actorId: req.user.id,
     type: "assignment",
     title: "Card assigned to you",

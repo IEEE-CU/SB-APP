@@ -223,18 +223,23 @@ const appointmentApproversOf = (tx, societyId, actorId) =>
       )
     : superAdmins(tx);
 
-/** Whether this user currently belongs to the society, or holds a branch-wide position. */
-async function belongsTo(tx, userId, societyId) {
-  const found = await holders(tx, {
-    userId,
+/**
+ * Of these users, the ones who may see the society's things now: a current position there, or a
+ * branch-wide one. Someone who has left is not told about it, however they were once linked.
+ */
+const withAccess = (tx, userIds, societyId) =>
+  holders(tx, {
+    userId: { in: userIds },
     OR: [
       { societyId },
       { role: { level: "super_admin" } },
       { role: { scope: "student_branch" } },
     ],
   });
-  return found.length > 0;
-}
+
+/** Whether this user currently belongs to the society, or holds a branch-wide position. */
+const belongsTo = async (tx, userId, societyId) =>
+  (await withAccess(tx, [userId], societyId)).length > 0;
 
 module.exports = {
   NOTIFICATION_TYPES,
@@ -250,4 +255,5 @@ module.exports = {
   approversOf,
   appointmentApproversOf,
   belongsTo,
+  withAccess,
 };

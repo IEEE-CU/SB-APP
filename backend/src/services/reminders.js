@@ -1,7 +1,7 @@
 "use strict";
 
 const { prisma } = require("../config/prisma");
-const { notify, deliver, quoted, holders } = require("./notifications");
+const { notify, deliver, quoted, withAccess } = require("./notifications");
 const { branchClock, startOfToday } = require("../utils/branchDay");
 
 /*
@@ -79,6 +79,7 @@ async function upcoming(db, now) {
       .map((event) => ({
         key: `event:${event.id}:${event.date.toISOString()}`,
         userIds: event.registrations.map((r) => r.userId),
+        onlyMembersOf: event.societyId,
         title: "Event coming up",
         message: [
           `${quoted(event.title)} is on ${dayOf(event.date)}`,
@@ -120,10 +121,7 @@ async function sendReminders({ io, now = new Date(), db = prisma } = {}) {
     try {
       const rows = await db.$transaction(async (tx) => {
         const recipients = onlyMembersOf
-          ? await holders(tx, {
-              societyId: onlyMembersOf,
-              userId: { in: userIds },
-            })
+          ? await withAccess(tx, userIds, onlyMembersOf)
           : userIds;
         if (!recipients.length) return [];
         // Only the people this insert really added have not been reminded before.

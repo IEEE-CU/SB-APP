@@ -13,7 +13,7 @@ const {
 } = require("../utils/societyScope");
 const { ServiceError } = require("./serviceError");
 const { lockEvent } = require("../db/locks");
-const { notify, quoted } = require("./notifications");
+const { notify, quoted, withAccess } = require("./notifications");
 
 const EVENT_INCLUDE = {
   society: { select: { id: true, name: true, shortName: true } },
@@ -282,13 +282,17 @@ async function loadForWrite(user, id) {
   return event;
 }
 
-/** People registered for an event. Call with the event row locked. */
-async function registrantsOf(tx, eventId) {
+/** People registered for an event who may still see it. Call with the event row locked. */
+async function registrantsOf(tx, eventId, societyId) {
   const rows = await tx.eventRegistration.findMany({
     where: { eventId, status: "REGISTERED" },
     select: { userId: true },
   });
-  return rows.map((r) => r.userId);
+  return withAccess(
+    tx,
+    rows.map((r) => r.userId),
+    societyId,
+  );
 }
 
 /** Tells registered people that the date, time or venue of an upcoming event changed. */
@@ -302,7 +306,7 @@ async function notifyRescheduled(tx, user, before, after) {
     before.date >= startOfToday() || after.date >= startOfToday();
   if (!changed.length || !upcoming) return [];
   return notify(tx, {
-    recipients: await registrantsOf(tx, after.id),
+    recipients: await registrantsOf(tx, after.id, after.societyId),
     actorId: user.id,
     type: "event",
     title: "Event updated",
@@ -367,7 +371,9 @@ async function deleteEvent(user, id, deliver) {
     // The lock makes a registration in progress finish first, so its owner is told too.
     await lockEvent(tx, event.id);
     const registered =
-      event.date >= startOfToday() ? await registrantsOf(tx, event.id) : [];
+      event.date >= startOfToday()
+        ? await registrantsOf(tx, event.id, event.societyId)
+        : [];
     // Speakers, images and registrations belong to the event and go with it (cascade).
     const { count } = await tx.event.deleteMany({ where: { id: event.id } });
     if (count === 0) return [];

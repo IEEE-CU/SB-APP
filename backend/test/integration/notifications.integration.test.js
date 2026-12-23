@@ -300,6 +300,35 @@ describe("events", () => {
   });
 });
 
+describe("someone whose position has ended", () => {
+  const where = { userId: ids.memberA, status: "approved" };
+  const setEnd = (termEnd) =>
+    db((prisma) => prisma.appointment.updateMany({ where, data: { termEnd } }));
+
+  test("hears nothing about events or cards they were on", async () => {
+    const event = await ok("chairA", "POST", "/events", eventBody("gone", 1));
+    await ok("memberA", "POST", `/events/${event.id}/register`);
+    const board = await ok("chairA", "POST", "/channels", {
+      name: `left-${RUN}`,
+      type: "board",
+      societyId: A,
+    });
+    await setEnd(new Date(Date.now() - 1000));
+    try {
+      await ok("chairA", "PATCH", `/events/${event.id}`, { venue: "Hall 9" });
+      await db((prisma) => sendReminders({ db: prisma }));
+      await ok("chairA", "DELETE", `/events/${event.id}`);
+      await ok("chairA", "POST", `/boards/${board.id}/cards`, {
+        title: "Card",
+        assignees: [ids.memberA],
+      });
+      assert.equal((await saved()).memberA, undefined);
+    } finally {
+      await setEnd(null);
+    }
+  });
+});
+
 describe("reports", () => {
   const submit = () =>
     ok("chairA", "POST", "/project-reports", {
