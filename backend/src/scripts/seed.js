@@ -1,6 +1,7 @@
 /**
  * Database Seeding Script
- * Seeds the PostgreSQL database with IEEE societies, the RBAC matrix and admin users.
+ * Seeds the PostgreSQL database with IEEE societies, the RBAC matrix, admin users and
+ * realistic content for every module (demoData.js).
  *
  * DESTRUCTIVE: it wipes users, societies, projects, calendar events, announcements,
  * roles, permissions and appointments (and everything that references them) first.
@@ -14,6 +15,8 @@ const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 const { getPrisma, disconnectDB } = require("../config/prisma");
 const { BCRYPT_ROUNDS } = require("../services/users");
+const { sendReminders } = require("../services/reminders");
+const { seedDemoData, emailOf, UNITS } = require("./demoData");
 const { systemRoles, ensureRbacDefaults } = require("../db/rbacDefaults");
 const { truncatePreservingAudit } = require("../utils/truncatePreservingAudit");
 const {
@@ -613,15 +616,32 @@ async function seed({ env = process.env } = {}) {
         console.log(
           `   ✅ Created ${sampleAnnouncements.length} announcements`,
         );
+
+        console.log("🎭 Creating demo content...");
+        const demo = await seedDemoData(tx, {
+          societies: createdSocieties,
+          roles: dbRoles,
+          admin: firstAdmin,
+          chairs: obUsers,
+          passwordHash: officeHash,
+        });
+        console.log(
+          `   ✅ Created ${demo.people} people and full content for ${demo.units.join(", ")}`,
+        );
       },
       { timeout: 120000, maxWait: 30000 },
     );
+    // The same reminders the hourly job would send for what is due tomorrow.
+    await sendReminders({ db: prisma });
 
     console.log("\n✨ Database seeding completed successfully!\n");
     console.log("📋 Login Credentials:");
     console.log("   Admin:          admin@ieee.org / admin1234");
-    console.log("   Office Bearer:  cs@ieee.org / office1234");
-    console.log("   (Any society:   <shortname>@ieee.org / office1234)\n");
+    console.log("   Society chair:  ieeecs@ieee.org / office1234");
+    console.log("   (Any society:   <shortname>@ieee.org / office1234)");
+    for (const [role, name] of UNITS[0].people)
+      console.log(`   ${`${role}:`.padEnd(26)} ${emailOf(name)} / office1234`);
+    console.log("");
   } catch (error) {
     console.error("❌ Seeding error:", error);
     throw error;
