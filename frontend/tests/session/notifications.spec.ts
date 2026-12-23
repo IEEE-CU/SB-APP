@@ -143,6 +143,16 @@ test("the page marks and deletes many at once, across pages", async ({
   await expect(items).toHaveCount(20);
   await page.getByRole("checkbox", { name: "Select all" }).check();
   await page.getByRole("button", { name: "Select all 21" }).click();
+  // Something arrives while all are selected: it is not part of the selection.
+  await announce("Arrived late");
+  await expect(
+    page.getByRole("checkbox", { name: /Arrived late/ }),
+  ).not.toBeChecked();
+  await expect(page.getByText("21 selected")).toBeVisible();
+  await page.getByRole("button", { name: "Delete" }).click();
+  await dialog.getByRole("button", { name: "Delete" }).click();
+  await expect(items).toHaveCount(1);
+  await page.getByRole("checkbox", { name: "Select all" }).check();
   await page.getByRole("button", { name: "Delete" }).click();
   await dialog.getByRole("button", { name: "Delete" }).click();
   await expect(page.getByText("You have no notifications")).toBeVisible();
@@ -203,6 +213,14 @@ test("a direct message opens its conversation, and is read while that is open", 
     )
     .toBe(0);
   await expect(bell(page, 0)).toBeVisible();
+
+  // On a phone, back on the list the conversation is no longer on screen.
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.getByRole("button", { name: "Back to list" }).click();
+  await send("Still there?");
+  await expect(bell(page, 1)).toBeVisible();
+  await page.waitForTimeout(1500);
+  await expect(bell(page, 1)).toBeVisible();
 });
 
 test("on a phone the panel fits the screen", async ({ page }) => {

@@ -410,6 +410,7 @@ router.post("/:id/messages", async (req, res, next) => {
           conversation,
           sender: req.user,
           preview: toPlainPreview(created),
+          at: created.createdAt,
         }),
       };
     });

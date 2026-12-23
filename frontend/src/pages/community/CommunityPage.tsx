@@ -48,7 +48,10 @@ import type { Channel, Conversation, Message, User } from "@/types/models";
 import toast from "react-hot-toast";
 import CreateChannelModal from "@/components/channels/CreateChannelModal";
 
-type MessageWithThread = Message & { replyCount?: number };
+type MessageWithThread = Message & {
+  replyCount?: number;
+  lastReplyTime?: string;
+};
 
 const withParticipants = (c: any): Conversation => {
   if (c.participants) return c;
@@ -239,10 +242,21 @@ export default function CommunityPage() {
     initData,
     setSearchParams,
   ]);
+  // What of the open conversation is on screen. On a phone the list can cover it.
+  const shownUpTo = mobileShowChat
+    ? messages
+        .filter((m) => m.conversationId === selectedConversation?.id)
+        .flatMap((m) => [m.createdAt, m.lastReplyTime])
+        .reduce<string | null>(
+          (latest, at) => (at && (!latest || at > latest) ? at : latest),
+          null,
+        )
+    : null;
   useMarkReadWhileOpen(
     selectedConversation
       ? `/community?conversation=${selectedConversation.id}`
       : null,
+    shownUpTo,
   );
 
   // Socket setup
@@ -298,7 +312,11 @@ export default function CommunityPage() {
         setMessages((prev) =>
           prev.map((m) =>
             m.id === payload.parentMessageId
-              ? { ...m, replyCount: payload.replyCount }
+              ? {
+                  ...m,
+                  replyCount: payload.replyCount,
+                  lastReplyTime: normalizedReply?.createdAt ?? m.lastReplyTime,
+                }
               : m,
           ),
         );

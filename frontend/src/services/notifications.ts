@@ -15,7 +15,8 @@ export interface NotificationPage extends NotificationsBody {
 
 /** Chosen notifications, or everything matching a filter up to a moment. */
 export type BulkTarget =
-  { ids: string[] } | (NotificationFilter & { all: true; upTo: string });
+  | { ids: string[] }
+  | (NotificationFilter & { all: true; upTo: string; max: number });
 export type BulkAction = "read" | "unread" | "delete";
 
 export const notificationService = {
@@ -36,6 +37,9 @@ export const notificationService = {
       action,
       ...target,
     }),
+  /** What is at `link` has been seen up to `upTo`. */
+  markLinkRead: (link: string, upTo: string) =>
+    api.patch("/notifications/read-link", { link, upTo }),
   markRead: (id: string) => api.patch(`/notifications/${id}/read`),
   markAllRead: () => api.patch("/notifications/read-all"),
 };

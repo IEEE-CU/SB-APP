@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import {
+  hashKey,
   useMutation,
   useQuery,
   useQueryClient,
@@ -7,7 +8,6 @@ import {
 } from "@tanstack/react-query";
 import { keepWithinScope, queryKey, staleTimeFor } from "@/lib/queryClient";
 import { connectSocket, getSocket } from "@/lib/socket";
-import { refreshOnReconnect } from "@/lib/socketRejoin";
 import {
   notificationService,
   type BulkAction,
@@ -17,10 +17,12 @@ import {
 import { useScope } from "./useScope";
 import { useWrite } from "./useWrite";
 import {
+  countUnsure,
   patchNotifications,
   withNotification,
   withRead,
   type NotificationItem,
+  type NotificationsBody,
 } from "./notificationCache";
 
 /** The signed-in user's latest notifications and how many are unread. */
@@ -64,12 +66,30 @@ export function useMarkNotifications() {
   );
 }
 
-/** The notifications page, when it is open; the bell is patched instead of read again. */
-const rereadPages = (client: QueryClient) =>
-  client.invalidateQueries({
-    predicate: ({ queryKey: key }) =>
-      key[0] === "notifications" && key.length > 2,
+/**
+ * Everything but the bell being patched: the notifications page, and the bell as cached under
+ * other units (notifications are the same whichever unit is active).
+ */
+const rereadOthers = (client: QueryClient, key: unknown[]) => {
+  const patched = hashKey(key);
+  return client.invalidateQueries({
+    predicate: (query) =>
+      query.queryKey[0] === "notifications" && query.queryHash !== patched,
   });
+};
+
+/** Patches the bell for one notification, or reads it again when that would be a guess. */
+const patchOne = (
+  client: QueryClient,
+  key: unknown[],
+  id: string,
+  change: (body: NotificationsBody) => NotificationsBody,
+) => {
+  const current = client.getQueryData<NotificationsBody>(key);
+  patchNotifications(client, key, change);
+  if (current && countUnsure(current, id))
+    void client.invalidateQueries({ queryKey: key, exact: true });
+};
 
 const reread = (client: QueryClient) =>
   client.invalidateQueries({ queryKey: ["notifications"] });
@@ -86,7 +106,13 @@ export function useMarkNotificationRead() {
       patchNotifications(client, queryKey("notifications", scope), (body) =>
         withRead(body, id),
       ),
-    onSuccess: () => rereadPages(client),
+    onSuccess: (_, id) => {
+      const key = queryKey("notifications", scope);
+      const current = client.getQueryData<NotificationsBody>(key);
+      if (current && countUnsure(current, id))
+        void client.invalidateQueries({ queryKey: key, exact: true });
+      return rereadOthers(client, key);
+    },
     onError: () => reread(client),
   });
 }
@@ -100,37 +126,33 @@ export function useMarkAllNotificationsRead() {
       patchNotifications(client, queryKey("notifications", scope), (body) =>
         withRead(body, null),
       ),
-    onSuccess: () => rereadPages(client),
+    onSuccess: () => rereadOthers(client, queryKey("notifications", scope)),
     onError: () => reread(client),
   });
 }
 
 /**
- * Marks the notification about something as read while that thing is on screen (an open direct
- * conversation), both when it is opened and when a message arrives in it.
+ * Tells the server that the page at `link` (an open direct conversation) has been seen up to
+ * `shownUpTo`, the newest thing on screen. The server marks the notifications up to then as
+ * read, so one for something not shown yet stays unread.
  */
-export function useMarkReadWhileOpen(link: string | null) {
-  const { data } = useNotifications();
-  const { mutate } = useMarkNotificationRead();
-  const asked = useRef("");
-  const unread = link
-    ? data?.data.find((n) => !n.isRead && n.link === link)
-    : undefined;
-  const id = unread?.id;
-  const at = unread?.createdAt;
+export function useMarkReadWhileOpen(
+  link: string | null,
+  shownUpTo: string | null,
+) {
   useEffect(() => {
-    if (!id) return;
+    if (!link || !shownUpTo) return;
+    let done = false;
     const markIfSeen = () => {
-      if (document.visibilityState !== "visible") return;
-      // Asked once per message, so a refused request is not repeated endlessly.
-      if (asked.current === `${id}|${at}`) return;
-      asked.current = `${id}|${at}`;
-      mutate(id);
+      if (done || document.visibilityState !== "visible") return;
+      done = true;
+      // The server's live event updates the bell. A failure leaves it unread, which is right.
+      notificationService.markLinkRead(link, shownUpTo).catch(() => {});
     };
     markIfSeen();
     document.addEventListener("visibilitychange", markIfSeen);
     return () => document.removeEventListener("visibilitychange", markIfSeen);
-  }, [id, at, mutate]);
+  }, [link, shownUpTo]);
 }
 
 /** Keeps the cached list live. Mounted once, with the bell. */
@@ -143,24 +165,34 @@ export function useLiveNotifications() {
     connectSocket();
     const socket = getSocket();
     const onNew = (item: NotificationItem) => {
-      patchNotifications(client, key, (body) => withNotification(body, item));
-      void rereadPages(client);
+      const change = (body: NotificationsBody) => withNotification(body, item);
+      // Only a direct message updates an existing notification; others are new ones.
+      const full =
+        (client.getQueryData<NotificationsBody>(key)?.data.length ?? 0) >= 50;
+      if (item.type === "message" && full)
+        patchOne(client, key, item.id, change);
+      else patchNotifications(client, key, change);
+      void rereadOthers(client, key);
     };
     const onRead = ({ id }: { id: string | null }) => {
-      patchNotifications(client, key, (body) => withRead(body, id));
-      void rereadPages(client);
+      if (id === null)
+        patchNotifications(client, key, (body) => withRead(body, id));
+      else patchOne(client, key, id, (body) => withRead(body, id));
+      void rereadOthers(client, key);
     };
     const onChanged = () => void reread(client);
     socket.on("notification:new", onNew);
     socket.on("notification:read", onRead);
     socket.on("notification:changed", onChanged);
-    // Events sent while the connection was down are not replayed.
-    const stopRefresh = refreshOnReconnect(socket, () => void reread(client));
+    // Events sent while there was no connection are not replayed, and that includes the time
+    // before the first one: the list may have been read before the socket was there.
+    const onConnect = () => void reread(client);
+    socket.on("connect", onConnect);
     return () => {
       socket.off("notification:new", onNew);
       socket.off("notification:read", onRead);
       socket.off("notification:changed", onChanged);
-      stopRefresh();
+      socket.off("connect", onConnect);
     };
   }, [client, scope, enabled]);
 }

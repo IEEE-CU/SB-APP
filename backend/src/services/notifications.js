@@ -48,7 +48,8 @@ const userRoom = (userId) => `user:${userId}`;
 
 /**
  * Saves one notification per recipient and returns the rows for `deliver`.
- * `link` is an in-app path; `societyId` is the unit it must be opened under (if any).
+ * `link` is an in-app path; `societyId` is the unit it must be opened under (if any), or a
+ * function of the recipient when that differs between them.
  */
 async function notify(
   tx,
@@ -60,13 +61,13 @@ async function notify(
     message,
     link = null,
     societyId = null,
+    at = new Date(),
   },
 ) {
   const userIds = [...new Set((recipients || []).filter(isValidId))].filter(
     (id) => id !== actorId,
   );
   if (!userIds.length) return [];
-  const createdAt = new Date();
   const rows = userIds.map((userId) => ({
     id: randomUUID(),
     userId,
@@ -74,9 +75,9 @@ async function notify(
     title: clip(title, MAX_TITLE),
     message: clip(message, MAX_MESSAGE),
     link,
-    societyId,
+    societyId: typeof societyId === "function" ? societyId(userId) : societyId,
     isRead: false,
-    createdAt,
+    createdAt: at,
   }));
   await tx.notification.createMany({ data: rows });
   return rows;
@@ -87,7 +88,7 @@ async function notify(
  * one unread notification: while it is unread, further messages update it and move it to the
  * top instead of piling up. Returns the row for `deliver`.
  */
-async function notifyDirectMessage(tx, { conversation, sender, preview }) {
+async function notifyDirectMessage(tx, { conversation, sender, preview, at }) {
   const senderId = String(sender.id);
   const userId =
     conversation.userOneId === senderId
@@ -104,10 +105,12 @@ async function notifyDirectMessage(tx, { conversation, sender, preview }) {
   };
   const unread = await tx.notification.findFirst({
     where: { userId, type: "message", link, isRead: false },
-    select: { id: true },
+    select: { id: true, createdAt: true },
   });
   if (unread) {
-    const data = { ...content, createdAt: new Date() };
+    // Sent at the same moment as a later one that was saved first: that one stays.
+    if (unread.createdAt >= at) return [];
+    const data = { ...content, createdAt: at };
     // Still unread at this moment? Otherwise it was just read: this one is a new notification.
     const { count } = await tx.notification.updateMany({
       where: { id: unread.id, isRead: false },
@@ -133,6 +136,7 @@ async function notifyDirectMessage(tx, { conversation, sender, preview }) {
     ...content,
     link,
     societyId: conversation.societyId,
+    at,
   });
 }
 
@@ -167,6 +171,16 @@ const activeNow = (now = new Date()) => ({
   OR: [{ termEnd: null }, { termEnd: { gt: now } }],
 });
 
+/** A role that grants the permission, at any level but "none". */
+const grants = (permissionKey) => ({
+  permissions: {
+    some: {
+      permission: { key: permissionKey },
+      accessLevel: { in: GRANTING },
+    },
+  },
+});
+
 /** Ids of the users who hold a current appointment matching `where`. */
 async function holders(tx, where) {
   const rows = await tx.appointment.findMany({
@@ -187,6 +201,22 @@ async function announcementAudience(tx, { targetAudience, societyId }) {
   if (targetAudience === "SOCIETY" && societyId)
     return holders(tx, { societyId });
   return [];
+}
+
+/**
+ * For a notice to the leadership, which belongs to no society: the unit each recipient has to
+ * be in to read it. Null for those who can read it from any unit.
+ */
+async function leadershipUnits(tx) {
+  const rows = await tx.appointment.findMany({
+    where: { AND: [activeNow(), { role: { level: { not: "member" } } }] },
+    select: { userId: true, societyId: true },
+    orderBy: { termStart: "asc" },
+  });
+  const units = new Map();
+  for (const { userId, societyId } of rows)
+    if (!units.has(userId) || !societyId) units.set(userId, societyId);
+  return units;
 }
 
 /** People matching `where` other than the actor; the super admins when there are none. */
@@ -227,19 +257,23 @@ const appointmentApproversOf = (tx, societyId, actorId) =>
  * Of these users, the ones who may see the society's things now: a current position there, or a
  * branch-wide one. Someone who has left is not told about it, however they were once linked.
  */
-const withAccess = (tx, userIds, societyId) =>
+const withAccess = (tx, userIds, societyId, permissionKey) =>
   holders(tx, {
     userId: { in: userIds },
     OR: [
-      { societyId },
       { role: { level: "super_admin" } },
-      { role: { scope: "student_branch" } },
+      {
+        AND: [
+          { OR: [{ societyId }, { role: { scope: "student_branch" } }] },
+          permissionKey ? { role: grants(permissionKey) } : {},
+        ],
+      },
     ],
   });
 
-/** Whether this user currently belongs to the society, or holds a branch-wide position. */
-const belongsTo = async (tx, userId, societyId) =>
-  (await withAccess(tx, [userId], societyId)).length > 0;
+/** `withAccess` for channels, boards and their messages, which also need Community Hub. */
+const withHubAccess = (tx, userIds, societyId) =>
+  withAccess(tx, userIds, societyId, "community_hub:view");
 
 module.exports = {
   NOTIFICATION_TYPES,
@@ -254,6 +288,7 @@ module.exports = {
   announcementAudience,
   approversOf,
   appointmentApproversOf,
-  belongsTo,
   withAccess,
+  withHubAccess,
+  leadershipUnits,
 };

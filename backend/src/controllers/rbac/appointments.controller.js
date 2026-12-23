@@ -1,5 +1,6 @@
 const { prisma } = require("../../config/prisma");
 const { isValidId } = require("../../db/ids");
+const { lockUser } = require("../../db/locks");
 const {
   resolvePermissions,
   invalidateCache,
@@ -349,6 +350,9 @@ const change = (status) => async (req, res, next) => {
     const changed = await prisma.$transaction(async (tx) => {
       // What it was at the moment of the change decides who is told; the lock makes a second
       // "end" see "ended" and tell nobody.
+      // The officer's row first, the order a role assignment takes them in: their
+      // notification needs it, and the other order could deadlock.
+      await lockUser(tx, appointment.userId);
       const [before] =
         await tx.$queryRaw`SELECT status::text AS status FROM appointments WHERE id = ${appointment.id}::uuid FOR UPDATE`;
       const result = await tx.appointment.updateMany({

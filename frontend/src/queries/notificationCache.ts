@@ -24,6 +24,14 @@ export interface NotificationsBody {
 const MAX_SHOWN = 50;
 
 /**
+ * The list holds only the latest ones, so for an id that is not in it the count cannot be
+ * worked out here: it may be an older unread one that was just updated or read.
+ */
+export function countUnsure(body: NotificationsBody, id: string): boolean {
+  return !body.data.some((n) => n.id === id);
+}
+
+/**
  * Put a notification on top. A repeated event changes nothing. An unread direct-message
  * notification is updated by the next message (same id, newer time): it moves to the top and is
  * still counted once.

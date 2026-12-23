@@ -14,7 +14,11 @@ const {
   reactionsByMessage,
 } = require("./messages");
 const { ServiceError } = require("./serviceError");
-const { notify, notifyDirectMessage, belongsTo } = require("./notifications");
+const {
+  notify,
+  notifyDirectMessage,
+  withHubAccess,
+} = require("./notifications");
 const { toPlainPreview } = require("../utils/conversationPreview");
 
 /*
@@ -88,10 +92,12 @@ async function notifyReply(tx, ctx, parent, reply) {
       }),
       sender: ctx.user,
       preview: toPlainPreview(reply),
+      at: reply.createdAt,
     });
   }
   if (parent.authorId === String(ctx.user.id)) return [];
-  if (!(await belongsTo(tx, parent.authorId, parent.societyId))) return [];
+  const allowed = await withHubAccess(tx, [parent.authorId], parent.societyId);
+  if (!allowed.length) return [];
   const channel = await tx.channel.findUnique({
     where: { id: parent.channelId },
     select: { name: true },

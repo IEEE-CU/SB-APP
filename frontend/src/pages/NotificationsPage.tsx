@@ -64,19 +64,21 @@ export default function NotificationsPage() {
   const openNotification = useOpenNotification();
 
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  // Everything matching the filter, not only the rows on this page.
-  const [allMatching, setAllMatching] = useState(false);
+  // Everything matching the filter, not only the rows on this page: how many there were and
+  // up to when, as the person saw it. What arrives afterwards is not part of it.
+  const [all, setAll] = useState<{ total: number; upTo: string } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   // Only rows on screen can be selected: one that was deleted or filtered out is dropped.
   const chosen = rows.filter((n) => selected.has(n.id));
   const pageSelected = rows.length > 0 && chosen.length === rows.length;
-  const everything = allMatching && pageSelected;
-  const count = everything ? meta.totalItems : chosen.length;
+  const count = all ? all.total : chosen.length;
+  const isSelected = (n: { id: string; createdAt: string }) =>
+    all ? n.createdAt <= all.upTo : selected.has(n.id);
 
   const clearSelection = () => {
     setSelected(new Set());
-    setAllMatching(false);
+    setAll(null);
   };
   const changeFilter = (change: () => void) => {
     change();
@@ -94,30 +96,36 @@ export default function NotificationsPage() {
   }, [stale, loading, page, meta.totalPages, goToPage]);
 
   const toggle = (id: string) => {
-    setAllMatching(false);
+    // From "all", unticking one leaves the others on this page ticked.
+    const from = all ? new Set(rows.filter(isSelected).map((n) => n.id)) : null;
+    setAll(null);
     setSelected((prev) => {
-      const next = new Set(prev);
+      const next = new Set(from ?? prev);
       if (!next.delete(id)) next.add(id);
       return next;
     });
   };
   const togglePage = () => {
-    setAllMatching(false);
-    setSelected(pageSelected ? new Set() : new Set(rows.map((n) => n.id)));
+    setAll(null);
+    setSelected(
+      all || pageSelected ? new Set() : new Set(rows.map((n) => n.id)),
+    );
   };
 
   const run = async (action: BulkAction) => {
     if (!count) return;
-    const target =
-      everything && query.data
-        ? { all: true as const, upTo: query.data.asOf, ...filter }
-        : { ids: chosen.map((n) => n.id) };
+    const target = all
+      ? { all: true as const, upTo: all.upTo, max: all.total, ...filter }
+      : { ids: chosen.map((n) => n.id) };
     try {
       const result = await bulk.mutateAsync({ action, target });
       toast.success(`${plural(result.count)} ${DONE[action]}`);
       clearSelection();
     } catch (err) {
       toast.error(extractServerError(err, "That did not work. Try again."));
+      // The list may have changed under the selection: choose again from what is there now.
+      clearSelection();
+      reload();
     } finally {
       setConfirmDelete(false);
     }
@@ -198,24 +206,31 @@ export default function NotificationsPage() {
             <label className="flex items-center gap-2.5 text-body-sm text-ink-secondary cursor-pointer">
               <input
                 type="checkbox"
-                checked={pageSelected}
+                checked={Boolean(all) || pageSelected}
                 ref={(el) => {
-                  if (el) el.indeterminate = chosen.length > 0 && !pageSelected;
+                  if (el)
+                    el.indeterminate =
+                      !all && chosen.length > 0 && !pageSelected;
                 }}
                 onChange={togglePage}
                 className="h-4 w-4 accent-primary"
               />
               {count ? `${count} selected` : "Select all"}
             </label>
-            {pageSelected && !everything && meta.totalItems > rows.length && (
-              <button
-                type="button"
-                onClick={() => setAllMatching(true)}
-                className="text-body-sm text-primary hover:underline"
-              >
-                Select all {meta.totalItems}
-              </button>
-            )}
+            {pageSelected &&
+              !all &&
+              query.data &&
+              meta.totalItems > rows.length && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setAll({ total: meta.totalItems, upTo: query.data!.asOf })
+                  }
+                  className="text-body-sm text-primary hover:underline"
+                >
+                  Select all {meta.totalItems}
+                </button>
+              )}
             {count > 0 && (
               <div className="flex flex-wrap items-center gap-2 ml-auto">
                 <Button
@@ -254,13 +269,13 @@ export default function NotificationsPage() {
               <li
                 key={n.id}
                 className={`flex items-start gap-2.5 px-3 hover:bg-surface-hover ${
-                  selected.has(n.id) ? "bg-primary-soft" : ""
+                  isSelected(n) ? "bg-primary-soft" : ""
                 }`}
               >
                 <input
                   type="checkbox"
                   aria-label={`Select ${n.title}: ${n.message}`}
-                  checked={selected.has(n.id)}
+                  checked={isSelected(n)}
                   onChange={() => toggle(n.id)}
                   className="mt-3.5 h-4 w-4 flex-shrink-0 accent-primary"
                 />

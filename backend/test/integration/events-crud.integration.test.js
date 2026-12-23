@@ -374,13 +374,19 @@ describe("what is upcoming", () => {
           event("finished", 0, "COMPLETED"),
         ],
       });
+      const entry = (name, date) => ({
+        societyId,
+        title: `${TAG}-up-${name}`,
+        date,
+        description: "x",
+      });
+      // The calendar form stores a real time: 01:00 in India is still the day before in UTC.
+      const oneAm = new Date(day(0).getTime() - 4.5 * 3600 * 1000);
       await prisma.calendarEvent.createMany({
-        data: [-1, 0, 1].map((n) => ({
-          societyId,
-          title: `${TAG}-up-day ${n}`,
-          date: day(n),
-          description: "x",
-        })),
+        data: [
+          ...[-1, 0, 1].map((n) => entry(`day ${n}`, day(n))),
+          entry("one am", oneAm),
+        ],
       });
     }),
   );
@@ -411,7 +417,7 @@ describe("what is upcoming", () => {
       const res = await req("admin", "GET", route);
       assert.equal(res.status, 200, route);
       const shown = titles(res.body.data.upcomingEvents);
-      assert.deepEqual(shown, ["day 0", "day 1"], route);
+      assert.deepEqual(shown, ["one am", "day 0", "day 1"], route);
     }
   });
 });

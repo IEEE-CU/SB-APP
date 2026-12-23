@@ -1,7 +1,13 @@
 "use strict";
 
 const { prisma } = require("../config/prisma");
-const { notify, deliver, quoted, withAccess } = require("./notifications");
+const {
+  notify,
+  deliver,
+  quoted,
+  withAccess,
+  withHubAccess,
+} = require("./notifications");
 const { branchClock, startOfToday } = require("../utils/branchDay");
 
 /*
@@ -27,6 +33,9 @@ const dayOf = (date) =>
     // Dates are stored as midnight UTC.
     timeZone: "UTC",
   });
+
+/** One reminder per calendar day, whatever time of that day is stored. */
+const dayKey = (date) => date.toISOString().slice(0, 10);
 
 /** What is coming up, as { key, userIds, ...notification fields }. */
 async function upcoming(db, now) {
@@ -77,7 +86,7 @@ async function upcoming(db, now) {
     ...events
       .filter((event) => !begun(event))
       .map((event) => ({
-        key: `event:${event.id}:${event.date.toISOString()}`,
+        key: `event:${event.id}:${dayKey(event.date)}`,
         userIds: event.registrations.map((r) => r.userId),
         onlyMembersOf: event.societyId,
         title: "Event coming up",
@@ -92,17 +101,18 @@ async function upcoming(db, now) {
         societyId: event.societyId,
       })),
     ...tasks.map((task) => ({
-      key: `task:${task.id}:${task.dueDate.toISOString()}`,
+      key: `task:${task.id}:${dayKey(task.dueDate)}`,
       userIds: [task.userId],
       title: "Task due soon",
       message: `${quoted(task.title)} is due on ${dayOf(task.dueDate)}`,
       link: "/tasks",
-      societyId: null,
+      societyId: task.societyId,
     })),
     ...cards.map((card) => ({
-      key: `card:${card.id}:${card.dueDate.toISOString()}`,
+      key: `card:${card.id}:${dayKey(card.dueDate)}`,
       userIds: card.assignees.map((a) => a.userId),
       onlyMembersOf: card.channel.societyId,
+      hub: true,
       title: "Card due soon",
       message: `${quoted(card.title)} on #${card.channel.name} is due on ${dayOf(card.dueDate)}`,
       link: `/boards/${card.channel.id}`,
@@ -114,14 +124,14 @@ async function upcoming(db, now) {
 /** Sends every reminder that is due and was not sent yet. Returns how many were sent. */
 async function sendReminders({ io, now = new Date(), db = prisma } = {}) {
   let sent = 0;
-  for (const { key, userIds, onlyMembersOf, ...content } of await upcoming(
+  for (const { key, userIds, onlyMembersOf, hub, ...content } of await upcoming(
     db,
     now,
   )) {
     try {
       const rows = await db.$transaction(async (tx) => {
         const recipients = onlyMembersOf
-          ? await withAccess(tx, userIds, onlyMembersOf)
+          ? await (hub ? withHubAccess : withAccess)(tx, userIds, onlyMembersOf)
           : userIds;
         if (!recipients.length) return [];
         // Only the people this insert really added have not been reminded before.

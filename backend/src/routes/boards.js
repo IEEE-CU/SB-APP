@@ -13,7 +13,7 @@ const {
   notify,
   deliver,
   quoted,
-  withAccess,
+  withHubAccess,
 } = require("../services/notifications");
 
 const router = express.Router();
@@ -213,7 +213,7 @@ async function loadScopedChannel(req, res, channelId) {
 /** Tells people a card was just assigned to them (inside the card's transaction). */
 const notifyAssigned = async (tx, req, channel, card, recipients) =>
   notify(tx, {
-    recipients: await withAccess(tx, recipients, channel.societyId),
+    recipients: await withHubAccess(tx, recipients, channel.societyId),
     actorId: req.user.id,
     type: "assignment",
     title: "Card assigned to you",

@@ -17,10 +17,14 @@ export function useOpenNotification() {
     const path = notificationPath(n.link);
     if (!path) return;
     // Someone with positions in several units sees one unit at a time. People who see everything
-    // only need to switch for a direct message, because chat always shows a single unit.
+    // only need to switch for pages that show a single unit: chat, boards and tasks.
     const store = useSocietyStore.getState();
     const unit = store.societies.find((s) => s.id === n.societyId);
-    const mustSwitch = !store.seesAll || n.type === "message";
+    const mustSwitch =
+      !store.seesAll ||
+      n.type === "message" ||
+      path === "/tasks" ||
+      path.startsWith("/boards/");
     if (mustSwitch && unit && unit.id !== store.activeSocietyId) {
       store.setActiveSociety(unit);
       await useAuthStore.getState().fetchPermissions();

@@ -5,6 +5,7 @@ import {
   notificationPath,
   patchNotifications,
   withNotification,
+  countUnsure,
   withRead,
 } from "../../src/queries/notificationCache.ts";
 
@@ -29,6 +30,8 @@ test("a new notification goes on top once, and the list stays at 50", () => {
   );
   assert.equal(one.unreadCount, 2);
   assert.equal(withNotification(one, item("b")), one);
+  assert.equal(countUnsure(one, "a"), false);
+  assert.equal(countUnsure(one, "older than the list"), true);
   // The next direct message updates the same unread notification.
   const newer = { ...item("a"), createdAt: "2026-01-02T00:00:00.000Z" };
   const bumped = withNotification(one, newer);

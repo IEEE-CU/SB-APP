@@ -2,6 +2,7 @@
 
 const { randomUUID } = require("node:crypto");
 const { notify, notifyDirectMessage } = require("../services/notifications");
+const { startOfToday } = require("../utils/branchDay");
 
 /*
  * Realistic content for the development seed: people in every kind of role, and rows for every
@@ -164,7 +165,7 @@ async function seedDemoData(
   tx,
   { societies, roles, admin, chairs, passwordHash, now = new Date() },
 ) {
-  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const today = startOfToday(now).getTime();
   /** A date as the forms store it: midnight UTC, `days` from today. */
   const date = (days) => new Date(today + days * DAY);
   const ago = (minutes) => new Date(now.getTime() - minutes * 60000);
@@ -760,6 +761,7 @@ async function seedUnit(tx, unit, { index, date, ago }) {
       conversation,
       sender: from,
       preview: lines.at(-1),
+      at: ago(90 - (lines.length - 1)),
     });
   }
 

@@ -14,6 +14,7 @@ const {
   notify,
   deliver,
   announcementAudience,
+  leadershipUnits,
 } = require("../services/notifications");
 
 const router = express.Router();
@@ -205,6 +206,8 @@ router.post(
             },
             include: ANNOUNCEMENT_INCLUDE,
           });
+          const units =
+            targetAudience === "LEADERSHIP" ? await leadershipUnits(tx) : null;
           const sent = await notify(tx, {
             recipients: await announcementAudience(tx, row),
             actorId: req.user.id,
@@ -212,7 +215,7 @@ router.post(
             title: "New announcement",
             message: `${row.senderName}: ${row.title}`,
             link: `/announcements/${row.id}`,
-            societyId: row.societyId,
+            societyId: units ? (userId) => units.get(userId) : row.societyId,
           });
           return { created: row, notifications: sent };
         },

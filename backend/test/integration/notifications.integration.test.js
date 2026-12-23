@@ -122,7 +122,11 @@ before(async () => {
         scope: "society",
       },
     });
-    for (const p of [approve, view])
+    // As in the real matrix, the advisor also has Community Hub.
+    const hub = await prisma.permission.findUnique({
+      where: { key: "community_hub:view" },
+    });
+    for (const p of [approve, view, hub])
       await prisma.rolePermission.create({
         data: { roleId: role.id, permissionId: p.id, accessLevel: "full" },
       });
@@ -325,6 +329,96 @@ describe("someone whose position has ended", () => {
       assert.equal((await saved()).memberA, undefined);
     } finally {
       await setEnd(null);
+    }
+  });
+});
+
+describe("what is read, and what a bulk action covers", () => {
+  const link = `/community?conversation=${conversation.id}`;
+  const row = (createdAt, extra = {}) => ({
+    userId: ids.memberA,
+    title: "t",
+    message: "m",
+    createdAt,
+    ...extra,
+  });
+  const add = (data) =>
+    db((prisma) => prisma.notification.createMany({ data }));
+  const unread = () =>
+    db((prisma) =>
+      prisma.notification.count({
+        where: { userId: ids.memberA, isRead: false },
+      }),
+    );
+
+  test("an open page reads only its own, up to what was shown", async () => {
+    const at = (s) => new Date(Date.UTC(2030, 0, 1, 0, 0, s));
+    await add([
+      row(at(1), { link }),
+      row(at(9), { link }),
+      row(at(1), { link: "/tasks" }),
+      row(at(1), { link, userId: ids.chairA }),
+    ]);
+    await ok("memberA", "PATCH", "/notifications/read-link", {
+      link,
+      upTo: at(5).toISOString(),
+    });
+    assert.equal(await unread(), 2);
+    assert.equal((await saved()).chairA[0].isRead, false);
+    const bad = await call("memberA", "PATCH", "/notifications/read-link", {
+      link: { not: "x" },
+      upTo: at(5).toISOString(),
+    });
+    assert.equal(bad.status, 400);
+  });
+
+  test("deleting all is refused when more now match than were shown", async () => {
+    const past = new Date(Date.now() - 60_000);
+    await add([row(past), row(past, { isRead: true })]);
+    const body = {
+      action: "delete",
+      all: true,
+      status: "read",
+      upTo: new Date().toISOString(),
+      max: 1,
+    };
+    // Read elsewhere after the person was shown one read notification.
+    await db((prisma) =>
+      prisma.notification.updateMany({ data: { isRead: true } }),
+    );
+    const res = await call("memberA", "POST", "/notifications/bulk", body);
+    assert.equal(res.status, 409);
+    assert.equal((await saved()).memberA.length, 2);
+    await ok("memberA", "POST", "/notifications/bulk", { ...body, max: 2 });
+    assert.equal((await saved()).memberA, undefined);
+  });
+
+  test("a role without Community Hub hears nothing about boards", async () => {
+    const where = { userId: ids.memberA, status: "approved" };
+    const board = await ok("chairA", "POST", "/channels", {
+      name: `nohub-${RUN}`,
+      type: "board",
+      societyId: A,
+    });
+    const roles = await db(async (prisma) =>
+      (await prisma.appointment.findMany({ where })).map((a) => a.roleId),
+    );
+    const view = {
+      roleId: { in: roles },
+      permission: { key: "community_hub:view" },
+    };
+    const grants = await db((prisma) =>
+      prisma.rolePermission.findMany({ where: view }),
+    );
+    await db((prisma) => prisma.rolePermission.deleteMany({ where: view }));
+    try {
+      await ok("chairA", "POST", `/boards/${board.id}/cards`, {
+        title: "Card",
+        assignees: [ids.memberA],
+      });
+      assert.equal((await saved()).memberA, undefined);
+    } finally {
+      await db((prisma) => prisma.rolePermission.createMany({ data: grants }));
     }
   });
 });

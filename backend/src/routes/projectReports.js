@@ -386,10 +386,12 @@ router.patch(
           });
         }
         if (data.status === "SUBMITTED" && before?.status !== "SUBMITTED") {
-          notifications = await notifySubmitted(tx, req, {
-            ...report,
-            title: data.title ?? report.title,
-          });
+          // As stored now: it may have been renamed since it was looked up.
+          notifications = await notifySubmitted(
+            tx,
+            req,
+            await tx.projectReport.findUnique({ where: { id: report.id } }),
+          );
         }
         return true;
       });
@@ -485,12 +487,16 @@ router.post(
           },
         });
         if (count === 0) return null;
+        const { title } = await tx.projectReport.findUnique({
+          where: { id: report.id },
+          select: { title: true },
+        });
         return notify(tx, {
           recipients: [report.createdById],
           actorId: req.user.id,
           type: "report",
           title: "Report approved",
-          message: `${req.user.name} approved ${quoted(report.title)}`,
+          message: `${req.user.name} approved ${quoted(title)}`,
           link: `/reports/${report.id}`,
           societyId: report.societyId,
         });

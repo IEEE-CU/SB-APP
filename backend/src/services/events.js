@@ -370,9 +370,12 @@ async function deleteEvent(user, id, deliver) {
   const notifications = await prisma.$transaction(async (tx) => {
     // The lock makes a registration in progress finish first, so its owner is told too.
     await lockEvent(tx, event.id);
+    // As it is now: it may have been moved or renamed since it was looked up.
+    const current = await tx.event.findUnique({ where: { id: event.id } });
+    if (!current) return [];
     const registered =
-      event.date >= startOfToday()
-        ? await registrantsOf(tx, event.id, event.societyId)
+      current.date >= startOfToday()
+        ? await registrantsOf(tx, current.id, current.societyId)
         : [];
     // Speakers, images and registrations belong to the event and go with it (cascade).
     const { count } = await tx.event.deleteMany({ where: { id: event.id } });
@@ -382,9 +385,9 @@ async function deleteEvent(user, id, deliver) {
       actorId: user.id,
       type: "event",
       title: "Event cancelled",
-      message: `${quoted(event.title)} was cancelled`,
+      message: `${quoted(current.title)} was cancelled`,
       link: "/events",
-      societyId: event.societyId,
+      societyId: current.societyId,
     });
   });
   deliver?.(notifications);
