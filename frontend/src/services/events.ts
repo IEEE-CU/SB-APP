@@ -12,6 +12,12 @@ export const eventService = {
       params: { page, limit },
       signal,
     }),
+  /** Today and later, soonest first, without cancelled or finished events. */
+  getUpcomingEvents: (limit: number, signal?: AbortSignal) =>
+    api.get<PaginatedResponse<Event>>("/events", {
+      params: { upcoming: true, limit },
+      signal,
+    }),
   getEvent: (id: string, signal?: AbortSignal) =>
     api.get<ApiResponse<Event>>(`/events/${id}`, { signal }),
   createEvent: (data: CreateEventPayload) =>

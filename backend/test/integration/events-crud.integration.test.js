@@ -16,6 +16,7 @@ const assert = require("node:assert/strict");
 
 const { requireHarnessTarget, withDatabase } = require("./helpers/target");
 const { createSession } = require("./helpers/session");
+const { startOfToday } = require("../../src/utils/branchDay");
 
 const target = requireHarnessTarget();
 const session = createSession(target);
@@ -340,5 +341,77 @@ describe("read and list", () => {
     const res = await req("loner", "GET", "/events");
     assert.equal(res.status, 200);
     assert.equal(res.body.count, 0);
+  });
+});
+
+describe("what is upcoming", () => {
+  const day = (n) => new Date(startOfToday().getTime() + n * 24 * 3600 * 1000);
+  const titles = (rows) =>
+    rows
+      .map((e) => e.title)
+      .filter((title) => title.startsWith(`${TAG}-up`))
+      .map((title) => title.slice(`${TAG}-up-`.length));
+
+  before(() =>
+    withDatabase(target, async (prisma) => {
+      const societyId = societies.A.id;
+      const event = (name, days, status = "PUBLISHED") => ({
+        societyId,
+        title: `${TAG}-up-${name}`,
+        date: day(days),
+        status,
+        eventType: "Workshop",
+        participants: 1,
+        description: "x",
+      });
+      await prisma.event.createMany({
+        data: [
+          event("later", 5),
+          event("today", 0),
+          event("tomorrow", 1),
+          event("yesterday", -1),
+          event("cancelled", 2, "CANCELLED"),
+          event("finished", 0, "COMPLETED"),
+        ],
+      });
+      await prisma.calendarEvent.createMany({
+        data: [-1, 0, 1].map((n) => ({
+          societyId,
+          title: `${TAG}-up-day ${n}`,
+          date: day(n),
+          description: "x",
+        })),
+      });
+    }),
+  );
+  after(() =>
+    withDatabase(target, (prisma) =>
+      prisma.calendarEvent.deleteMany({
+        where: { title: { startsWith: TAG } },
+      }),
+    ),
+  );
+
+  test("GET /events?upcoming=true: today first, without past, cancelled or finished", async () => {
+    const all = "/events?upcoming=true&limit=100";
+    const res = await req("chairA", "GET", all);
+    assert.deepEqual(titles(res.body.data), ["today", "tomorrow", "later"]);
+    const soonest = await req("chairA", "GET", "/events?upcoming=true&limit=1");
+    assert.deepEqual(titles(soonest.body.data), ["today"]);
+    const other = await req("chairB", "GET", all);
+    assert.equal(other.status, 200);
+    assert.deepEqual(titles(other.body.data), []);
+  });
+
+  test("both dashboards keep today's calendar entries all day", async () => {
+    for (const route of [
+      "/dashboard",
+      `/dashboard/society/${societies.A.id}`,
+    ]) {
+      const res = await req("admin", "GET", route);
+      assert.equal(res.status, 200, route);
+      const shown = titles(res.body.data.upcomingEvents);
+      assert.deepEqual(shown, ["day 0", "day 1"], route);
+    }
   });
 });
