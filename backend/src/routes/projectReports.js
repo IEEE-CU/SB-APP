@@ -15,6 +15,12 @@ const {
   pageMeta,
 } = require("../utils/http");
 const { REPORT_INCLUDE, reportToApi } = require("../services/projectReports");
+const {
+  notify,
+  deliver,
+  quoted,
+  approversOf,
+} = require("../services/notifications");
 
 const router = express.Router();
 
@@ -89,6 +95,23 @@ function reportData(body) {
 
 const reloaded = (id) =>
   prisma.projectReport.findUnique({ where: { id }, include: REPORT_INCLUDE });
+
+/** Tells the society's approvers a report is waiting (inside the report's transaction). */
+const notifySubmitted = async (tx, req, report) =>
+  notify(tx, {
+    recipients: await approversOf(
+      tx,
+      report.societyId,
+      "reports:approve",
+      req.user.id,
+    ),
+    actorId: req.user.id,
+    type: "report",
+    title: "Report waiting for approval",
+    message: `${req.user.name} submitted ${quoted(report.title)}`,
+    link: `/reports/${report.id}`,
+    societyId: report.societyId,
+  });
 
 /**
  * @route   GET /api/project-reports
@@ -250,21 +273,32 @@ router.post(
       }
 
       const data = reportData(body);
-      const created = await prisma.projectReport.create({
-        data: {
-          ...data,
-          description: description || content || "",
-          type: data.type || "general",
-          societyId: finalSocietyId,
-          projectId: projectId || null,
-          createdById: req.user.id,
-          status: "SUBMITTED",
-          ...(body.images !== undefined
-            ? { images: { create: imageRows(body.images) } }
-            : {}),
+      const images =
+        body.images !== undefined
+          ? { images: { create: imageRows(body.images) } }
+          : {};
+      const { created, notifications } = await prisma.$transaction(
+        async (tx) => {
+          const row = await tx.projectReport.create({
+            data: {
+              ...data,
+              description: description || content || "",
+              type: data.type || "general",
+              societyId: finalSocietyId,
+              projectId: projectId || null,
+              createdById: req.user.id,
+              status: "SUBMITTED",
+              ...images,
+            },
+            include: REPORT_INCLUDE,
+          });
+          return {
+            created: row,
+            notifications: await notifySubmitted(tx, req, row),
+          };
         },
-        include: REPORT_INCLUDE,
-      });
+      );
+      deliver(req.app.get("io"), notifications);
 
       return res
         .status(201)
@@ -333,7 +367,11 @@ router.patch(
 
       // The "not approved" check is repeated in the write, so an approval that
       // lands between the read above and this write cannot be overwritten.
+      let notifications = [];
       const changed = await prisma.$transaction(async (tx) => {
+        // Two overlapping submits must not both count as the one that submitted it.
+        const [before] =
+          await tx.$queryRaw`SELECT status::text AS status FROM project_reports WHERE id = ${report.id}::uuid FOR UPDATE`;
         const { count } = await tx.projectReport.updateMany({
           where: { id: report.id, status: { not: "APPROVED" } },
           data,
@@ -347,10 +385,17 @@ router.patch(
             data: images.map((image) => ({ ...image, reportId: report.id })),
           });
         }
+        if (data.status === "SUBMITTED" && before?.status !== "SUBMITTED") {
+          notifications = await notifySubmitted(tx, req, {
+            ...report,
+            title: data.title ?? report.title,
+          });
+        }
         return true;
       });
       if (!changed)
         return invalidState(res, "Approved reports cannot be edited");
+      deliver(req.app.get("io"), notifications);
 
       return res.json({
         success: true,
@@ -430,15 +475,29 @@ router.post(
       }
 
       // Only one of two simultaneous approvals can change the row.
-      const { count } = await prisma.projectReport.updateMany({
-        where: { id: report.id, status: { not: "APPROVED" } },
-        data: {
-          status: "APPROVED",
-          approvedById: req.user.id,
-          approvedAt: new Date(),
-        },
+      const notifications = await prisma.$transaction(async (tx) => {
+        const { count } = await tx.projectReport.updateMany({
+          where: { id: report.id, status: { not: "APPROVED" } },
+          data: {
+            status: "APPROVED",
+            approvedById: req.user.id,
+            approvedAt: new Date(),
+          },
+        });
+        if (count === 0) return null;
+        return notify(tx, {
+          recipients: [report.createdById],
+          actorId: req.user.id,
+          type: "report",
+          title: "Report approved",
+          message: `${req.user.name} approved ${quoted(report.title)}`,
+          link: `/reports/${report.id}`,
+          societyId: report.societyId,
+        });
       });
-      if (count === 0) return invalidState(res, "Report is already approved");
+      if (!notifications)
+        return invalidState(res, "Report is already approved");
+      deliver(req.app.get("io"), notifications);
 
       return res.json({
         success: true,

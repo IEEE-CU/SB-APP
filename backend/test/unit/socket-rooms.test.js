@@ -271,8 +271,8 @@ test("an unknown channel or conversation is not joined", async () => {
   await fire(socket, "channel:join", missing);
   await fire(socket, "conversation:join", missing);
 
-  // Only the society room joined at connection time (existing behavior).
-  assert.deepEqual([...socket.rooms], [`society:${SOC_A}`]);
+  // Only the rooms joined at connection time: the user's own and their society's.
+  assert.deepEqual([...socket.rooms], [`user:${USER}`, `society:${SOC_A}`]);
 });
 
 // ---- payload validation ------------------------------------------------------------
@@ -312,8 +312,8 @@ test("AUD-024: malformed payloads are rejected safely and never throw", async ()
     }
   }
 
-  // Only the society room joined at connection time (existing behavior).
-  assert.deepEqual([...socket.rooms], [`society:${SOC_A}`]);
+  // Only the rooms joined at connection time: the user's own and their society's.
+  assert.deepEqual([...socket.rooms], [`user:${USER}`, `society:${SOC_A}`]);
 });
 
 test("a lookup failure is contained (no throw, no join)", async () => {

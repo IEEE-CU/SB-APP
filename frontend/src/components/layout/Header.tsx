@@ -3,6 +3,8 @@ import { Link, useLocation } from "react-router-dom";
 import { Sun, Moon, Menu, ChevronRight } from "lucide-react";
 import { useThemeStore } from "@/store/themeStore";
 import { useBreadcrumbStore } from "@/store/breadcrumbStore";
+import { useAuthStore } from "@/store/authStore";
+import NotificationDrawer from "./NotificationDrawer";
 
 interface HeaderProps {
   onMenuClick?: () => void;
@@ -26,6 +28,7 @@ const ROUTE_LABELS: Record<string, string> = {
   admin: "Admin",
   users: "Users & roles",
   profile: "Profile",
+  notifications: "Notifications",
   "change-password": "Change password",
   new: "New",
   edit: "Edit",
@@ -74,6 +77,7 @@ export default function Header({ onMenuClick }: HeaderProps) {
   const { darkMode, toggleDarkMode } = useThemeStore();
   const segmentLabels = useBreadcrumbStore((s) => s.segmentLabels);
   const { pathname } = useLocation();
+  const signedIn = useAuthStore((s) => !!s.token);
 
   const segments = pathname.split("/").filter(Boolean);
   const crumbs = segments.map((seg, idx) => {
@@ -141,15 +145,18 @@ export default function Header({ onMenuClick }: HeaderProps) {
         </nav>
       </div>
 
-      <button
-        type="button"
-        onClick={toggleDarkMode}
-        className="p-1.5 rounded-md hover:bg-surface-hover text-ink-secondary"
-        title={darkMode ? "Switch to light mode" : "Switch to dark mode"}
-        aria-label="Toggle theme"
-      >
-        {darkMode ? <Sun size={16} /> : <Moon size={16} />}
-      </button>
+      <div className="flex items-center gap-1 flex-shrink-0">
+        {signedIn && <NotificationDrawer />}
+        <button
+          type="button"
+          onClick={toggleDarkMode}
+          className="p-1.5 rounded-md hover:bg-surface-hover text-ink-secondary"
+          title={darkMode ? "Switch to light mode" : "Switch to dark mode"}
+          aria-label="Toggle theme"
+        >
+          {darkMode ? <Sun size={16} /> : <Moon size={16} />}
+        </button>
+      </div>
     </header>
   );
 }

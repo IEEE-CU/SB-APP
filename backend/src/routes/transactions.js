@@ -7,6 +7,7 @@ const {
 const { requirePermission } = require("../middleware/rbac");
 const transactions = require("../services/transactions");
 const { respondOrNext } = require("../services/serviceError");
+const { deliver } = require("../services/notifications");
 
 const router = express.Router();
 
@@ -18,12 +19,13 @@ router.use(authenticate);
 // same database transaction) live in services/transactions.js. Every route also
 // needs the matching RBAC permission (finance:view/create/edit/delete/approve).
 
-// What the audit row records about the request.
+// What the audit row records about the request, and how saved notifications are pushed.
 const ctxOf = (req) => ({
   user: req.user,
   ip: req.ip,
   route: req.originalUrl,
   method: req.method,
+  deliver: (rows) => deliver(req.app.get("io"), rows),
 });
 
 const listAnswer = (res, data) =>

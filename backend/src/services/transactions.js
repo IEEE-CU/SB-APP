@@ -4,6 +4,7 @@ const { prisma } = require("../config/prisma");
 const { isValidId } = require("../db/ids");
 const { lockTransaction } = require("../db/locks");
 const { logAudit } = require("./auditLogger");
+const { notify, quoted } = require("./notifications");
 const {
   TRANSACTION_INCLUDE,
   transactionToApi,
@@ -341,7 +342,16 @@ const decideTransaction = async (ctx, id, decision) => {
       where: { id: transaction.id },
     });
     await audit(ctx, action, row, {}, tx);
-    return { row };
+    // No link: finance has no page yet.
+    const notifications = await notify(tx, {
+      recipients: [row.createdById],
+      actorId: ctx.user.id,
+      type: "finance",
+      title: `Transaction ${decision.toLowerCase()}`,
+      message: `${ctx.user.name} ${decision.toLowerCase()} ${quoted(row.description || row.category)}`,
+      societyId: row.societyId,
+    });
+    return { row, notifications };
   });
 
   if (outcome.error === "original-not-approved")
@@ -349,6 +359,7 @@ const decideTransaction = async (ctx, id, decision) => {
   if (outcome.error === "already-decided")
     throw conflict("Transaction was already decided");
 
+  ctx.deliver?.(outcome.notifications);
   return populated(outcome.row.id);
 };
 

@@ -3,8 +3,11 @@ import type { ApiResponse } from "@/types/api";
 import type { Conversation, Message } from "@/types/models";
 
 export const conversationsService = {
-  getConversations: () =>
-    api.get<ApiResponse<Conversation[]>>("/conversations"),
+  // Someone who sees every unit names the one they are looking at.
+  getConversations: (societyId?: string) =>
+    api.get<ApiResponse<Conversation[]>>("/conversations", {
+      params: societyId ? { societyId } : undefined,
+    }),
 
   // The members of the caller's own society, as { id, name } only (GET /users is admin-only).
   getRecipients: () =>

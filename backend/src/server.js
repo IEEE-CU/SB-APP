@@ -243,6 +243,25 @@ function startServer() {
         })
         .catch((err) => console.error("Opportunities scrape failed:", err));
     });
+
+    const {
+      sendReminders,
+      deleteOldNotifications,
+    } = require("./services/reminders");
+    // Hourly: remind people of events and due dates within the next day (each once).
+    cron.schedule("5 * * * *", () => {
+      runExclusive("reminders", 1800, () => sendReminders({ io })).catch(
+        (err) => console.error("Reminders failed:", err.message),
+      );
+    });
+    // Daily: forget read notifications after 90 days.
+    cron.schedule("30 3 * * *", () => {
+      runExclusive("notification-cleanup", 1800, () =>
+        deleteOldNotifications(),
+      ).catch((err) =>
+        console.error("Notification cleanup failed:", err.message),
+      );
+    });
   }
 
   // Graceful shutdown: stop accepting new connections, let in-flight

@@ -20,6 +20,7 @@ const SERVICES = [
   "opportunities",
   "tasks",
   "channels",
+  "notifications",
 ];
 
 test("every read in a service accepts and forwards an abort signal", () => {
@@ -53,11 +54,16 @@ test("every query hook is scoped, gated on login and uses a signal", () => {
       file === "useSeed.ts" ||
       file === "editLoad.ts" ||
       file === "me.ts" ||
-      file === "messageCache.ts"
+      file === "messageCache.ts" ||
+      file === "notificationCache.ts"
     )
       continue;
     const src = read(`../../src/queries/${file}`);
-    const hooks = src.split(/\nexport function /).slice(1);
+    // Hooks that write or listen have no read of their own.
+    const hooks = src
+      .split(/\nexport function /)
+      .slice(1)
+      .filter((h) => !/^use(Mark|Live)/.test(h));
     for (const h of hooks) {
       const name = h.split("(")[0];
       assert.match(h, /useScope\(\)/, `${file}:${name} ignores scope`);
@@ -136,7 +142,13 @@ function isWriteCall(node) {
 
 /** Writes found in a file, with whether each one sits inside a callback given to useWrite. */
 function findWrites(source, fileName) {
-  const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const sf = ts.createSourceFile(
+    fileName,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX,
+  );
   const found = [];
   const visit = (node) => {
     if (ts.isCallExpression(node)) {
@@ -203,7 +215,10 @@ test("no page or component writes to a cached resource outside useWrite", () => 
     if (NOT_CACHED.has(key)) continue;
     for (const w of findWrites(read(file), key)) {
       writes += 1;
-      assert.ok(w.inside, `${key}:${w.line} writes outside useWrite: ${w.name}`);
+      assert.ok(
+        w.inside,
+        `${key}:${w.line} writes outside useWrite: ${w.name}`,
+      );
     }
   }
   assert.ok(writes > 5, "found the writes");

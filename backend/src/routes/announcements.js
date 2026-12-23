@@ -10,6 +10,11 @@ const {
   ANNOUNCEMENT_INCLUDE,
   announcementToApi,
 } = require("../services/announcements");
+const {
+  notify,
+  deliver,
+  announcementAudience,
+} = require("../services/notifications");
 
 const router = express.Router();
 
@@ -184,19 +189,35 @@ router.post(
       // createdBy is always the authenticated caller. A custom sender name (for an
       // institutional post such as "Dean of Engineering") is for administrators
       // only; everyone else's announcements carry their own name.
-      const created = await prisma.announcement.create({
-        data: {
-          title,
-          message,
-          date: date ? toDate(date) : new Date(),
-          senderName:
-            isAdmin(req.user) && senderName ? senderName : req.user.name,
-          createdById: req.user.id,
-          targetAudience,
-          societyId: targetAudience === "SOCIETY" ? societyId : null,
+      // The announcement and the notifications of its audience are saved together.
+      const { created, notifications } = await prisma.$transaction(
+        async (tx) => {
+          const row = await tx.announcement.create({
+            data: {
+              title,
+              message,
+              date: date ? toDate(date) : new Date(),
+              senderName:
+                isAdmin(req.user) && senderName ? senderName : req.user.name,
+              createdById: req.user.id,
+              targetAudience,
+              societyId: targetAudience === "SOCIETY" ? societyId : null,
+            },
+            include: ANNOUNCEMENT_INCLUDE,
+          });
+          const sent = await notify(tx, {
+            recipients: await announcementAudience(tx, row),
+            actorId: req.user.id,
+            type: "announcement",
+            title: "New announcement",
+            message: `${row.senderName}: ${row.title}`,
+            link: `/announcements/${row.id}`,
+            societyId: row.societyId,
+          });
+          return { created: row, notifications: sent };
         },
-        include: ANNOUNCEMENT_INCLUDE,
-      });
+      );
+      deliver(req.app.get("io"), notifications);
 
       res.status(201).json({
         success: true,

@@ -224,17 +224,17 @@ enum ApprovalStatus {
 // ───────────── identity and access ─────────────
 
 model User {
-  id                String    @id @default(uuid()) @db.Uuid
-  email             String    @unique
-  password          String
-  name              String
-  societyId         String?   @db.Uuid
-  avatarUrl         String    @default("")
-  passwordChangedAt DateTime?
+  id                 String    @id @default(uuid()) @db.Uuid
+  email              String    @unique
+  password           String
+  name               String
+  societyId          String?   @db.Uuid
+  avatarUrl          String    @default("")
+  passwordChangedAt  DateTime?
   // Set when an administrator resets the password: the user must choose their own before doing anything else.
-  passwordMustChange Boolean  @default(false)
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  passwordMustChange Boolean   @default(false)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
   society Society? @relation("UserSociety", fields: [societyId], references: [id], onDelete: SetNull)
 
@@ -257,6 +257,7 @@ model User {
   projectReportsCreated  ProjectReport[]     @relation("ReportCreatedBy")
   projectReportsApproved ProjectReport[]     @relation("ReportApprovedBy")
   reactions              Reaction[]
+  sentReminders          SentReminder[]
   snapshotsSubmitted     ReportSnapshot[]    @relation("SnapshotSubmittedBy")
   snapshotsApproved      ReportSnapshot[]    @relation("SnapshotApprovedBy")
   termsAsChair           SocietyTerm[]       @relation("TermChair")
@@ -364,6 +365,7 @@ model Society {
   channels          Channel[]
   communityMessages CommunityMessage[]
   conversations     Conversation[]
+  notifications     Notification[]
   events            Event[]
   messages          Message[]
   milestones        Milestone[]
@@ -614,13 +616,33 @@ model Notification {
   title     String
   message   String
   type      String   @default("info")
+  // In-app path to open, and the unit it must be opened under (null: any).
+  link      String?
+  societyId String?  @db.Uuid
   isRead    Boolean  @default(false)
   createdAt DateTime @default(now())
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  society Society? @relation(fields: [societyId], references: [id], onDelete: SetNull)
 
   @@index([userId, isRead])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([societyId])
   @@map("notifications")
+}
+
+/// One row per reminder already sent, so it is never sent twice (services/reminders.js).
+model SentReminder {
+  userId String   @db.Uuid
+  // "<event|task|card>:<id>:<date>"
+  key    String
+  sentAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, key])
+  @@index([sentAt])
+  @@map("sent_reminders")
 }
 
 // ───────────── work management ─────────────

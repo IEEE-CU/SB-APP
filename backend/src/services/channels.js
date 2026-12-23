@@ -14,14 +14,17 @@ const {
   reactionsByMessage,
 } = require("./messages");
 const { ServiceError } = require("./serviceError");
+const { notify, notifyDirectMessage, belongsTo } = require("./notifications");
+const { toPlainPreview } = require("../utils/conversationPreview");
 
 /*
  * Channel, thread and poll rules. The route only reads the request and shapes
  * the answer. Every function takes `ctx`:
- *   { user, scopeFilter, userScope, emit }
+ *   { user, scopeFilter, userScope, emit, deliver }
  * where `scopeFilter` / `userScope` come from the RBAC middleware (what
  * isSocietyInScope reads) and `emit(room, event, payload)` sends a Socket.IO
- * event (a no-op when sockets are not running).
+ * event (a no-op when sockets are not running). `deliver(rows)` pushes saved
+ * notifications.
  */
 
 const CHANNEL_TYPES = ["chat", "board"];
@@ -70,6 +73,38 @@ async function canAccessMessage(ctx, message) {
     return conversation.userOneId === uid || conversation.userTwoId === uid;
   }
   return false;
+}
+
+/**
+ * Tells the author of `parent` about a reply in a channel. The text is not quoted, and an
+ * author who has left the society since is not told at all. In a direct conversation a reply
+ * is a message like any other, so the other person is told, whoever wrote the parent.
+ */
+async function notifyReply(tx, ctx, parent, reply) {
+  if (parent.conversationId) {
+    return notifyDirectMessage(tx, {
+      conversation: await tx.conversation.findUnique({
+        where: { id: parent.conversationId },
+      }),
+      sender: ctx.user,
+      preview: toPlainPreview(reply),
+    });
+  }
+  if (parent.authorId === String(ctx.user.id)) return [];
+  if (!(await belongsTo(tx, parent.authorId, parent.societyId))) return [];
+  const channel = await tx.channel.findUnique({
+    where: { id: parent.channelId },
+    select: { name: true },
+  });
+  return notify(tx, {
+    recipients: [parent.authorId],
+    actorId: String(ctx.user.id),
+    type: "reply",
+    title: "New reply",
+    message: `${ctx.user.name} replied to your message in #${channel.name}`,
+    link: `/channels/${parent.channelId}`,
+    societyId: parent.societyId,
+  });
 }
 
 /** A message by id, or null when the id is not a valid UUID or no such message exists. */
@@ -288,7 +323,7 @@ async function createChannelMessage(ctx, id, rawBody) {
   // A reply may only target a parent inside this same channel, otherwise a
   // caller could graft a message onto a thread in another channel/society.
   const requestedParentId = parentMessageId || parentId || null;
-  let validatedParentId = null;
+  let validatedParent = null;
   if (requestedParentId) {
     const parent =
       typeof requestedParentId === "string"
@@ -300,29 +335,38 @@ async function createChannelMessage(ctx, id, rawBody) {
         "Parent message does not belong to this channel",
       );
     }
-    validatedParentId = parent.id;
+    validatedParent = parent;
   }
 
-  const message = await prisma.message.create({
-    data: {
-      body: messageContent,
-      plainText: plainText || messageContent,
-      imageUrl: imageUrl || firstAttachment || null,
-      authorId: String(ctx.user.id),
-      societyId: channel.societyId,
-      channelId: channel.id,
-      calendarDate,
-      calendarTime,
-      parentMessageId: validatedParentId,
-      ...(parsedPoll
-        ? {
-            pollQuestion: parsedPoll.question,
-            pollOptions: { create: parsedPoll.create },
-          }
-        : {}),
-    },
-    include: MESSAGE_INCLUDE,
+  const { message, notifications } = await prisma.$transaction(async (tx) => {
+    const created = await tx.message.create({
+      data: {
+        body: messageContent,
+        plainText: plainText || messageContent,
+        imageUrl: imageUrl || firstAttachment || null,
+        authorId: String(ctx.user.id),
+        societyId: channel.societyId,
+        channelId: channel.id,
+        calendarDate,
+        calendarTime,
+        parentMessageId: validatedParent ? validatedParent.id : null,
+        ...(parsedPoll
+          ? {
+              pollQuestion: parsedPoll.question,
+              pollOptions: { create: parsedPoll.create },
+            }
+          : {}),
+      },
+      include: MESSAGE_INCLUDE,
+    });
+    return {
+      message: created,
+      notifications: validatedParent
+        ? await notifyReply(tx, ctx, validatedParent, created)
+        : [],
+    };
   });
+  ctx.deliver?.(notifications);
 
   const payload = messageToApi(message, []);
   ctx.emit(`channel_${channel.id}`, "message:new", payload);
@@ -361,30 +405,37 @@ async function createReply(ctx, messageId, rawBody) {
   // The reply and the parent's thread counters change together or not at all; the
   // counter is incremented in the database so two simultaneous replies are both
   // counted.
-  const { reply, parent } = await prisma.$transaction(async (tx) => {
-    const created = await tx.message.create({
-      data: {
-        body,
-        plainText: plainText || body,
-        imageUrl: imageUrl || null,
-        authorId: String(ctx.user.id),
-        societyId: parentMessage.societyId,
-        channelId: parentMessage.channelId,
-        conversationId: parentMessage.conversationId,
-        parentMessageId: parentMessage.id,
-      },
-      include: MESSAGE_INCLUDE,
-    });
-    const updatedParent = await tx.message.update({
-      where: { id: parentMessage.id },
-      data: {
-        replyCount: { increment: 1 },
-        lastReplyTime: created.createdAt,
-        lastReplyAuthorId: String(ctx.user.id),
-      },
-    });
-    return { reply: created, parent: updatedParent };
-  });
+  const { reply, parent, notifications } = await prisma.$transaction(
+    async (tx) => {
+      const created = await tx.message.create({
+        data: {
+          body,
+          plainText: plainText || body,
+          imageUrl: imageUrl || null,
+          authorId: String(ctx.user.id),
+          societyId: parentMessage.societyId,
+          channelId: parentMessage.channelId,
+          conversationId: parentMessage.conversationId,
+          parentMessageId: parentMessage.id,
+        },
+        include: MESSAGE_INCLUDE,
+      });
+      const updatedParent = await tx.message.update({
+        where: { id: parentMessage.id },
+        data: {
+          replyCount: { increment: 1 },
+          lastReplyTime: created.createdAt,
+          lastReplyAuthorId: String(ctx.user.id),
+        },
+      });
+      return {
+        reply: created,
+        parent: updatedParent,
+        notifications: await notifyReply(tx, ctx, parentMessage, created),
+      };
+    },
+  );
+  ctx.deliver?.(notifications);
 
   const payload = messageToApi(reply, []);
   ctx.emit(roomOf(parent), "message:reply", {

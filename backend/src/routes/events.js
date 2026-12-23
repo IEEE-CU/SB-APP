@@ -4,6 +4,7 @@ const { authenticate, societyAccess } = require("../middleware/auth");
 const { requirePermission } = require("../middleware/rbac");
 const events = require("../services/events");
 const { respondOrNext } = require("../services/serviceError");
+const { deliver } = require("../services/notifications");
 
 const router = express.Router();
 
@@ -67,12 +68,16 @@ router.post(
   },
 );
 
+// Pushes saved notifications to the people who are online.
+const pushTo = (req) => (rows) => deliver(req.app.get("io"), rows);
+
 async function updateEvent(req, res, next) {
   try {
     const event = await events.updateEvent(
       req.user,
       req.params.id,
       req.body || {},
+      pushTo(req),
     );
     return res.json({ success: true, data: events.eventToApi(event) });
   } catch (error) {
@@ -110,7 +115,7 @@ router.delete(
   societyAccess,
   async (req, res, next) => {
     try {
-      await events.deleteEvent(req.user, req.params.id);
+      await events.deleteEvent(req.user, req.params.id, pushTo(req));
       return res.json({ success: true, message: "Event deleted" });
     } catch (error) {
       return respondOrNext(res, next, error);
