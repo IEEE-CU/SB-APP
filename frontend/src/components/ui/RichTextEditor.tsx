@@ -50,11 +50,9 @@ function sanitizeHtml(raw: string): string {
 }
 
 function isHtmlEmpty(html: string): boolean {
-  const text = html
-    .replace(/<[^>]*>/g, "")
-    .replace(/&nbsp;/g, " ")
-    .trim();
-  return text.length === 0;
+  // A real parser, in a detached document that runs nothing. trim() covers &nbsp; too.
+  const { body } = new DOMParser().parseFromString(html, "text/html");
+  return body.textContent.trim().length === 0;
 }
 
 function normalizeSafeLink(input: string): string | null {

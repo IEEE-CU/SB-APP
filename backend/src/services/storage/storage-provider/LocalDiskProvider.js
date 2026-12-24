@@ -21,8 +21,16 @@ class LocalDiskProvider {
 
   #file(blobName, { forUpload = false } = {}) {
     assertBlobName(blobName);
-    const full = path.join(this.root, blobName);
-    if (path.dirname(full) !== this.root) throw new Error("Invalid blobName.");
+    const full = path.resolve(this.root, blobName);
+    // Must be a file directly in the root. (The prefix test is also the form CodeQL
+    // recognises as a path check.)
+    if (
+      !full.startsWith(path.join(this.root, path.sep)) ||
+      path.dirname(full) !== this.root ||
+      // resolve() reads a Windows "C:name" as the file "name": never act on another blob.
+      path.basename(full) !== blobName
+    )
+      throw new Error("Invalid blobName.");
     if (blobName.endsWith(".meta.json") || blobName.startsWith("."))
       throw new Error("Invalid blobName.");
     // New uploads leave room for the ".meta.json" sidecar within a 255-byte filename limit.

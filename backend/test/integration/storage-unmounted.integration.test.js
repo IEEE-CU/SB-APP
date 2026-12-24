@@ -57,32 +57,26 @@ const ROUTES = [
 ];
 
 for (const caller of CALLERS) {
-  describe(
-    `storage API is unavailable to an ${caller.label} caller`.replace(
-      "an anonymous",
-      "an anonymous",
-    ),
-    () => {
-      for (const route of ROUTES) {
-        test(`${route.name} returns the application's 404`, async () => {
-          const res = await request(caller.userKey, route.method, route.path, {
-            ...(route.upload ? { raw: uploadBody() } : {}),
-          });
-
-          assert.equal(res.status, 404, `${route.name} returned ${res.status}`);
-          assert.equal(res.body.success, false);
-          assert.equal(res.body.message, `Route ${route.path} not found`);
-          // No handler ran: nothing about files or blobs in the response.
-          assert.equal(
-            /blob|container|stored-/i.test(
-              res.body.message.replace(route.path, ""),
-            ),
-            false,
-          );
+  describe(`storage API is unavailable to an ${caller.label} caller`, () => {
+    for (const route of ROUTES) {
+      test(`${route.name} returns the application's 404`, async () => {
+        const res = await request(caller.userKey, route.method, route.path, {
+          ...(route.upload ? { raw: uploadBody() } : {}),
         });
-      }
-    },
-  );
+
+        assert.equal(res.status, 404, `${route.name} returned ${res.status}`);
+        assert.equal(res.body.success, false);
+        assert.equal(res.body.message, `Route ${route.path} not found`);
+        // No handler ran: nothing about files or blobs in the response.
+        assert.equal(
+          /blob|container|stored-/i.test(
+            res.body.message.replace(route.path, ""),
+          ),
+          false,
+        );
+      });
+    }
+  });
 }
 
 describe("storage containment side effects", () => {
