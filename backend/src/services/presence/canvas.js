@@ -1,0 +1,163 @@
+"use strict";
+
+const { prisma } = require("../../config/prisma");
+const { isValidId } = require("../../db/ids");
+const { resolvePermissions } = require("../resolvePermissions");
+const { isGrantingLevel } = require("../../middleware/rbac");
+const { canAccessChannel } = require("./access");
+const { idFromPayload, safeAck } = require("./payloads");
+
+/*
+ * The saved whiteboard of a channel. Each drawn thing is its own row, so two people drawing at
+ * once cannot overwrite each other. Reading needs access to the channel; drawing also needs
+ * community_hub:create and clearing the whole board community_hub:delete.
+ */
+
+const MAX_ELEMENTS = 500;
+const MAX_POINTS = 1000;
+const MAX_IMAGE_CHARS = 300_000;
+const BURST = 30;
+const PER_SECOND = 10;
+const TYPES = new Set(["pen", "rectangle", "circle", "arrow", "text", "image"]);
+// inline raster images only: a URL would make every viewer's browser fetch it
+const IMAGE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/;
+
+const coordinate = (v) => Number.isFinite(v) && Math.abs(v) <= 5000;
+
+/** The element rebuilt from known fields only, or null if anything is off. */
+function cleanElement(raw) {
+  if (!raw || typeof raw !== "object" || !TYPES.has(raw.type)) return null;
+  const { type, x, y, color, strokeWidth } = raw;
+  if (!coordinate(x) || !coordinate(y)) return null;
+  if (typeof color !== "string" || !/^#[0-9a-f]{6}$/i.test(color)) return null;
+  if (!Number.isFinite(strokeWidth) || strokeWidth < 1 || strokeWidth > 20)
+    return null;
+  const out = { type, x, y, color, strokeWidth };
+
+  if (type === "pen") {
+    const { points } = raw;
+    if (!Array.isArray(points) || points.length < 2) return null;
+    if (points.length > MAX_POINTS) return null;
+    if (!points.every((p) => p && coordinate(p.x) && coordinate(p.y)))
+      return null;
+    out.points = points.map((p) => ({ x: p.x, y: p.y }));
+  } else if (type === "text") {
+    if (typeof raw.text !== "string" || !raw.text.trim()) return null;
+    if (raw.text.length > 500) return null;
+    out.text = raw.text;
+  } else {
+    if (!coordinate(raw.width) || !coordinate(raw.height)) return null;
+    out.width = raw.width;
+    out.height = raw.height;
+    if (type === "image") {
+      if (typeof raw.imageUrl !== "string") return null;
+      if (raw.imageUrl.length > MAX_IMAGE_CHARS || !IMAGE.test(raw.imageUrl))
+        return null;
+      out.imageUrl = raw.imageUrl;
+    }
+  }
+  return out;
+}
+
+const roomOf = (channelId) => `canvas:${channelId}`;
+
+async function may(userId, action) {
+  const resolved = await resolvePermissions(userId);
+  return isGrantingLevel(resolved?.permissions?.[`community_hub:${action}`]);
+}
+
+const allowed = async (userId, channelId, action) =>
+  (await canAccessChannel(userId, channelId)) && (await may(userId, action));
+
+function registerCanvasHandlers({ io, socket, userId, onEvent }) {
+  const bucket = { tokens: BURST, refilledAt: Date.now() };
+  const spend = () => {
+    const now = Date.now();
+    bucket.tokens = Math.min(
+      BURST,
+      bucket.tokens + ((now - bucket.refilledAt) / 1000) * PER_SECOND,
+    );
+    bucket.refilledAt = now;
+    if (bucket.tokens < 1) return false;
+    bucket.tokens -= 1;
+    return true;
+  };
+
+  // Every handler answers the acknowledgement, and a failure never escapes as a rejection.
+  const handle = (event, run) =>
+    onEvent(event, async (payload, ack) => {
+      try {
+        const channelId = idFromPayload(payload, "channelId");
+        const result = channelId && spend() && (await run(channelId, payload));
+        safeAck(
+          ack,
+          result ? { success: true, ...result } : { success: false },
+        );
+      } catch (err) {
+        console.error(`${event} failed:`, err.message);
+        safeAck(ack, { success: false });
+      }
+    });
+
+  handle("canvas:join", async (channelId) => {
+    if (!(await canAccessChannel(userId, channelId))) return null;
+    socket.join(roomOf(channelId));
+    const rows = await prisma.canvasElement.findMany({
+      where: { channelId },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    });
+    return {
+      elements: rows.map((r) => ({ ...r.data, id: r.id })),
+      canDraw: await may(userId, "create"),
+      canClear: await may(userId, "delete"),
+    };
+  });
+
+  onEvent("canvas:leave", (payload) => {
+    const channelId = idFromPayload(payload, "channelId");
+    if (channelId) socket.leave(roomOf(channelId));
+  });
+
+  handle("canvas:add", async (channelId, payload) => {
+    const id = payload.element?.id;
+    const data = cleanElement(payload.element);
+    if (!data || typeof id !== "string" || !isValidId(id)) return null;
+    if (!(await allowed(userId, channelId, "create"))) return null;
+    if (
+      (await prisma.canvasElement.count({ where: { channelId } })) >=
+      MAX_ELEMENTS
+    )
+      return null;
+    // an id already in use (on any board) adds nothing
+    const { count } = await prisma.canvasElement.createMany({
+      data: [{ id, channelId, data }],
+      skipDuplicates: true,
+    });
+    if (!count) return null;
+    socket
+      .to(roomOf(channelId))
+      .emit("canvas:added", { channelId, element: { ...data, id } });
+    return {};
+  });
+
+  handle("canvas:remove", async (channelId, payload) => {
+    const { id } = payload;
+    if (typeof id !== "string" || !isValidId(id)) return null;
+    if (!(await allowed(userId, channelId, "create"))) return null;
+    const { count } = await prisma.canvasElement.deleteMany({
+      where: { id, channelId },
+    });
+    if (!count) return null;
+    socket.to(roomOf(channelId)).emit("canvas:removed", { channelId, id });
+    return {};
+  });
+
+  handle("canvas:clear", async (channelId) => {
+    if (!(await allowed(userId, channelId, "delete"))) return null;
+    await prisma.canvasElement.deleteMany({ where: { channelId } });
+    io.to(roomOf(channelId)).emit("canvas:cleared", { channelId });
+    return {};
+  });
+}
+
+module.exports = { registerCanvasHandlers, cleanElement };

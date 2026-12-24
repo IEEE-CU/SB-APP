@@ -7,7 +7,7 @@ const { resolvePermissions } = require("../resolvePermissions");
 
 // "channel_<uuid>" or "channel:<uuid>"
 const CHANNEL_ROOM = new RegExp(
-  "^channel[_:](" + UUID_PATTERN.source.slice(1, -1) + ")$",
+  "^(?:channel[_:]|canvas:)(" + UUID_PATTERN.source.slice(1, -1) + ")$",
   "i",
 );
 

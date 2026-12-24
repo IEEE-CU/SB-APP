@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useCallback, useEffect, useRef, useState } from "react";
 import DOMPurify from "dompurify";
 import { useSearchParams } from "react-router-dom";
@@ -895,7 +896,7 @@ export default function CommunityPage() {
           {selectedChannel || selectedConversation ? (
             <>
               <div className="px-4 py-3 border-b border-hairline flex items-center justify-between gap-2 bg-surface">
-                <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
                   <button
                     type="button"
                     onClick={() => setMobileShowChat(false)}
@@ -927,6 +928,12 @@ export default function CommunityPage() {
                           </p>
                         )}
                       </div>
+                      <Link
+                        to={`/channels/${selectedChannel.name}?view=board`}
+                        className="ml-auto text-caption font-medium text-primary hover:underline flex-shrink-0"
+                      >
+                        Whiteboard
+                      </Link>
                     </>
                   ) : (
                     <>

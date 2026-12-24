@@ -491,6 +491,7 @@ model Channel {
   messages Message[]
   cards    BoardCard[]
   notes    Note[]
+  canvas   CanvasElement[]
 
   @@unique([societyId, name])
   @@map("channels")
@@ -1073,4 +1074,17 @@ model Opportunity {
   @@unique([society, link])
   @@index([society])
   @@map("opportunities")
+}
+
+/// One drawn thing on a channel's whiteboard. `data` is validated by services/presence/canvas.js.
+model CanvasElement {
+  id        String   @id @db.Uuid
+  channelId String   @db.Uuid
+  data      Json
+  createdAt DateTime @default(now())
+
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@index([channelId, createdAt])
+  @@map("canvas_elements")
 }

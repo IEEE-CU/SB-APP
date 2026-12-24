@@ -18,6 +18,7 @@ const {
   disconnectUserSockets,
   syncSocietyRoom,
 } = require("./presence/liveSockets");
+const { registerCanvasHandlers } = require("./presence/canvas");
 
 const userSockets = new Map(); // userId -> Set of socketIds
 const socketUserMap = new Map(); // socketId -> { userId, activeChannel, lastSeen }
@@ -348,6 +349,8 @@ function setupPresenceHandlers(io) {
         /* ignore */
       }
     });
+
+    registerCanvasHandlers({ io, socket, userId, onEvent });
 
     // Canvas stroke broadcasting
     const canvasBucket = { tokens: CANVAS_BURST, refilledAt: Date.now() };
