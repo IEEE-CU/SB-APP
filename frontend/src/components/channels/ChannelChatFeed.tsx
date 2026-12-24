@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
+  BarChart2,
   CornerDownRight,
   MessageSquare,
   Send,
@@ -25,6 +26,10 @@ import { extractServerError } from "@/lib/format";
 import EmojiReactionPicker from "@/components/messaging/EmojiReactionPicker";
 import TypingIndicator from "@/components/messaging/TypingIndicator";
 import toast from "react-hot-toast";
+import PollCard from "@/components/channels/PollCard";
+import CreatePollModal, {
+  type NewPoll,
+} from "@/components/channels/CreatePollModal";
 
 interface ChannelChatFeedProps {
   channelId: string;
@@ -56,6 +61,8 @@ export default function ChannelChatFeed({
   useEffect(() => {
     loadedThreadsRef.current = Object.keys(threadReplies);
   }, [threadReplies]);
+  const [showCreatePoll, setShowCreatePoll] = useState(false);
+  const userId = useAuthStore((state) => state.user?.id);
   const token = useAuthStore((state) => state.token);
   const client = useQueryClient();
   const { scope } = useScope();
@@ -77,6 +84,40 @@ export default function ChannelChatFeed({
   const setMessages = (
     change: (list: MessageWithThread[]) => MessageWithThread[],
   ) => patchMessages<MessageWithThread>(client, messagesKey, change);
+
+  // A vote changes only the poll; what else the list holds for the message stays.
+  const replaceMessage = (msg: MessageWithThread) =>
+    patchMessages<MessageWithThread>(client, messagesKey, (list) =>
+      list.map((m) => (m.id === msg.id ? { ...m, poll: msg.poll } : m)),
+    );
+
+  const castVote = async (messageId: string, optionIndex: number) => {
+    try {
+      const res = await channelsService.castVote(messageId, optionIndex);
+      const msg = normalizeMessage(res.data.data) as MessageWithThread | null;
+      if (msg) replaceMessage(msg);
+    } catch (err) {
+      toast.error(extractServerError(err, "Failed to cast vote"));
+    }
+  };
+
+  const createPoll = async (poll: NewPoll) => {
+    try {
+      const res = await channelsService.sendChannelMessage(
+        channelId,
+        `Poll: ${poll.question}`,
+        undefined,
+        undefined,
+        poll,
+      );
+      const sent = normalizeMessage(res.data?.data) as MessageWithThread | null;
+      if (sent) setMessages((list) => withMessage(list, sent));
+      toast.success("Poll created");
+    } catch (err) {
+      toast.error(extractServerError(err, "Failed to create poll"));
+      throw err;
+    }
+  };
 
   useEffect(() => {
     setThreadReplies({});
@@ -151,6 +192,12 @@ export default function ChannelChatFeed({
       }
     };
 
+    const handlePollUpdate = (raw: unknown) => {
+      const msg = normalizeMessage(raw) as MessageWithThread | null;
+      if (msg && msg.channelId === channelId) replaceMessage(msg);
+    };
+
+    socket.on("message:poll:update", handlePollUpdate);
     socket.on("message:new", handleNewMessage);
     socket.on("message:reply", handleReplyEvent);
 
@@ -160,6 +207,7 @@ export default function ChannelChatFeed({
       stopRefresh();
       socket.emit("channel:leave", { channelId });
       socket.off("message:new", handleNewMessage);
+      socket.off("message:poll:update", handlePollUpdate);
       socket.off("message:reply", handleReplyEvent);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- messagesKey is derived from channelId and scope
@@ -322,6 +370,15 @@ export default function ChannelChatFeed({
                     {msg.content}
                   </p>
 
+                  {msg.poll && (
+                    <PollCard
+                      messageId={msg.id}
+                      poll={msg.poll}
+                      currentUserId={userId}
+                      onVote={castVote}
+                    />
+                  )}
+
                   <EmojiReactionPicker
                     messageId={msg.id}
                     reactions={msg.reactions}
@@ -412,6 +469,16 @@ export default function ChannelChatFeed({
       >
         <TypingIndicator channelId={channelId} />
         <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            title="Create Poll"
+            aria-label="Create poll"
+            onClick={() => setShowCreatePoll(true)}
+          >
+            <BarChart2 size={14} />
+          </Button>
           <input
             type="text"
             placeholder={
@@ -436,6 +503,12 @@ export default function ChannelChatFeed({
           </Button>
         </div>
       </form>
+
+      <CreatePollModal
+        isOpen={showCreatePoll}
+        onClose={() => setShowCreatePoll(false)}
+        onCreate={createPoll}
+      />
     </div>
   );
 }
