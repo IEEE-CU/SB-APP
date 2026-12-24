@@ -141,6 +141,24 @@ test("LocalDiskProvider: failed upload leaves no temp files and sidecar is not l
   await assert.rejects(p.downloadBlob("a.txt.meta.json"), /Invalid/);
 });
 
+test(
+  "LocalDiskProvider: a drive-qualified name never reaches the unqualified file",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "drive-"));
+    t.after(() => fs.promises.rm(dir, { recursive: true, force: true }));
+    const p = new LocalDiskProvider({ root: dir });
+    await p.uploadBlob({
+      buffer: Buffer.from("keep"),
+      blobName: "a.txt",
+      contentType: "text/plain",
+    });
+    const drive = path.parse(dir).root.slice(0, 2);
+    await assert.rejects(p.deleteBlob(`${drive}a.txt`), /Invalid blobName/);
+    assert.equal((await p.listBlobs()).length, 1);
+  },
+);
+
 test("createProvider: defaults to local, rejects unknown", () => {
   assert.equal(createProvider({}).constructor.name, "LocalDiskProvider");
   assert.equal(
@@ -321,9 +339,9 @@ test("LocalDiskProvider: only ENOENT is a missing blob; other open errors propag
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const p = new LocalDiskProvider({ root: dir });
   const fsp = require("fs/promises");
-  const realOpen = fsp.open;
+  const realOpen = fs.promises.open;
   t.after(() => {
-    fsp.open = realOpen;
+    fs.promises.open = realOpen;
   });
 
   // A genuinely absent file is still BLOB_NOT_FOUND (404).
@@ -333,7 +351,7 @@ test("LocalDiskProvider: only ENOENT is a missing blob; other open errors propag
   );
 
   // A permission error on an existing blob must not be reported as missing.
-  fsp.open = async () => {
+  fs.promises.open = async () => {
     throw Object.assign(new Error("permission denied"), { code: "EACCES" });
   };
   await assert.rejects(

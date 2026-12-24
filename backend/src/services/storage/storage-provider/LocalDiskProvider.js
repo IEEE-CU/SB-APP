@@ -26,7 +26,9 @@ class LocalDiskProvider {
     // recognises as a path check.)
     if (
       !full.startsWith(path.join(this.root, path.sep)) ||
-      path.dirname(full) !== this.root
+      path.dirname(full) !== this.root ||
+      // resolve() reads a Windows "C:name" as the file "name": never act on another blob.
+      path.basename(full) !== blobName
     )
       throw new Error("Invalid blobName.");
     if (blobName.endsWith(".meta.json") || blobName.startsWith("."))
