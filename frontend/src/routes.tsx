@@ -35,6 +35,8 @@ import NotesPage from "@/pages/notes/NotesPage";
 import TasksPage from "@/pages/tasks/TasksPage";
 import UserManagementPage from "@/pages/admin/UserManagementPage";
 import UserDetailPage from "@/pages/admin/UserDetailPage";
+import RolePermissionsPage from "@/pages/admin/RolePermissionsPage";
+import AuditLogPage from "@/pages/admin/AuditLogPage";
 import OfficersPage from "@/pages/officers/OfficersPage";
 import LandingPage from "@/pages/LandingPage";
 import NotFoundPage from "@/pages/NotFoundPage";
@@ -110,6 +112,8 @@ export const router = createBrowserRouter(
             { path: "/societies/:slug/edit", element: <SocietyFormPage /> },
             { path: "/admin/users", element: <UserManagementPage /> },
             { path: "/admin/users/:id", element: <UserDetailPage /> },
+            { path: "/admin/permissions", element: <RolePermissionsPage /> },
+            { path: "/admin/audit", element: <AuditLogPage /> },
           ],
         },
       ],

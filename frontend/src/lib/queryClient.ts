@@ -50,6 +50,8 @@ export const RELATED: Record<string, string[]> = {
   "channel-messages": [],
   notifications: [],
   notes: [],
+  permissions: [],
+  audit: [],
   roadmap: [],
   finance: [],
 };

@@ -10,6 +10,8 @@ import {
   Megaphone,
   NotebookPen,
   Route,
+  ScrollText,
+  ShieldCheck,
   Wallet,
   MessageCircle,
   Users,
@@ -98,6 +100,13 @@ const branchItems: NavItem[] = [
 
 const adminItems: NavItem[] = [
   { to: "/admin/users", icon: Users, label: "Users & roles", module: null },
+  {
+    to: "/admin/permissions",
+    icon: ShieldCheck,
+    label: "Permissions",
+    module: null,
+  },
+  { to: "/admin/audit", icon: ScrollText, label: "Audit log", module: null },
 ];
 
 interface SidebarProps {
