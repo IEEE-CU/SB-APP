@@ -3,12 +3,37 @@
 const { prisma } = require("../../config/prisma");
 const { isValidId, UUID_PATTERN } = require("../../db/ids");
 const { canAccessChannel } = require("./access");
+const { resolvePermissions } = require("../resolvePermissions");
 
 // "channel_<uuid>" or "channel:<uuid>"
 const CHANNEL_ROOM = new RegExp(
   "^channel[_:](" + UUID_PATTERN.source.slice(1, -1) + ")$",
   "i",
 );
+
+/**
+ * Puts the socket in the room of the society its user belongs to NOW, leaving any other one.
+ * Presence is delivered through that room, so it is re-checked and not only set at connect.
+ * A lookup failure leaves the socket in no society room (fail closed).
+ */
+async function syncSocietyRoom(socket, userId, isClosed = () => false) {
+  let societyId = null;
+  try {
+    societyId = (await resolvePermissions(userId, true))?.scope?.societyId;
+  } catch {
+    societyId = null;
+  }
+  // a socket that closed while we were looking up joins nothing
+  if (isClosed()) return null;
+  const room = societyId ? `society:${societyId}` : null;
+  const previous = socket.data.societyRoom ?? null;
+  if (previous !== room) {
+    if (previous) socket.leave(previous);
+    if (room) socket.join(room);
+    socket.data.societyRoom = room;
+  }
+  return room;
+}
 
 /**
  * Re-checks the live sockets after the permission matrix changed (AUD-007).
@@ -54,6 +79,10 @@ async function reauthorizeLiveSockets(io) {
         socket.disconnect(true);
         return;
       }
+
+      // only sockets that have been placed once; a connecting one is placed by its own lookup
+      if (socket.data?.societyRoom !== undefined)
+        await syncSocietyRoom(socket, userId);
 
       for (const room of [...socket.rooms]) {
         const match = CHANNEL_ROOM.exec(room);
@@ -130,6 +159,7 @@ function disconnectUserSockets(io, userId) {
 }
 
 module.exports = {
+  syncSocietyRoom,
   reauthorizeLiveSockets,
   reauthorizeAfterAccessChange,
   disconnectUserSockets,

@@ -16,6 +16,7 @@ const {
   reauthorizeLiveSockets,
   reauthorizeAfterAccessChange,
   disconnectUserSockets,
+  syncSocietyRoom,
 } = require("./presence/liveSockets");
 
 const userSockets = new Map(); // userId -> Set of socketIds
@@ -166,27 +167,24 @@ function setupPresenceHandlers(io) {
     // user's own society and to nobody else. There is no global fallback; if
     // the society cannot be established nothing is emitted. Payloads carry
     // only `userId` and `status`.
-    let societyRoom = null;
+    socket.data ??= {};
+    socket.data.societyRoom = null;
     let socketClosed = false;
     const emitPresence = (payload) => {
-      if (societyRoom && !socketClosed) {
-        io.to(societyRoom).emit("presence:update", payload);
+      const room = socket.data.societyRoom;
+      if (room && !socketClosed) {
+        io.to(room).emit("presence:update", payload);
       }
     };
 
-    const societyKnown = resolvePermissions(userId)
-      .then((resolved) => {
-        const societyId = resolved?.scope?.societyId;
-        if (!societyId || socketClosed) return;
-        societyRoom = `society:${societyId}`;
-        socket.join(societyRoom);
-
-        // Notify the society that the user is online (once the room is known)
-        emitPresence({ userId, status: "online" });
-      })
-      .catch(() => {
-        /* leave the socket out of any society room on failure */
-      });
+    const societyKnown = syncSocietyRoom(
+      socket,
+      userId,
+      () => socketClosed,
+    ).then((room) => {
+      // Notify the society that the user is online (once the room is known)
+      if (room) emitPresence({ userId, status: "online" });
+    });
 
     // Joining a room is authorized against the persisted channel/conversation
     // and the caller's permissions; the id in the payload proves nothing.
@@ -431,10 +429,10 @@ function setupPresenceHandlers(io) {
     // changes, so a page asks once after connecting. Same audience as the updates.
     onEvent("presence:list", async (_payload, ack) => {
       await societyKnown;
+      // the appointment may have ended or moved since this socket connected
+      const room = await syncSocietyRoom(socket, userId);
       const statuses = new Map();
-      const members = societyRoom
-        ? io.sockets.adapter.rooms.get(societyRoom)
-        : undefined;
+      const members = room ? io.sockets.adapter.rooms.get(room) : undefined;
       for (const socketId of members ?? []) {
         const info = socketUserMap.get(socketId);
         // any connection that is plainly online wins over an idle or busy tab
@@ -473,7 +471,7 @@ function setupPresenceHandlers(io) {
       }
 
       // Stop any in-flight society resolution from emitting or joining.
-      const room = societyRoom;
+      const room = socket.data.societyRoom;
       socketClosed = true;
 
       const userSet = userSockets.get(userId);

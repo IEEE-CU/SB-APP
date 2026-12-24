@@ -16,7 +16,7 @@
 const { test, describe, after } = require("node:test");
 const assert = require("node:assert/strict");
 
-const { requireHarnessTarget } = require("./helpers/target");
+const { requireHarnessTarget, withDatabase } = require("./helpers/target");
 const { createSession } = require("./helpers/session");
 const { createSocketTracker } = require("./helpers/socket-client");
 
@@ -181,5 +181,37 @@ describe("presence list", () => {
     const after = await memberA.emitWithAck("presence:list", {});
     assert.ok(!after.users.some((u) => u.userId === users.chairA.id));
     await Promise.all([memberA.close(), chairB.close()]);
+  });
+});
+
+describe("presence after the appointment ends", () => {
+  test("an open socket stops seeing and hearing the society it left", async () => {
+    const chairA = await connectAs("chairA");
+    const memberA = await connectAs("memberA");
+    let saved;
+    await withDatabase(target, async (prisma) => {
+      saved = await prisma.appointment.findMany({
+        where: { userId: users.memberA.id },
+      });
+      await prisma.appointment.updateMany({
+        where: { userId: users.memberA.id },
+        data: { status: "ended" },
+      });
+    });
+
+    try {
+      const seen = await memberA.emitWithAck("presence:list", {});
+      assert.deepEqual(seen.users, []);
+      const mark = memberA.mark();
+      chairA.emit("presence:heartbeat", { status: "idle" });
+      await sleep(800);
+      assert.deepEqual(heard(memberA, mark), []);
+    } finally {
+      await withDatabase(target, async (prisma) => {
+        for (const { id, status } of saved)
+          await prisma.appointment.update({ where: { id }, data: { status } });
+      });
+    }
+    await Promise.all([chairA.close(), memberA.close()]);
   });
 });
