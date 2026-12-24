@@ -29,8 +29,8 @@ async function syncSocietyRoom(socket, userId, isClosed = () => false) {
   if (isClosed()) return null;
   // A check that started later has already answered: this one is out of date. Only an
   // applied answer counts, or a stream of new checks could keep any from applying.
-  if ((socket.data.societyApplied ?? 0) > sync)
-    return socket.data.societyRoom ?? null;
+  const applied = socket.data.societyApplied ?? 0;
+  if (applied > sync) return socket.data.societyRoom ?? null;
   socket.data.societyApplied = sync;
   const room = societyId ? `society:${societyId}` : null;
   const previous = socket.data.societyRoom ?? null;
@@ -38,8 +38,7 @@ async function syncSocietyRoom(socket, userId, isClosed = () => false) {
     if (previous) socket.leave(previous);
     if (room) socket.join(room);
     // the first placement is announced by the connection itself
-    if (socket.data.societyRoom !== undefined)
-      announceMove(socket, userId, previous, room);
+    if (applied) announceMove(socket, userId, previous, room);
     socket.data.societyRoom = room;
   }
   return room;
