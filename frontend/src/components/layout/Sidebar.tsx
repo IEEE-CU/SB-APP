@@ -8,6 +8,7 @@ import {
   LayoutGrid,
   FileText,
   Megaphone,
+  NotebookPen,
   MessageCircle,
   Users,
   UserCheck,
@@ -54,6 +55,12 @@ const workspaceItems: NavItem[] = [
     module: "community_hub",
   },
   { to: "/reports", icon: FileText, label: "Reports", module: "reports" },
+  {
+    to: "/notes",
+    icon: NotebookPen,
+    label: "Notes",
+    module: "community_hub",
+  },
   {
     to: "/community",
     icon: MessageCircle,

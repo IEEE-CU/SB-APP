@@ -49,6 +49,7 @@ export const RELATED: Record<string, string[]> = {
   channels: ["channel-messages"],
   "channel-messages": [],
   notifications: [],
+  notes: [],
 };
 
 interface ErrorLike {

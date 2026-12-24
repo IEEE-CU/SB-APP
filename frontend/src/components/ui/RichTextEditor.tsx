@@ -73,7 +73,8 @@ export function RichTextEditor({
   minHeight = 220,
 }: RichTextEditorProps) {
   const editorRef = useRef<HTMLDivElement>(null);
-  const lastEmittedRef = useRef<string>(value);
+  // Starts empty, not at `value`, so content present at mount is written into the editor too.
+  const lastEmittedRef = useRef<string>("");
   const savedRangeRef = useRef<Range | null>(null);
   const [isEmpty, setIsEmpty] = useState(() => isHtmlEmpty(value || ""));
   const [linkBarOpen, setLinkBarOpen] = useState(false);
