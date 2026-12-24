@@ -46,6 +46,9 @@
   },
   "overrides": {
     "effect": "$effect",
-    "mysql2": "^3.27.0"
+    "mysql2": "^3.27.0",
+    "nodemon": {
+      "minimatch": "^11.0.8"
+    }
   }
 }
