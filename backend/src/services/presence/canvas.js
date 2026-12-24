@@ -2,6 +2,7 @@
 
 const { prisma } = require("../../config/prisma");
 const { isValidId } = require("../../db/ids");
+const { lockChannel } = require("../../db/locks");
 const { resolvePermissions } = require("../resolvePermissions");
 const { isGrantingLevel } = require("../../middleware/rbac");
 const { canAccessChannel } = require("./access");
@@ -25,6 +26,8 @@ const TYPES = new Set(["pen", "rectangle", "circle", "arrow", "text", "image"]);
 const IMAGE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/;
 
 const coordinate = (v) => Number.isFinite(v) && Math.abs(v) <= 5000;
+// two decimals: long fractions would make a board far bigger than it looks
+const round = (v) => Math.round(v * 100) / 100;
 
 /** The element rebuilt from known fields only, or null if anything is off. */
 function cleanElement(raw) {
@@ -34,7 +37,13 @@ function cleanElement(raw) {
   if (typeof color !== "string" || !/^#[0-9a-f]{6}$/i.test(color)) return null;
   if (!Number.isFinite(strokeWidth) || strokeWidth < 1 || strokeWidth > 20)
     return null;
-  const out = { type, x, y, color, strokeWidth };
+  const out = {
+    type,
+    x: round(x),
+    y: round(y),
+    color,
+    strokeWidth: round(strokeWidth),
+  };
 
   if (type === "pen") {
     const { points } = raw;
@@ -42,15 +51,15 @@ function cleanElement(raw) {
     if (points.length > MAX_POINTS) return null;
     if (!points.every((p) => p && coordinate(p.x) && coordinate(p.y)))
       return null;
-    out.points = points.map((p) => ({ x: p.x, y: p.y }));
+    out.points = points.map((p) => ({ x: round(p.x), y: round(p.y) }));
   } else if (type === "text") {
     if (typeof raw.text !== "string" || !raw.text.trim()) return null;
     if (raw.text.length > 500) return null;
     out.text = raw.text;
   } else {
     if (!coordinate(raw.width) || !coordinate(raw.height)) return null;
-    out.width = raw.width;
-    out.height = raw.height;
+    out.width = round(raw.width);
+    out.height = round(raw.height);
     if (type === "image") {
       if (typeof raw.imageUrl !== "string") return null;
       if (raw.imageUrl.length > MAX_IMAGE_CHARS || !IMAGE.test(raw.imageUrl))
@@ -148,17 +157,23 @@ function registerCanvasHandlers({ io, socket, userId, onEvent }) {
     if (!data || typeof id !== "string" || !isValidId(id)) return null;
     if (!(await allowed(userId, channelId, "create"))) return null;
     const size = Buffer.byteLength(JSON.stringify(data));
-    const used = await prisma.canvasElement.aggregate({
-      where: { channelId },
-      _count: true,
-      _sum: { size: true },
-    });
-    if (used._count >= MAX_ELEMENTS) return null;
-    if ((used._sum.size ?? 0) + size > MAX_BOARD_BYTES) return null;
-    // an id already in use (on any board) adds nothing
-    const { count } = await prisma.canvasElement.createMany({
-      data: [{ id, channelId, data, size, authorId: userId }],
-      skipDuplicates: true,
+    // Count and insert under the channel's row lock, or additions arriving together
+    // would all pass the limits.
+    const count = await prisma.$transaction(async (tx) => {
+      await lockChannel(tx, channelId);
+      const used = await tx.canvasElement.aggregate({
+        where: { channelId },
+        _count: true,
+        _sum: { size: true },
+      });
+      if (used._count >= MAX_ELEMENTS) return 0;
+      if ((used._sum.size ?? 0) + size > MAX_BOARD_BYTES) return 0;
+      // an id already in use (on any board) adds nothing
+      const added = await tx.canvasElement.createMany({
+        data: [{ id, channelId, data, size, authorId: userId }],
+        skipDuplicates: true,
+      });
+      return added.count;
     });
     if (!count) return null;
     socket.to(roomOf(channelId)).emit("canvas:added", {

@@ -112,6 +112,23 @@ describe("whiteboard", () => {
     );
   });
 
+  test("additions arriving together cannot pass the board limit", async () => {
+    const chair = await connectAs("chairA");
+    await chair.emitWithAck("canvas:clear", { channelId });
+    // 11 of these fit under the byte limit; 20 are sent at once
+    const picture = `data:image/png;base64,${"A".repeat(260_000)}`;
+    const results = await Promise.all(
+      Array.from({ length: 20 }, () =>
+        chair.emitWithAck("canvas:add", {
+          channelId,
+          element: element({ type: "image", imageUrl: picture }),
+        }),
+      ),
+    );
+    assert.equal(results.filter((r) => r.success).length, 11);
+    await chair.emitWithAck("canvas:clear", { channelId });
+  });
+
   test("another society can neither read nor draw, and remote images are refused", async () => {
     const chair = await connectAs("chairA");
     const outsider = await connectAs("chairB");
