@@ -18,6 +18,7 @@
 const { test, describe, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 
+const { withVersion } = require("./helpers/approval");
 const { requireHarnessTarget, withDatabase } = require("./helpers/target");
 const { createSession } = require("./helpers/session");
 const { ensurePermission } = require("./helpers/db");
@@ -104,8 +105,15 @@ async function assertAtomic({
   return ok;
 }
 
-const admin = (method, route, body) =>
-  request("admin", method, route, { body });
+const admin = async (method, route, body) =>
+  request("admin", method, route, {
+    body: await withVersion(
+      method,
+      route,
+      body,
+      async (path) => (await request("admin", "GET", path)).body,
+    ),
+  });
 
 let pendingForApprove;
 let pendingForReject;

@@ -46,6 +46,7 @@ const {
   plain,
 } = require("./helpers/target");
 const { ensurePermission } = require("./helpers/db");
+const { withVersion } = require("./helpers/approval");
 const { TEST_PASSWORD, USERS } = require("./helpers/fixtures");
 
 const target = requireHarnessTarget();
@@ -118,6 +119,12 @@ async function tokenFor(key) {
 
 /** key = fixture or disposable user key, or null for an anonymous request. */
 async function call(key, method, route, body) {
+  body = await withVersion(
+    method,
+    route,
+    body,
+    async (path) => (await call("admin", "GET", path)).body,
+  );
   const headers = { "Content-Type": "application/json" };
   if (key) headers.Authorization = `Bearer ${await tokenFor(key)}`;
   const res = await fetch(`${target.baseUrl}/api/v1${route}`, {
@@ -1023,13 +1030,17 @@ describe("state transitions and concurrency", () => {
       call("treasurerA", "PATCH", `/transactions/${id}/approve`),
     ]);
 
-    assert.equal(approve.status, 200, approve.text.slice(0, 160));
-    assert.ok([200, 409].includes(edit.status), `edit status ${edit.status}`);
     const doc = await stored(id);
+    if (approve.status === 409) {
+      // the edit landed first: nothing the approver had not seen gets approved
+      assert.equal(edit.status, 200, edit.text.slice(0, 160));
+      assert.equal(doc.approvalStatus, "PENDING");
+      return;
+    }
+    assert.equal(approve.status, 200, approve.text.slice(0, 160));
+    assert.equal(edit.status, 409);
     assert.equal(doc.approvalStatus, "APPROVED");
-    // Whichever order they ran in, the amount is either the original or the edit
-    // that landed BEFORE the approval - never an edit applied afterwards.
-    if (edit.status === 409) assert.equal(doc.amount, 100);
+    assert.equal(doc.amount, 100);
   });
 });
 

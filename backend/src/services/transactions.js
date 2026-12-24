@@ -284,21 +284,6 @@ const deleteTransaction = async (ctx, id) => {
 const decideTransaction = async (ctx, id, decision, body) => {
   const transaction = await loadInScope(ctx, id);
 
-  // The version the caller read, so a decision cannot land on a changed entry.
-  const seen = body?.updatedAt;
-  if (
-    seen !== undefined &&
-    (typeof seen !== "string" || Number.isNaN(Date.parse(seen)))
-  ) {
-    throw new ServiceError(400, "Invalid date.");
-  }
-  const changed = "The transaction changed after you opened it; check it again";
-  if (
-    seen !== undefined &&
-    Date.parse(seen) !== transaction.updatedAt.getTime()
-  )
-    throw conflict(changed);
-
   if (transaction.approvalStatus !== "PENDING") {
     throw conflict(
       `Transaction is already ${transaction.approvalStatus.toLowerCase()}`,
@@ -321,6 +306,22 @@ const decideTransaction = async (ctx, id, decision, body) => {
   const ownEdit = decision === "APPROVED" && !isAdmin(ctx.user);
   if (ownEdit && transaction.editedByIds?.includes(ctx.user.id)) {
     throw new ServiceError(403, "You cannot approve a transaction you edited");
+  }
+
+  // The version the caller read, so a decision cannot land on an entry that has
+  // changed since. Required to approve.
+  const seen = body?.updatedAt;
+  if (seen === undefined && decision === "APPROVED") {
+    throw new ServiceError(400, "updatedAt of the entry you read is required");
+  }
+  if (seen !== undefined) {
+    if (typeof seen !== "string" || Number.isNaN(Date.parse(seen)))
+      throw new ServiceError(400, "Invalid date.");
+    if (Date.parse(seen) !== transaction.updatedAt.getTime()) {
+      throw conflict(
+        "The transaction changed after you opened it; check it again",
+      );
+    }
   }
 
   const action =

@@ -19,6 +19,7 @@ const { test, describe, before, beforeEach, after } = require("node:test");
 const assert = require("node:assert/strict");
 const bcrypt = require("bcryptjs");
 
+const { withVersion } = require("./helpers/approval");
 const { requireHarnessTarget, withDatabase } = require("./helpers/target");
 const { TEST_PASSWORD, USERS } = require("./helpers/fixtures");
 const { createSocketTracker } = require("./helpers/socket-client");
@@ -56,6 +57,12 @@ async function tokenFor(key) {
 }
 
 async function call(key, method, route, body) {
+  body = await withVersion(
+    method,
+    route,
+    body,
+    async (path) => (await call("admin", "GET", path)).body,
+  );
   const res = await fetch(`${target.baseUrl}/api/v1${route}`, {
     method,
     headers: {
