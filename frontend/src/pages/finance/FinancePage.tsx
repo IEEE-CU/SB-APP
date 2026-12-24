@@ -199,6 +199,8 @@ export default function FinancePage() {
       toast.success(CONFIRM[confirming!.action][2]);
     } catch (err) {
       toast.error(extractServerError(err, "That did not work"));
+      // the entry may have changed: show it as it is now
+      void query.refetch();
     } finally {
       setConfirming(null);
     }
