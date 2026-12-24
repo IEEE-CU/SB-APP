@@ -88,7 +88,7 @@ export default function ReportDetailPage() {
     author !== userId &&
     hasAccess("reports", "edit") &&
     (isSuperAdmin ||
-      extractSocietyId(report.societyId as PopulatedSocietyRef) ===
+      extractSocietyId(report?.societyId as PopulatedSocietyRef) ===
         ownSocietyId);
 
   const handleApprove = async () => {
