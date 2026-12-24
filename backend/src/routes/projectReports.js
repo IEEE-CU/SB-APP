@@ -378,6 +378,11 @@ router.patch(
         });
         if (count === 0) return false;
         if (images) {
+          // images live in their own table: mark the report itself as changed
+          await tx.projectReport.update({
+            where: { id: report.id },
+            data: { updatedAt: new Date() },
+          });
           await tx.projectReportImage.deleteMany({
             where: { reportId: report.id },
           });
@@ -476,10 +481,31 @@ router.post(
         return permissionDenied(res, "You cannot approve your own report");
       }
 
+      // The version the approver read, so nothing they have not seen gets approved.
+      const seen = req.body?.updatedAt;
+      if (typeof seen !== "string" || Number.isNaN(Date.parse(seen))) {
+        throw new ValidationError([
+          "updatedAt of the report you read is required",
+        ]);
+      }
+      if (
+        report.status !== "APPROVED" &&
+        Date.parse(seen) !== report.updatedAt.getTime()
+      ) {
+        return invalidState(
+          res,
+          "The report changed after you opened it; check it again",
+        );
+      }
+
       // Only one of two simultaneous approvals can change the row.
       const notifications = await prisma.$transaction(async (tx) => {
         const { count } = await tx.projectReport.updateMany({
-          where: { id: report.id, status: { not: "APPROVED" } },
+          where: {
+            id: report.id,
+            status: { not: "APPROVED" },
+            updatedAt: report.updatedAt,
+          },
           data: {
             status: "APPROVED",
             approvedById: req.user.id,
@@ -502,7 +528,7 @@ router.post(
         });
       });
       if (!notifications)
-        return invalidState(res, "Report is already approved");
+        return invalidState(res, "Report was approved or changed meanwhile");
       deliver(req.app.get("io"), notifications);
 
       return res.json({
