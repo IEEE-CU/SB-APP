@@ -37,6 +37,33 @@ const invalid = (res, errors) =>
   res.status(400).json({ success: false, message: "Validation Error", errors });
 
 /**
+ * The sprint or milestone named in the URL, if the caller's scope covers its own society.
+ * Otherwise the error response is sent and null returned.
+ */
+async function findForWrite(req, res, model) {
+  const raw = req.params[`${model}Id`];
+  if (!isValidId(raw)) {
+    invalidId(res);
+    return null;
+  }
+  const row = await prisma[model].findUnique({
+    where: { id: raw.toLowerCase() },
+  });
+  if (!row) {
+    res.status(404).json({
+      success: false,
+      message: `${model === "sprint" ? "Sprint" : "Milestone"} not found`,
+    });
+    return null;
+  }
+  if (!isSocietyInScope(req, row.societyId)) {
+    outOfScope(res, model);
+    return null;
+  }
+  return row;
+}
+
+/**
  * Checks the fields present in `body` and returns { errors, data }. Every value is
  * type-checked, so an object such as { set: "active" } is never read by Prisma as a
  * write operator.
@@ -246,6 +273,53 @@ router.post(
     }
   },
 );
+
+// PUT /api/v1/societies/:societyId/milestones/:milestoneId
+router.put(
+  "/milestones/:milestoneId",
+  authenticate,
+  requirePermission("community_hub", "edit"),
+  attachScope("societyId"),
+  async (req, res, next) => {
+    try {
+      const found = await findForWrite(req, res, "milestone");
+      if (!found) return undefined;
+      const body = req.body && typeof req.body === "object" ? req.body : {};
+      const { errors, data } = parseFields(body, MILESTONE_RULES);
+      if (errors.length) return invalid(res, errors);
+      const updated = await prisma.milestone.update({
+        where: { id: found.id },
+        data,
+      });
+      return res.json({ success: true, data: updated });
+    } catch (err) {
+      return next(err);
+    }
+  },
+);
+
+// DELETE /api/v1/societies/:societyId/(sprints|milestones)/:id
+for (const [path, model] of [
+  ["/sprints/:sprintId", "sprint"],
+  ["/milestones/:milestoneId", "milestone"],
+]) {
+  router.delete(
+    path,
+    authenticate,
+    requirePermission("community_hub", "delete"),
+    attachScope("societyId"),
+    async (req, res, next) => {
+      try {
+        const found = await findForWrite(req, res, model);
+        if (!found) return undefined;
+        await prisma[model].deleteMany({ where: { id: found.id } });
+        return res.json({ success: true });
+      } catch (err) {
+        return next(err);
+      }
+    },
+  );
+}
 
 // Exposed for unit testing the PUT /sprints/:sprintId allow-list without a DB.
 router.EDITABLE_SPRINT_FIELDS = EDITABLE_SPRINT_FIELDS;

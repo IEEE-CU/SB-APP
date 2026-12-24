@@ -29,6 +29,7 @@ import OpportunitiesPage from "@/pages/opportunities/OpportunitiesPage";
 import ChannelDetailPage from "@/pages/channels/ChannelDetailPage";
 import BoardsPage from "@/pages/boards/BoardsPage";
 import BoardDetailPage from "@/pages/boards/BoardDetailPage";
+import RoadmapPage from "@/pages/roadmap/RoadmapPage";
 import NotesPage from "@/pages/notes/NotesPage";
 import TasksPage from "@/pages/tasks/TasksPage";
 import UserManagementPage from "@/pages/admin/UserManagementPage";
@@ -88,6 +89,7 @@ export const router = createBrowserRouter(
             { path: "/boards/:slug", element: <BoardDetailPage /> },
             { path: "/tasks", element: <TasksPage /> },
             { path: "/notes", element: <NotesPage /> },
+            { path: "/roadmap", element: <RoadmapPage /> },
             { path: "/calendar", element: <CalendarPage /> },
             { path: "/opportunities", element: <OpportunitiesPage /> },
             { path: "*", element: <NotFoundPage /> },

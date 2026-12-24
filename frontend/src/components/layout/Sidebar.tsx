@@ -9,6 +9,7 @@ import {
   FileText,
   Megaphone,
   NotebookPen,
+  Route,
   MessageCircle,
   Users,
   UserCheck,
@@ -55,6 +56,12 @@ const workspaceItems: NavItem[] = [
     module: "community_hub",
   },
   { to: "/reports", icon: FileText, label: "Reports", module: "reports" },
+  {
+    to: "/roadmap",
+    icon: Route,
+    label: "Roadmap",
+    module: "community_hub",
+  },
   {
     to: "/notes",
     icon: NotebookPen,
