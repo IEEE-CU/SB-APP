@@ -742,6 +742,33 @@ describe("creation", () => {
 // ---- approval and rejection ------------------------------------------------------
 
 describe("approval", () => {
+  test("whoever edited an entry cannot approve it, and a stale approval is refused", async () => {
+    const id = await createPending("treasurerA");
+    const read = await call("admin", "GET", `/transactions/${id}`);
+    const row = read.body.data;
+    const edit = await call("treasurer2A", "PUT", `/transactions/${id}`, {
+      amount: 999,
+    });
+    assert.equal(edit.status, 200, edit.text.slice(0, 200));
+
+    const own = await call(
+      "treasurer2A",
+      "PATCH",
+      `/transactions/${id}/approve`,
+      {},
+    );
+    assert.equal(own.status, 403);
+    // the version read before the edit
+    const stale = await call("admin", "PATCH", `/transactions/${id}/approve`, {
+      updatedAt: row.updatedAt,
+    });
+    assert.equal(stale.status, 409);
+    const fresh = await call("admin", "PATCH", `/transactions/${id}/approve`, {
+      updatedAt: edit.body.data.updatedAt,
+    });
+    assert.equal(fresh.status, 200, fresh.text.slice(0, 200));
+  });
+
   test("a treasurer approves another user's transaction; the decision-maker is recorded", async () => {
     const id = await createPending("chairA", { type: "INCOME", amount: 40 });
     const before = await reportedBalance(A);

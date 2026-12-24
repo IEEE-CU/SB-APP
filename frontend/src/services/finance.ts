@@ -10,6 +10,8 @@ export interface Transaction {
   date: string;
   approvalStatus: "PENDING" | "APPROVED" | "REJECTED";
   createdBy?: string;
+  editedByIds?: string[];
+  updatedAt: string;
   reversalOf?: string;
   approvedBy: { id: string; name: string } | string | null;
   notes?: string;
@@ -37,7 +39,10 @@ export const financeService = {
   update: (id: string, data: TransactionInput) =>
     api.put(`/transactions/${id}`, data),
   remove: (id: string) => api.delete(`/transactions/${id}`),
-  decide: (id: string, decision: "approve" | "reject") =>
-    api.patch(`/transactions/${id}/${decision}`),
+  /** `updatedAt` is the version that was read: a later change is refused. */
+  decide: (row: Transaction, decision: "approve" | "reject") =>
+    api.patch(`/transactions/${row.id}/${decision}`, {
+      updatedAt: row.updatedAt,
+    }),
   reverse: (id: string) => api.post(`/transactions/${id}/reverse`, {}),
 };

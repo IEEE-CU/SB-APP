@@ -1006,6 +1006,8 @@ model Transaction {
   decidedById    String?         @db.Uuid
   decidedAt      DateTime?
   reversalOfId   String?         @db.Uuid
+  /// everyone who changed it after creation: none of them may approve it
+  editedByIds    String[]        @default([]) @db.Uuid
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
 

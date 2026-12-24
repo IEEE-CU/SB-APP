@@ -179,7 +179,7 @@ export default function FinancePage() {
     ({ action, row }: { action: Action; row: Transaction }) => {
       if (action === "delete") return financeService.remove(row.id);
       if (action === "reverse") return financeService.reverse(row.id);
-      return financeService.decide(row.id, action);
+      return financeService.decide(row, action);
     },
   );
 
@@ -221,9 +221,10 @@ export default function FinancePage() {
   const actions = (row: Transaction) => {
     const list: [Action | "edit", string][] = [];
     if (row.approvalStatus === "PENDING") {
-      // nobody but an administrator may approve their own entry
-      if (canEdit && (isSuperAdmin || row.createdBy !== userId))
-        list.push(["approve", "Approve"]);
+      // nobody but an administrator may approve what they created or changed
+      const mine =
+        row.createdBy === userId || row.editedByIds?.includes(userId ?? "");
+      if (canEdit && (isSuperAdmin || !mine)) list.push(["approve", "Approve"]);
       if (canEdit) list.push(["reject", "Reject"]);
       if (canEdit && !row.reversalOf) list.push(["edit", "Edit"]);
       if (canDelete) list.push(["delete", "Delete"]);

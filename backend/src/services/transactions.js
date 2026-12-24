@@ -220,7 +220,7 @@ const updateTransaction = async (ctx, id, body) => {
   const edited = await prisma.$transaction(async (tx) => {
     const result = await tx.transaction.updateMany({
       where: { id: transaction.id, approvalStatus: "PENDING" },
-      data: updates,
+      data: { ...updates, editedByIds: { push: ctx.user.id } },
     });
     if (result.count === 0) return false;
     await audit(
@@ -281,8 +281,23 @@ const deleteTransaction = async (ctx, id) => {
 };
 
 // Approve or reject a PENDING transaction.
-const decideTransaction = async (ctx, id, decision) => {
+const decideTransaction = async (ctx, id, decision, body) => {
   const transaction = await loadInScope(ctx, id);
+
+  // The version the caller read, so a decision cannot land on a changed entry.
+  const seen = body?.updatedAt;
+  if (
+    seen !== undefined &&
+    (typeof seen !== "string" || Number.isNaN(Date.parse(seen)))
+  ) {
+    throw new ServiceError(400, "Invalid date.");
+  }
+  const changed = "The transaction changed after you opened it; check it again";
+  if (
+    seen !== undefined &&
+    Date.parse(seen) !== transaction.updatedAt.getTime()
+  )
+    throw conflict(changed);
 
   if (transaction.approvalStatus !== "PENDING") {
     throw conflict(
@@ -300,6 +315,12 @@ const decideTransaction = async (ctx, id, decision) => {
     transaction.createdById === ctx.user.id
   ) {
     throw new ServiceError(403, "You cannot approve a transaction you created");
+  }
+
+  // Changing an entry and then approving it is the same as approving your own.
+  const ownEdit = decision === "APPROVED" && !isAdmin(ctx.user);
+  if (ownEdit && transaction.editedByIds?.includes(ctx.user.id)) {
+    throw new ServiceError(403, "You cannot approve a transaction you edited");
   }
 
   const action =
@@ -333,7 +354,12 @@ const decideTransaction = async (ctx, id, decision) => {
     if (decision === "APPROVED") decided.approvedById = ctx.user.id;
 
     const result = await tx.transaction.updateMany({
-      where: { id: transaction.id, approvalStatus: "PENDING" },
+      // the same checks again, so an edit arriving in between cannot slip past
+      where: {
+        id: transaction.id,
+        approvalStatus: "PENDING",
+        updatedAt: transaction.updatedAt,
+      },
       data: decided,
     });
     if (result.count === 0) return { error: "already-decided" };
