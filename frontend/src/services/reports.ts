@@ -17,6 +17,9 @@ export const reportService = {
       params: { page, limit },
       signal,
     }),
+  /** `updatedAt` is the version that was read: a later change is refused. */
+  approveReport: (id: string, updatedAt: string) =>
+    api.post(`/reports/${id}/approve`, { updatedAt }),
   getReport: (id: string, signal?: AbortSignal) =>
     api.get<ApiResponse<Report>>(`/reports/${id}`, { signal }),
   createReport: (data: SaveReportPayload) =>

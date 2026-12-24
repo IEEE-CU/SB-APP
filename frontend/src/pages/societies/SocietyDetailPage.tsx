@@ -31,6 +31,8 @@ import {
 import type { Column } from "@/components/ui/DataTable";
 import { DetailPageLayout } from "@/components/layout/PageLayouts";
 import PermissionGate from "@/components/PermissionGate";
+import RosterPanel from "@/components/societies/RosterPanel";
+import { useAuthStore } from "@/store/authStore";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useBreadcrumbLabel } from "@/store/breadcrumbStore";
 import { slugify } from "@/utils/slug";
@@ -51,7 +53,8 @@ import type {
   Society,
 } from "@/types/models";
 
-type TabKey = "overview" | "events" | "projects" | "reports" | "bearings";
+type TabKey =
+  "overview" | "events" | "projects" | "reports" | "bearings" | "members";
 
 function matchesSociety(
   itemSocietyId: PopulatedSocietyRef | undefined,
@@ -70,7 +73,8 @@ function matchesSociety(
 export default function SocietyDetailPage() {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
-  const { isSuperAdmin } = usePermissions();
+  const { isSuperAdmin, hasAccess } = usePermissions();
+  const ownSocietyId = useAuthStore((s) => s.userScope?.societyId);
 
   const [activeTab, setActiveTab] = useState<TabKey>("overview");
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -295,6 +299,10 @@ export default function SocietyDetailPage() {
     },
   ];
 
+  // the member list carries contact details: only the society itself and administrators
+  const isOwn = isSuperAdmin || (!!society && ownSocietyId === society.id);
+  const canManage = (action: string) => isOwn && hasAccess("members", action);
+
   const tabs: { key: TabKey; label: string }[] = [
     { key: "overview", label: "Overview" },
     {
@@ -313,6 +321,7 @@ export default function SocietyDetailPage() {
       key: "bearings",
       label: `Office bearers (${society?.officeBearers?.length ?? 0})`,
     },
+    ...(isOwn ? [{ key: "members" as const, label: "Members" }] : []),
   ];
 
   return (
@@ -553,43 +562,23 @@ export default function SocietyDetailPage() {
             )}
 
             {activeTab === "bearings" && (
-              <section className="border border-hairline rounded-md bg-surface p-5">
-                <h2 className="text-section text-ink mb-3">Office bearers</h2>
-                {society.officeBearers && society.officeBearers.length > 0 ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {society.officeBearers.map((ob, i) => (
-                      <div
-                        key={i}
-                        className="p-3.5 rounded-md border border-hairline bg-canvas-soft flex items-start gap-3"
-                      >
-                        <div className="w-8 h-8 rounded-md bg-primary-soft text-primary font-semibold text-body-sm flex items-center justify-center shrink-0">
-                          {ob.name?.[0] || "O"}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-body-sm font-medium text-ink truncate">
-                            {ob.name}
-                          </p>
-                          <p className="text-caption text-primary truncate">
-                            {ob.position}
-                          </p>
-                          {ob.email && (
-                            <p className="text-caption text-ink-muted truncate mt-0.5">
-                              {ob.email}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <EmptyState
-                    className="border-0 py-6"
-                    icon={<Users size={20} />}
-                    title="No office bearers listed"
-                    description="Office bearers for this society have not been added yet."
-                  />
-                )}
-              </section>
+              <RosterPanel
+                societyId={society.id}
+                kind="office-bearers"
+                canCreate={canManage("create")}
+                canEdit={canManage("edit")}
+                canDelete={canManage("delete")}
+              />
+            )}
+
+            {activeTab === "members" && (
+              <RosterPanel
+                societyId={society.id}
+                kind="members"
+                canCreate={canManage("create")}
+                canEdit={canManage("edit")}
+                canDelete={canManage("delete")}
+              />
             )}
           </>
         )}

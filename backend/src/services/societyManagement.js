@@ -207,25 +207,66 @@ function patchSociety(user, id, body) {
 // ============== OFFICE BEARERS / MEMBERS ==============
 
 const OB_FIELDS = ["name", "position", "email", "phone", "termYear"];
+const MEMBER_FIELDS = ["ieeeId", "name", "email", "contactNumber", "grade"];
+const MAX_TEXT = 200;
+// these two may be left empty; every other field needs a value
+const OPTIONAL_TEXT = new Set(["phone", "contactNumber"]);
+
+/**
+ * The known fields of `src`, each checked: text is a string of sensible length and
+ * termYear a whole year, so a request body can put nothing else into the database.
+ */
+const pickFields = (src, fields) => {
+  const out = {};
+  for (const field of fields) {
+    const value = src?.[field];
+    if (value === undefined) continue;
+    if (field === "termYear") {
+      const year = Number(value);
+      if (!Number.isInteger(year) || year < 1900 || year > 2200)
+        throw new ServiceError(400, "termYear must be a year");
+      out[field] = year;
+      continue;
+    }
+    const empty = typeof value === "string" && !value.trim();
+    if (typeof value !== "string" || value.length > MAX_TEXT)
+      throw new ServiceError(
+        400,
+        `${field} must be text of at most ${MAX_TEXT} characters`,
+      );
+    if (empty && !OPTIONAL_TEXT.has(field))
+      throw new ServiceError(400, `${field} is required`);
+    out[field] = value.trim();
+  }
+  return out;
+};
+
+const requireFields = (out, fields) => {
+  const missing = fields.find((f) => !out[f]);
+  if (missing) throw new ServiceError(400, `${missing} is required`);
+  return out;
+};
 
 /** Office bearer input reduced to its known fields (a body can never inject an id). */
 const officeBearerInput = (src, index) => {
-  const out = {};
-  for (const field of OB_FIELDS) {
-    if (src && src[field] !== undefined) out[field] = src[field];
-  }
+  const out = requireFields(pickFields(src, OB_FIELDS), [
+    "name",
+    "position",
+    "email",
+  ]);
   out.phone = out.phone || "";
   out.termYear = out.termYear || new Date().getFullYear();
   out.sortOrder = index;
   return out;
 };
 
-const MEMBER_FIELDS = ["ieeeId", "name", "email", "contactNumber", "grade"];
 const memberInput = (src, index) => {
-  const out = {};
-  for (const field of MEMBER_FIELDS) {
-    if (src && src[field] !== undefined) out[field] = src[field];
-  }
+  const out = requireFields(pickFields(src, MEMBER_FIELDS), [
+    "ieeeId",
+    "name",
+    "email",
+    "grade",
+  ]);
   out.contactNumber = out.contactNumber || "";
   out.sortOrder = index;
   return out;
@@ -300,12 +341,8 @@ async function updateOfficeBearer(societyId, obId, body) {
     : null;
   if (!existing) throw new ServiceError(404, "Office bearer not found");
 
-  // Whitelist updatable fields so a caller can't inject unexpected
-  // keys (e.g. id) via the request body.
-  const data = {};
-  for (const field of OB_FIELDS) {
-    if (body && body[field] !== undefined) data[field] = body[field];
-  }
+  // Only known, checked fields, so a caller can't inject unexpected keys (e.g. id).
+  const data = pickFields(body, OB_FIELDS);
   const ob = await prisma.officeBearer.update({
     where: { id: existing.id },
     data,

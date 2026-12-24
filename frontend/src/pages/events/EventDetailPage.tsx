@@ -11,10 +11,14 @@ import type { Event } from "@/types/models";
 import { Badge, Button, ConfirmModal, EmptyState } from "@/components/ui";
 import { DetailPageLayout } from "@/components/layout/PageLayouts";
 import PermissionGate from "@/components/PermissionGate";
+import Attendees from "@/components/events/Attendees";
+import { usePermissions } from "@/hooks/usePermissions";
+import { useAuthStore } from "@/store/authStore";
 import { useBreadcrumbLabel } from "@/store/breadcrumbStore";
 import { slugify } from "@/utils/slug";
 import {
   extractServerError,
+  extractSocietyId,
   extractSocietyName,
   formatDate,
   formatStatus,
@@ -52,6 +56,13 @@ export default function EventDetailPage() {
     listNeeded: !cached,
   });
   useBreadcrumbLabel(slug, event?.title, "Event");
+  const { isSuperAdmin, hasAccess } = usePermissions();
+  const ownSocietyId = useAuthStore((s) => s.userScope?.societyId);
+  const seesAttendees =
+    isSuperAdmin ||
+    (hasAccess("events", "edit") &&
+      !!ownSocietyId &&
+      extractSocietyId(event?.societyId) === ownSocietyId);
   const register = useWrite("events", (id: string) =>
     eventService.registerEvent(id),
   );
@@ -309,6 +320,8 @@ export default function EventDetailPage() {
                 />
               )}
             </section>
+
+            {seesAttendees && <Attendees eventId={event.id} />}
           </>
         )}
       </DetailPageLayout>

@@ -153,6 +153,7 @@ const decide = (decision) => async (req, res, next) => {
       ctxOf(req),
       req.params.id,
       decision,
+      req.body,
     );
     return res.json({ success: true, data });
   } catch (error) {

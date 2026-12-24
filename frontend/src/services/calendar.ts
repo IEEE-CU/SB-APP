@@ -19,6 +19,19 @@ export const calendarService = {
       signal,
     }),
 
+  updateEvent: (
+    id: string,
+    data: {
+      title: string;
+      description: string;
+      date?: string;
+      time?: string;
+      venue: string;
+    },
+  ) => api.put(`/calendar/${id}`, data),
+
+  deleteEvent: (id: string) => api.delete(`/calendar/${id}`),
+
   createEvent: (data: {
     title: string;
     description?: string;

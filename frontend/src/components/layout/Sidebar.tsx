@@ -8,6 +8,11 @@ import {
   LayoutGrid,
   FileText,
   Megaphone,
+  NotebookPen,
+  Route,
+  ScrollText,
+  ShieldCheck,
+  Wallet,
   MessageCircle,
   Users,
   UserCheck,
@@ -54,6 +59,19 @@ const workspaceItems: NavItem[] = [
     module: "community_hub",
   },
   { to: "/reports", icon: FileText, label: "Reports", module: "reports" },
+  { to: "/finance", icon: Wallet, label: "Finance", module: "finance" },
+  {
+    to: "/roadmap",
+    icon: Route,
+    label: "Roadmap",
+    module: "community_hub",
+  },
+  {
+    to: "/notes",
+    icon: NotebookPen,
+    label: "Notes",
+    module: "community_hub",
+  },
   {
     to: "/community",
     icon: MessageCircle,
@@ -82,6 +100,13 @@ const branchItems: NavItem[] = [
 
 const adminItems: NavItem[] = [
   { to: "/admin/users", icon: Users, label: "Users & roles", module: null },
+  {
+    to: "/admin/permissions",
+    icon: ShieldCheck,
+    label: "Permissions",
+    module: null,
+  },
+  { to: "/admin/audit", icon: ScrollText, label: "Audit log", module: null },
 ];
 
 interface SidebarProps {

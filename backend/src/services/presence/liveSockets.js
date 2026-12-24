@@ -3,12 +3,60 @@
 const { prisma } = require("../../config/prisma");
 const { isValidId, UUID_PATTERN } = require("../../db/ids");
 const { canAccessChannel } = require("./access");
+const { resolvePermissions } = require("../resolvePermissions");
 
 // "channel_<uuid>" or "channel:<uuid>"
 const CHANNEL_ROOM = new RegExp(
-  "^channel[_:](" + UUID_PATTERN.source.slice(1, -1) + ")$",
+  "^(?:channel[_:]|canvas:)(" + UUID_PATTERN.source.slice(1, -1) + ")$",
   "i",
 );
+
+/**
+ * Puts the socket in the room of the society its user belongs to NOW, leaving any other one.
+ * Presence is delivered through that room, so it is re-checked and not only set at connect.
+ * A lookup failure leaves the socket in no society room (fail closed).
+ */
+async function syncSocietyRoom(socket, userId, isClosed = () => false) {
+  let societyId = null;
+  const sync = (socket.data.societySync ?? 0) + 1;
+  socket.data.societySync = sync;
+  try {
+    societyId = (await resolvePermissions(userId, true))?.scope?.societyId;
+  } catch {
+    societyId = null;
+  }
+  // a socket that closed while we were looking up joins nothing
+  if (isClosed() || socket.disconnected) return null;
+  // A check that started later has already answered: this one is out of date. Only an
+  // applied answer counts, or a stream of new checks could keep any from applying.
+  const applied = socket.data.societyApplied ?? 0;
+  if (applied > sync) return socket.data.societyRoom ?? null;
+  socket.data.societyApplied = sync;
+  const room = societyId ? `society:${societyId}` : null;
+  const previous = socket.data.societyRoom ?? null;
+  if (previous !== room) {
+    if (previous) socket.leave(previous);
+    if (room) socket.join(room);
+    // the first placement is announced by the connection itself
+    if (applied) announceMove(socket, userId, previous, room);
+    socket.data.societyRoom = room;
+  }
+  return room;
+}
+
+/** Tells both societies, and the moved socket itself, that someone changed rooms. */
+function announceMove(socket, userId, from, to) {
+  const nsp = socket.nsp;
+  if (!nsp) return;
+  const stillThere = [...(nsp.adapter.rooms.get(from) ?? [])].some(
+    (id) => nsp.sockets.get(id)?.user?.id === userId,
+  );
+  if (from && !stillThere)
+    nsp.to(from).emit("presence:update", { userId, status: "offline" });
+  const status = socket.data.presenceStatus ?? "online";
+  if (to) nsp.to(to).emit("presence:update", { userId, status });
+  socket.emit("presence:stale");
+}
 
 /**
  * Re-checks the live sockets after the permission matrix changed (AUD-007).
@@ -54,6 +102,10 @@ async function reauthorizeLiveSockets(io) {
         socket.disconnect(true);
         return;
       }
+
+      // only sockets that have been placed once; a connecting one is placed by its own lookup
+      if (socket.data?.societyRoom !== undefined)
+        await syncSocietyRoom(socket, userId);
 
       for (const room of [...socket.rooms]) {
         const match = CHANNEL_ROOM.exec(room);
@@ -130,6 +182,7 @@ function disconnectUserSockets(io, userId) {
 }
 
 module.exports = {
+  syncSocietyRoom,
   reauthorizeLiveSockets,
   reauthorizeAfterAccessChange,
   disconnectUserSockets,

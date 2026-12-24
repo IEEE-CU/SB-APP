@@ -1,3 +1,4 @@
+import { UserPresenceBadge } from "@/components/ui/UserPresenceBadge";
 import { showsLoadError } from "@/lib/queryErrors";
 import { useMemo, useState } from "react";
 import {
@@ -260,8 +261,11 @@ export default function OfficersPage() {
         }
         return (
           <div className="flex flex-col min-w-0">
-            <span className="text-body-sm font-medium text-ink truncate">
-              {item.user.name}
+            <span className="flex items-center gap-1.5 min-w-0">
+              <span className="text-body-sm font-medium text-ink truncate">
+                {item.user.name}
+              </span>
+              <UserPresenceBadge userId={item.user.id} />
             </span>
             <span className="text-caption text-ink-muted truncate">
               {item.user.email}

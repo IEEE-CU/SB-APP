@@ -97,7 +97,10 @@ const getAuditLogs = async (req, res, next) => {
         const endOfDay = new Date(dateTo);
         if (Number.isNaN(endOfDay.getTime()))
           return invalid("dateTo is not a valid date");
-        endOfDay.setHours(23, 59, 59, 999);
+        // a bare day covers all of it; a full timestamp is the boundary itself
+        if (/^\d{4}-\d{2}-\d{2}$/.test(dateTo)) {
+          endOfDay.setHours(23, 59, 59, 999);
+        }
         filter.createdAt.lte = endOfDay;
       }
     }

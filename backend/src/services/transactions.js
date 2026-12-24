@@ -124,10 +124,14 @@ const buildFilter = (query, base) => {
 const list = async (query, base) => {
   const filter = buildFilter(query, base);
   if (filter.empty) return [];
+  // ?order=id with ?after=<last id> walks the whole list without skipping entries
+  const byId = query.order === "id";
+  const after = byId && typeof query.after === "string" ? query.after : "";
+  if (after && !isValidId(after)) throw invalidId();
   const rows = await prisma.transaction.findMany({
-    where: filter.where,
+    where: after ? { ...filter.where, id: { gt: after } } : filter.where,
     include: TRANSACTION_INCLUDE,
-    orderBy: [{ date: "desc" }, { id: "desc" }],
+    orderBy: byId ? [{ id: "asc" }] : [{ date: "desc" }, { id: "desc" }],
     take: parseLimit(query.limit === undefined ? 100 : query.limit),
   });
   return rows.map(transactionToApi);
@@ -220,7 +224,7 @@ const updateTransaction = async (ctx, id, body) => {
   const edited = await prisma.$transaction(async (tx) => {
     const result = await tx.transaction.updateMany({
       where: { id: transaction.id, approvalStatus: "PENDING" },
-      data: updates,
+      data: { ...updates, editedByIds: { push: ctx.user.id } },
     });
     if (result.count === 0) return false;
     await audit(
@@ -281,7 +285,7 @@ const deleteTransaction = async (ctx, id) => {
 };
 
 // Approve or reject a PENDING transaction.
-const decideTransaction = async (ctx, id, decision) => {
+const decideTransaction = async (ctx, id, decision, body) => {
   const transaction = await loadInScope(ctx, id);
 
   if (transaction.approvalStatus !== "PENDING") {
@@ -300,6 +304,28 @@ const decideTransaction = async (ctx, id, decision) => {
     transaction.createdById === ctx.user.id
   ) {
     throw new ServiceError(403, "You cannot approve a transaction you created");
+  }
+
+  // Changing an entry and then approving it is the same as approving your own.
+  const ownEdit = decision === "APPROVED" && !isAdmin(ctx.user);
+  if (ownEdit && transaction.editedByIds?.includes(ctx.user.id)) {
+    throw new ServiceError(403, "You cannot approve a transaction you edited");
+  }
+
+  // The version the caller read, so a decision cannot land on an entry that has
+  // changed since. Required to approve.
+  const seen = body?.updatedAt;
+  if (seen === undefined && decision === "APPROVED") {
+    throw new ServiceError(400, "updatedAt of the entry you read is required");
+  }
+  if (seen !== undefined) {
+    if (typeof seen !== "string" || Number.isNaN(Date.parse(seen)))
+      throw new ServiceError(400, "Invalid date.");
+    if (Date.parse(seen) !== transaction.updatedAt.getTime()) {
+      throw conflict(
+        "The transaction changed after you opened it; check it again",
+      );
+    }
   }
 
   const action =
@@ -333,7 +359,12 @@ const decideTransaction = async (ctx, id, decision) => {
     if (decision === "APPROVED") decided.approvedById = ctx.user.id;
 
     const result = await tx.transaction.updateMany({
-      where: { id: transaction.id, approvalStatus: "PENDING" },
+      // the same checks again, so an edit arriving in between cannot slip past
+      where: {
+        id: transaction.id,
+        approvalStatus: "PENDING",
+        updatedAt: transaction.updatedAt,
+      },
       data: decided,
     });
     if (result.count === 0) return { error: "already-decided" };
@@ -342,7 +373,6 @@ const decideTransaction = async (ctx, id, decision) => {
       where: { id: transaction.id },
     });
     await audit(ctx, action, row, {}, tx);
-    // No link: finance has no page yet.
     const notifications = await notify(tx, {
       // Only while they may still read this society's finance.
       recipients: await withFinanceAccess(
@@ -355,6 +385,7 @@ const decideTransaction = async (ctx, id, decision) => {
       title: `Transaction ${decision.toLowerCase()}`,
       // No details: this stored copy would outlive the access to them.
       message: `${ctx.user.name} ${decision.toLowerCase()} your transaction`,
+      link: "/finance",
       societyId: row.societyId,
     });
     return { row, notifications };

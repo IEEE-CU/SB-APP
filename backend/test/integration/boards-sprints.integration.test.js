@@ -460,3 +460,59 @@ describe("sprints and milestones", () => {
     );
   });
 });
+
+describe("roadmap: edit and delete", () => {
+  test("milestones can be edited and both kinds deleted, only within the caller's society", async () => {
+    const make = async (key, society, kind, body) => {
+      const res = await call(
+        key,
+        "POST",
+        `/societies/${society}/roadmap/${kind}`,
+        body,
+      );
+      assert.equal(res.status, 201, res.text.slice(0, 200));
+      return res.body.data.id;
+    };
+    const milestone = { title: `milestone-${RUN}-del`, dueDate: "2030-01-01" };
+    const sprint = {
+      name: `sprint-${RUN}-del`,
+      startDate: "2030-01-01",
+      endDate: "2030-01-14",
+    };
+    for (const [kind, body] of [
+      ["milestones", milestone],
+      ["sprints", sprint],
+    ]) {
+      const theirs = await make("admin", B, kind, body);
+      // naming your own society in the URL does not reach another society's row
+      assert.equal(
+        (
+          await call(
+            "chairA",
+            "DELETE",
+            `/societies/${A}/roadmap/${kind}/${theirs}`,
+          )
+        ).status,
+        403,
+      );
+      const mine = await make("chairA", A, kind, body);
+      const url = `/societies/${A}/roadmap/${kind}/${mine}`;
+      assert.equal((await call("admin", "DELETE", url)).status, 200);
+      assert.equal((await call("admin", "DELETE", url)).status, 404);
+    }
+
+    const id = await make("chairA", A, "milestones", milestone);
+    const url = `/societies/${A}/roadmap/milestones/${id}`;
+    const edited = await call("chairA", "PUT", url, {
+      status: "achieved",
+      societyId: B,
+    });
+    assert.equal(edited.status, 200, edited.text.slice(0, 200));
+    assert.equal(edited.body.data.status, "achieved");
+    assert.equal(edited.body.data.societyId, A);
+    assert.equal(
+      (await call("chairA", "PUT", url, { status: { set: "pending" } })).status,
+      400,
+    );
+  });
+});

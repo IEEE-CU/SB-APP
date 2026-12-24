@@ -20,7 +20,8 @@ api.interceptors.request.use((config) => {
   // cookie-authenticated writes (CSRF defence): a cross-site form cannot add it.
   config.headers["x-requested-with"] = "sb-app";
   const unitId = useSocietyStore.getState().activeSocietyId;
-  if (unitId) {
+  // a request that names its own unit keeps it
+  if (unitId && !config.headers["x-unit-id"]) {
     config.headers["x-unit-id"] = unitId;
   }
   return config;

@@ -80,6 +80,16 @@ export function formatDate(
   return d.toLocaleDateString(undefined, options);
 }
 
+/** A value that stands for a calendar day (stored as UTC midnight) keeps that day everywhere. */
+export function formatDay(value?: string): string {
+  return formatDate(value, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: value?.includes("T00:00:00") ? "UTC" : undefined,
+  });
+}
+
 /** "now", "5m", "3h", "2d", then a date. */
 export function timeAgo(iso: string): string {
   const minutes = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);

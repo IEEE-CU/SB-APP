@@ -10,7 +10,21 @@ export interface SaveSocietyPayload {
   budget?: number;
 }
 
+export type RosterKind = "office-bearers" | "members";
+
 export const societyService = {
+  getRoster: (societyId: string, kind: RosterKind, signal?: AbortSignal) =>
+    api.get<ApiResponse<any[]>>(`/societies/${societyId}/${kind}`, { signal }),
+  addRosterEntry: (societyId: string, kind: RosterKind, data: object) =>
+    api.post(`/societies/${societyId}/${kind}`, data),
+  updateRosterEntry: (
+    societyId: string,
+    kind: RosterKind,
+    id: string,
+    data: object,
+  ) => api.put(`/societies/${societyId}/${kind}/${id}`, data),
+  removeRosterEntry: (societyId: string, kind: RosterKind, id: string) =>
+    api.delete(`/societies/${societyId}/${kind}/${id}`),
   getSocieties: (
     page = 1,
     limit = 20,

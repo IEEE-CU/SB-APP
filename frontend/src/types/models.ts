@@ -211,7 +211,14 @@ export interface Reaction {
   users: string[]; // User IDs who reacted
 }
 
+export interface MessagePoll {
+  question: string;
+  /** `votes` are user ids. */
+  options: { text: string; votes: string[] }[];
+}
+
 export interface Message {
+  poll?: MessagePoll;
   id: string;
   channelId?: string;
   conversationId?: string;

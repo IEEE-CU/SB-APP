@@ -29,9 +29,14 @@ import OpportunitiesPage from "@/pages/opportunities/OpportunitiesPage";
 import ChannelDetailPage from "@/pages/channels/ChannelDetailPage";
 import BoardsPage from "@/pages/boards/BoardsPage";
 import BoardDetailPage from "@/pages/boards/BoardDetailPage";
+import RoadmapPage from "@/pages/roadmap/RoadmapPage";
+import FinancePage from "@/pages/finance/FinancePage";
+import NotesPage from "@/pages/notes/NotesPage";
 import TasksPage from "@/pages/tasks/TasksPage";
 import UserManagementPage from "@/pages/admin/UserManagementPage";
 import UserDetailPage from "@/pages/admin/UserDetailPage";
+import RolePermissionsPage from "@/pages/admin/RolePermissionsPage";
+import AuditLogPage from "@/pages/admin/AuditLogPage";
 import OfficersPage from "@/pages/officers/OfficersPage";
 import LandingPage from "@/pages/LandingPage";
 import NotFoundPage from "@/pages/NotFoundPage";
@@ -86,6 +91,9 @@ export const router = createBrowserRouter(
             { path: "/boards", element: <BoardsPage /> },
             { path: "/boards/:slug", element: <BoardDetailPage /> },
             { path: "/tasks", element: <TasksPage /> },
+            { path: "/notes", element: <NotesPage /> },
+            { path: "/finance", element: <FinancePage /> },
+            { path: "/roadmap", element: <RoadmapPage /> },
             { path: "/calendar", element: <CalendarPage /> },
             { path: "/opportunities", element: <OpportunitiesPage /> },
             { path: "*", element: <NotFoundPage /> },
@@ -104,6 +112,8 @@ export const router = createBrowserRouter(
             { path: "/societies/:slug/edit", element: <SocietyFormPage /> },
             { path: "/admin/users", element: <UserManagementPage /> },
             { path: "/admin/users/:id", element: <UserDetailPage /> },
+            { path: "/admin/permissions", element: <RolePermissionsPage /> },
+            { path: "/admin/audit", element: <AuditLogPage /> },
           ],
         },
       ],

@@ -45,7 +45,8 @@ const SANITIZE_CONFIG = {
   ALLOWED_ATTR: ["href", "target", "rel"],
 };
 
-function sanitizeHtml(raw: string): string {
+/** The one allowlist for rich text, both when editing and when showing it. */
+export function sanitizeHtml(raw: string): string {
   return DOMPurify.sanitize(raw, SANITIZE_CONFIG);
 }
 
@@ -73,7 +74,8 @@ export function RichTextEditor({
   minHeight = 220,
 }: RichTextEditorProps) {
   const editorRef = useRef<HTMLDivElement>(null);
-  const lastEmittedRef = useRef<string>(value);
+  // Starts empty, not at `value`, so content present at mount is written into the editor too.
+  const lastEmittedRef = useRef<string>("");
   const savedRangeRef = useRef<Range | null>(null);
   const [isEmpty, setIsEmpty] = useState(() => isHtmlEmpty(value || ""));
   const [linkBarOpen, setLinkBarOpen] = useState(false);

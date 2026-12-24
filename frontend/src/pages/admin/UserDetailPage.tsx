@@ -7,11 +7,14 @@ import {
   classifyLoadError,
 } from "@/components/layout/PageLayouts";
 import { useBreadcrumbLabel } from "@/store/breadcrumbStore";
+import { useAuthStore } from "@/store/authStore";
+import ResetPassword from "./ResetPassword";
 import { extractSocietyName, formatDate } from "@/lib/format";
 import type { PopulatedSocietyRef } from "@/types/models";
 
 export default function UserDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const ownId = useAuthStore((s) => s.user?.id);
   const detail = useUserDetail(id);
   // The assigned-role list is optional garnish: if it fails the page still renders.
   const roleList = useUserRoles({ enabled: !!id });
@@ -49,19 +52,17 @@ export default function UserDetailPage() {
       notFoundMessage="The requested user could not be found."
       error={loadStatus === "error" ? error : null}
       onRetry={loadUser}
+      actions={
+        // your own password is changed on the Change password page
+        user && id !== ownId ? (
+          <ResetPassword userId={id!} name={user.name} />
+        ) : undefined
+      }
       sidePanel={
         user && (
           <section className="border border-hairline rounded-md bg-surface p-5 flex flex-col gap-3">
             <h2 className="text-section text-ink">Account status</h2>
             <dl className="flex flex-col gap-2 text-body-sm">
-              <div className="flex justify-between items-center gap-2">
-                <dt className="text-ink-muted">Status</dt>
-                <dd>
-                  <Badge variant={user.isActive ? "success" : "danger"}>
-                    {user.isActive ? "Active" : "Inactive"}
-                  </Badge>
-                </dd>
-              </div>
               <div className="flex justify-between items-center gap-2">
                 <dt className="text-ink-muted">Position</dt>
                 <dd>

@@ -24,6 +24,16 @@ export function usePermissions() {
 
   const hasAccess = (module: string, action: string = "read"): boolean => {
     if (isSuperAdmin) return true;
+    // The server's answer for these exact actions: granted or not, no ranking.
+    // Older buttons ask for "write" or "read", which the server splits up.
+    const names =
+      action === "write"
+        ? ["create", "edit"]
+        : [action === "read" ? "view" : action];
+    const exact = permissions.filter(
+      (p) => p.module === module && p.action && names.includes(p.action),
+    );
+    if (exact.length) return exact.some((p) => p.accessLevel !== "none");
     const userAccessLevel = getAccessLevel(module, action);
     return meetsRequiredLevel(userAccessLevel, action, effectiveRole);
   };

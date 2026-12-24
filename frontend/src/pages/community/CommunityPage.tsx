@@ -1,7 +1,14 @@
+import { Link } from "react-router-dom";
 import { useCallback, useEffect, useRef, useState } from "react";
 import DOMPurify from "dompurify";
 import { useSearchParams } from "react-router-dom";
 import { useMarkReadWhileOpen } from "@/queries/notifications";
+import { UserPresenceBadge } from "@/components/ui/UserPresenceBadge";
+import ImportModal from "@/components/ui/ImportModal";
+import PollCard from "@/components/channels/PollCard";
+import CreatePollModal, {
+  type NewPoll,
+} from "@/components/channels/CreatePollModal";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import {
   AlertCircle,
@@ -39,7 +46,6 @@ import {
 import {
   Button,
   EmptyState,
-  Input,
   LoadingSpinner,
   Modal,
   PageHeader,
@@ -81,7 +87,7 @@ const withParticipants = (c: any): Conversation => {
 
 export default function CommunityPage() {
   const { token, user } = useAuthStore();
-  const { isSuperAdmin } = usePermissions();
+  const { isSuperAdmin, hasAccess } = usePermissions();
   const { activeSocietyId } = useSocietyStore();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -139,8 +145,8 @@ export default function CommunityPage() {
 
   // Create Poll modal
   const [showCreatePoll, setShowCreatePoll] = useState(false);
-  const [pollQuestion, setPollQuestion] = useState("");
-  const [pollOptions, setPollOptions] = useState(["", ""]);
+  const [importing, setImporting] = useState(false);
+  const [imports, setImports] = useState(0); // re-reads the open channel
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -442,7 +448,7 @@ export default function CommunityPage() {
     return () => {
       left = true;
     };
-  }, [selectedChannel, selectedConversation]);
+  }, [selectedChannel, selectedConversation, imports]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -618,49 +624,28 @@ export default function CommunityPage() {
     }
   };
 
-  const handleCreatePoll = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (
-      !pollQuestion.trim() ||
-      pollOptions.filter((o) => o.trim()).length < 2
-    ) {
-      toast.error("Question and at least 2 options are required");
-      return;
-    }
-    setSending(true);
+  const handleCreatePoll = async (poll: NewPoll) => {
+    if (!selectedChannel) return;
     try {
-      const pollData = {
-        question: pollQuestion.trim(),
-        options: pollOptions
-          .filter((o) => o.trim())
-          .map((text) => ({ text, votes: [] })),
-      };
-
-      if (selectedChannel) {
-        const res = await channelsService.sendChannelMessage(
-          selectedChannel.id,
-          `Poll: ${pollQuestion}`,
-          undefined,
-          undefined,
-          pollData,
+      const res = await channelsService.sendChannelMessage(
+        selectedChannel.id,
+        `Poll: ${poll.question}`,
+        undefined,
+        undefined,
+        poll,
+      );
+      const created = normalizeMessage(
+        res.data.data,
+      ) as MessageWithThread | null;
+      if (created) {
+        setMessages((prev) =>
+          prev.some((m) => m.id === created.id) ? prev : [...prev, created],
         );
-        const created = normalizeMessage(
-          res.data.data,
-        ) as MessageWithThread | null;
-        if (created) {
-          setMessages((prev) =>
-            prev.some((m) => m.id === created.id) ? prev : [...prev, created],
-          );
-        }
       }
-      setShowCreatePoll(false);
-      setPollQuestion("");
-      setPollOptions(["", ""]);
       toast.success("Poll created");
-    } catch {
+    } catch (err) {
       toast.error("Failed to create poll");
-    } finally {
-      setSending(false);
+      throw err;
     }
   };
 
@@ -739,6 +724,15 @@ export default function CommunityPage() {
         count={channels.length}
         actions={
           <div className="flex items-center gap-2">
+            {activeSocietyId && hasAccess("community_hub", "create") && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => setImporting(true)}
+              >
+                Import
+              </Button>
+            )}
             <Button
               size="sm"
               variant="secondary"
@@ -876,8 +870,12 @@ export default function CommunityPage() {
                           : "text-ink-secondary hover:bg-surface-hover hover:text-ink"
                       }`}
                     >
-                      <div className="w-6 h-6 rounded-md bg-primary-soft text-primary flex items-center justify-center font-semibold text-caption uppercase flex-shrink-0">
+                      <div className="relative w-6 h-6 rounded-md bg-primary-soft text-primary flex items-center justify-center font-semibold text-caption uppercase flex-shrink-0">
                         {partner?.name?.[0] || "U"}
+                        <UserPresenceBadge
+                          userId={partner?.id}
+                          className="absolute -bottom-0.5 -right-0.5"
+                        />
                       </div>
                       <span className="truncate font-medium">
                         {partner?.name || "User"}
@@ -899,7 +897,7 @@ export default function CommunityPage() {
           {selectedChannel || selectedConversation ? (
             <>
               <div className="px-4 py-3 border-b border-hairline flex items-center justify-between gap-2 bg-surface">
-                <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
                   <button
                     type="button"
                     onClick={() => setMobileShowChat(false)}
@@ -931,6 +929,12 @@ export default function CommunityPage() {
                           </p>
                         )}
                       </div>
+                      <Link
+                        to={`/channels/${selectedChannel.name}?view=board`}
+                        className="ml-auto text-caption font-medium text-primary hover:underline flex-shrink-0"
+                      >
+                        Whiteboard
+                      </Link>
                     </>
                   ) : (
                     <>
@@ -943,6 +947,13 @@ export default function CommunityPage() {
                           (p) => p.id !== user?.id,
                         )?.name || "Direct Message"}
                       </h2>
+                      <UserPresenceBadge
+                        userId={
+                          selectedConversation?.participants.find(
+                            (p) => p.id !== user?.id,
+                          )?.id
+                        }
+                      />
                     </>
                   )}
                 </div>
@@ -996,67 +1007,14 @@ export default function CommunityPage() {
                               }}
                             />
 
-                            {(msg as any).poll &&
-                              (msg as any).poll.question && (
-                                <div className="mt-2 p-2.5 bg-surface text-ink rounded-md border border-hairline space-y-1.5">
-                                  <p className="font-medium text-body-sm">
-                                    {(msg as any).poll.question}
-                                  </p>
-                                  <div className="space-y-1">
-                                    {(msg as any).poll.options.map(
-                                      (opt: any, optIdx: number) => {
-                                        const totalVotes = (
-                                          msg as any
-                                        ).poll.options.reduce(
-                                          (sum: number, o: any) =>
-                                            sum + o.votes.length,
-                                          0,
-                                        );
-                                        const percent =
-                                          totalVotes > 0
-                                            ? Math.round(
-                                                (opt.votes.length /
-                                                  totalVotes) *
-                                                  100,
-                                              )
-                                            : 0;
-                                        const hasVoted = opt.votes.includes(
-                                          user?.id || "",
-                                        );
-                                        return (
-                                          <button
-                                            type="button"
-                                            key={optIdx}
-                                            onClick={() =>
-                                              handleCastVote(msg.id, optIdx)
-                                            }
-                                            className={`w-full relative overflow-hidden text-left px-2.5 py-1.5 rounded-sm border text-caption flex items-center justify-between ${
-                                              hasVoted
-                                                ? "border-primary text-primary font-medium"
-                                                : "border-hairline hover:bg-surface-hover text-ink-secondary"
-                                            }`}
-                                          >
-                                            <div
-                                              className={`absolute left-0 top-0 bottom-0 ${
-                                                hasVoted
-                                                  ? "bg-primary-soft"
-                                                  : "bg-canvas-soft"
-                                              }`}
-                                              style={{ width: `${percent}%` }}
-                                            />
-                                            <span className="relative z-10">
-                                              {opt.text}
-                                            </span>
-                                            <span className="relative z-10 tabular-nums">
-                                              {percent}% ({opt.votes.length})
-                                            </span>
-                                          </button>
-                                        );
-                                      },
-                                    )}
-                                  </div>
-                                </div>
-                              )}
+                            {msg.poll && (
+                              <PollCard
+                                messageId={msg.id}
+                                poll={msg.poll}
+                                currentUserId={user?.id}
+                                onVote={handleCastVote}
+                              />
+                            )}
                           </div>
 
                           {/* Hover actions */}
@@ -1243,6 +1201,19 @@ export default function CommunityPage() {
         </div>
       </div>
 
+      {importing && activeSocietyId && (
+        <ImportModal
+          type="slack"
+          societyId={activeSocietyId}
+          onClose={() => {
+            setImporting(false);
+            // new channels and messages are only shown after reading again
+            void initData();
+            setImports((n) => n + 1);
+          }}
+        />
+      )}
+
       {/* Create Channel Modal */}
       <CreateChannelModal
         isOpen={showCreateChannel}
@@ -1259,68 +1230,11 @@ export default function CommunityPage() {
         }}
       />
 
-      {/* Create Poll Modal */}
-      <Modal
+      <CreatePollModal
         isOpen={showCreatePoll}
         onClose={() => setShowCreatePoll(false)}
-        title="Create poll"
-      >
-        <form onSubmit={handleCreatePoll} className="space-y-3">
-          <Input
-            id="poll-question"
-            label="Question *"
-            value={pollQuestion}
-            onChange={(e) => setPollQuestion(e.target.value)}
-            placeholder="What is your question?"
-            required
-          />
-          <div className="space-y-2">
-            <span className="text-caption font-medium text-ink-secondary block">
-              Options
-            </span>
-            {pollOptions.map((opt, idx) => (
-              <Input
-                key={idx}
-                value={opt}
-                onChange={(e) => {
-                  const next = [...pollOptions];
-                  next[idx] = e.target.value;
-                  setPollOptions(next);
-                }}
-                placeholder={`Option ${idx + 1}`}
-              />
-            ))}
-            <button
-              type="button"
-              onClick={() => setPollOptions([...pollOptions, ""])}
-              className="text-caption text-primary font-medium hover:underline"
-            >
-              + Add option
-            </button>
-          </div>
-          <div className="flex justify-end gap-2 pt-2 border-t border-hairline">
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => setShowCreatePoll(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              size="sm"
-              loading={sending}
-              disabled={
-                !pollQuestion.trim() ||
-                pollOptions.filter((o) => o.trim()).length < 2
-              }
-            >
-              Create poll
-            </Button>
-          </div>
-        </form>
-      </Modal>
+        onCreate={handleCreatePoll}
+      />
 
       {/* New DM Modal */}
       <Modal

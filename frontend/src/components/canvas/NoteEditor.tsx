@@ -1,53 +1,107 @@
-import React, { useState } from "react";
-import DOMPurify from "dompurify";
+import { useState } from "react";
+import { Button, Input, RichTextEditor } from "@/components/ui";
+import type { NoteInput } from "@/services/notes";
+
+export type NoteSave = Omit<NoteInput, "isPublic"> & { isPublic?: boolean };
 
 interface NoteEditorProps {
-  initialTitle?: string;
-  initialContent?: string;
-  onSave: (title: string, content: string) => void;
+  isNew: boolean;
+  initial: NoteInput;
+  /** Only the author or an administrator may change who can read a note. */
+  canChangeVisibility: boolean;
+  onDirty: (dirty: boolean) => void;
+  /** `isPublic` is present only for a new note or when the box was ticked here. */
+  onSave: (note: NoteSave) => Promise<void>;
+  onDelete?: () => void;
 }
 
-export const NoteEditor: React.FC<NoteEditorProps> = ({
-  initialTitle = "",
-  initialContent = "",
+export function NoteEditor({
+  isNew,
+  initial,
+  canChangeVisibility,
+  onDirty,
   onSave,
-}) => {
-  const [title, setTitle] = useState(initialTitle);
-  const [content, setContent] = useState(initialContent);
+  onDelete,
+}: NoteEditorProps) {
+  const [note, setNote] = useState({
+    title: initial.title,
+    content: initial.content,
+  });
+  // Unset until the box is ticked, so the box follows the stored note and a save cannot
+  // put back a visibility that was changed elsewhere in the meantime.
+  const [visibility, setVisibility] = useState<boolean>();
+  const isPublic = visibility ?? initial.isPublic;
+  const [saving, setSaving] = useState(false);
 
-  const handleSave = () => {
-    // Sanitize HTML with DOMPurify to block XSS vectors before saving
-    const sanitizedHtml = DOMPurify.sanitize(content);
-    onSave(title, sanitizedHtml);
+  const change = (part: Partial<typeof note>) => {
+    setNote((current) => ({ ...current, ...part }));
+    onDirty(true);
+  };
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!note.title.trim() || saving) return;
+    setSaving(true);
+    try {
+      await onSave({
+        ...note,
+        title: note.title.trim(),
+        ...((isNew || visibility !== undefined) && { isPublic }),
+      });
+      setVisibility(undefined);
+      onDirty(false);
+    } catch {
+      // the caller has shown why; what was typed stays
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
-    <div className="flex flex-col space-y-3 bg-white dark:bg-gray-800 rounded-lg p-4 shadow-sm border border-gray-200 dark:border-gray-700">
-      <input
-        type="text"
-        placeholder="Note Title..."
-        value={title}
-        onChange={(e) => setTitle(e.target.value)}
-        className="w-full text-lg font-semibold bg-transparent border-b border-gray-200 dark:border-gray-700 pb-2 focus:outline-none focus:border-blue-500 dark:text-white"
+    <form onSubmit={submit} inert={saving} className="space-y-3">
+      <Input
+        id="note-title"
+        label="Title *"
+        value={note.title}
+        onChange={(e) => change({ title: e.target.value })}
+        required
       />
-      <textarea
-        placeholder="Write note content in HTML/Rich Text format..."
-        value={content}
-        onChange={(e) => setContent(e.target.value)}
-        rows={8}
-        className="w-full bg-gray-50 dark:bg-gray-900 rounded-md p-3 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 dark:text-gray-200 border border-gray-200 dark:border-gray-700"
+      <RichTextEditor
+        label="Notes"
+        value={note.content}
+        onChange={(content) => content !== note.content && change({ content })}
+        placeholder="Agenda, decisions, action items..."
       />
-      <div className="flex justify-between items-center pt-2">
-        <span className="text-xs text-gray-400">
-          Protected with DOMPurify sanitization
-        </span>
-        <button
-          onClick={handleSave}
-          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm rounded-md transition"
+      {canChangeVisibility && (
+        <label className="flex items-center gap-2 text-body-sm text-ink">
+          <input
+            type="checkbox"
+            checked={!isPublic}
+            onChange={(e) => {
+              setVisibility(!e.target.checked);
+              onDirty(true);
+            }}
+          />
+          Private (only you and administrators can read it)
+        </label>
+      )}
+      <div className="flex justify-between gap-2">
+        {onDelete ? (
+          <Button type="button" variant="danger" size="sm" onClick={onDelete}>
+            Delete
+          </Button>
+        ) : (
+          <span />
+        )}
+        <Button
+          type="submit"
+          size="sm"
+          loading={saving}
+          disabled={!note.title.trim()}
         >
-          Save Note
-        </button>
+          Save note
+        </Button>
       </div>
-    </div>
+    </form>
   );
-};
+}

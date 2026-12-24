@@ -1,458 +1,490 @@
-import { useState, useRef, useEffect } from "react";
-import { useParams } from "react-router-dom";
-import { getSocket } from "@/lib/socket";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  ArrowRight,
+  Circle,
+  Eraser,
+  Image as ImageIcon,
   Pencil,
   Square,
-  Circle,
-  ArrowRight,
   Type,
-  Image as ImageIcon,
-  MousePointer,
-  Trash2,
-  RotateCcw,
 } from "lucide-react";
-import { Button } from "@/components/ui";
+import toast from "react-hot-toast";
+import { Button, ConfirmModal } from "@/components/ui";
+import { connectSocket, getSocket } from "@/lib/socket";
+import { rejoinOnConnect } from "@/lib/socketRejoin";
+import { useAuthStore } from "@/store/authStore";
 
-export type ToolMode =
-  "select" | "pen" | "eraser" | "rectangle" | "circle" | "arrow" | "text";
+type Tool =
+  "pen" | "eraser" | "rectangle" | "circle" | "arrow" | "text" | "image";
 
-export interface CanvasElement {
+interface Point {
+  x: number;
+  y: number;
+}
+
+interface CanvasElement {
   id: string;
-  type: ToolMode | "image";
+  type: Exclude<Tool, "eraser">;
   x: number;
   y: number;
   width?: number;
   height?: number;
   color: string;
   strokeWidth: number;
-  points?: { x: number; y: number }[];
+  points?: Point[];
   text?: string;
   imageUrl?: string;
+  /** Set by the server; absent on what was drawn here just now. */
+  authorId?: string;
 }
 
-export default function CollaborativeCanvasView() {
-  const { channelId } = useParams<{ channelId?: string }>();
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [tool, setTool] = useState<ToolMode>("pen");
-  const [color, setColor] = useState("#3b82f6");
-  const [strokeWidth, setStrokeWidth] = useState(3);
+type Change = (list: CanvasElement[]) => CanvasElement[];
+
+// One fixed drawing size, scaled by CSS, so everyone sees things in the same places.
+const WIDTH = 1200;
+const HEIGHT = 700;
+const COLOURS = ["#000000", "#3b82f6", "#ef4444", "#10b981", "#f59e0b"];
+const TOOLS = [
+  ["pen", "Pencil", Pencil],
+  ["rectangle", "Rectangle", Square],
+  ["circle", "Circle", Circle],
+  ["arrow", "Arrow", ArrowRight],
+  ["text", "Text", Type],
+  ["eraser", "Eraser", Eraser],
+] as const;
+
+function draw(
+  ctx: CanvasRenderingContext2D,
+  el: CanvasElement,
+  images: Map<string, HTMLImageElement>,
+  redraw: () => void,
+) {
+  ctx.strokeStyle = ctx.fillStyle = el.color;
+  ctx.lineWidth = el.strokeWidth;
+  ctx.lineCap = ctx.lineJoin = "round";
+  const w = el.width ?? 0;
+  const h = el.height ?? 0;
+  ctx.beginPath();
+  if (el.type === "pen") {
+    el.points?.forEach((p, i) =>
+      i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y),
+    );
+    ctx.stroke();
+  } else if (el.type === "rectangle") {
+    ctx.strokeRect(el.x, el.y, w, h);
+  } else if (el.type === "circle") {
+    ctx.ellipse(
+      el.x + w / 2,
+      el.y + h / 2,
+      Math.abs(w / 2),
+      Math.abs(h / 2),
+      0,
+      0,
+      2 * Math.PI,
+    );
+    ctx.stroke();
+  } else if (el.type === "arrow") {
+    const [endX, endY] = [el.x + w, el.y + h];
+    const angle = Math.atan2(h, w);
+    ctx.moveTo(el.x, el.y);
+    ctx.lineTo(endX, endY);
+    for (const side of [-1, 1]) {
+      ctx.moveTo(endX, endY);
+      ctx.lineTo(
+        endX - 14 * Math.cos(angle + (side * Math.PI) / 6),
+        endY - 14 * Math.sin(angle + (side * Math.PI) / 6),
+      );
+    }
+    ctx.stroke();
+  } else if (el.type === "text") {
+    ctx.font = `${el.strokeWidth * 4 + 16}px sans-serif`;
+    ctx.fillText(el.text ?? "", el.x, el.y);
+  } else if (el.imageUrl) {
+    let image = images.get(el.id);
+    if (!image) {
+      image = new Image();
+      image.onload = redraw;
+      image.src = el.imageUrl;
+      images.set(el.id, image);
+    }
+    // one that failed to decode is "complete" too, and drawing it throws
+    if (image.complete && image.naturalWidth > 0)
+      ctx.drawImage(image, el.x, el.y, w, h);
+  }
+}
+
+/** Whether a click lands on the element, for the eraser. */
+function hits(el: CanvasElement, at: Point) {
+  if (el.type === "pen")
+    return !!el.points?.some((p) => Math.hypot(p.x - at.x, p.y - at.y) < 12);
+  const w = el.type === "text" ? (el.text?.length ?? 0) * 12 : (el.width ?? 0);
+  const h = el.type === "text" ? -24 : (el.height ?? 0);
+  return (
+    at.x >= Math.min(el.x, el.x + w) - 8 &&
+    at.x <= Math.max(el.x, el.x + w) + 8 &&
+    at.y >= Math.min(el.y, el.y + h) - 8 &&
+    at.y <= Math.max(el.y, el.y + h) + 8
+  );
+}
+
+/** A picture shrunk until it is small enough to save. */
+async function shrink(file: File) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 600 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  return {
+    url: canvas.toDataURL("image/jpeg", 0.8),
+    width: canvas.width,
+    height: canvas.height,
+  };
+}
+
+/** The saved, shared whiteboard of one channel. */
+export default function CollaborativeCanvasView({
+  channelId,
+}: {
+  channelId: string;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const userId = useAuthStore((s) => s.user?.id);
+  const images = useRef(new Map<string, HTMLImageElement>());
+  const current = useRef<CanvasElement | null>(null);
   const [elements, setElements] = useState<CanvasElement[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-
-  // Drawing state
-  const [isDrawing, setIsDrawing] = useState(false);
-  const currentElement = useRef<CanvasElement | null>(null);
-  const textInputRef = useRef<HTMLInputElement | null>(null);
-  const [editingText, setEditingText] = useState<{
-    id: string;
-    x: number;
-    y: number;
-    text: string;
+  const [access, setAccess] = useState<{
+    canDraw: boolean;
+    canClear: boolean;
   } | null>(null);
+  const [tool, setTool] = useState<Tool>("pen");
+  const [color, setColor] = useState(COLOURS[1]);
+  const [strokeWidth, setStrokeWidth] = useState(3);
+  const [typing, setTyping] = useState<(Point & { text: string }) | null>(null);
+  const [clearing, setClearing] = useState(false);
+  const [, setFrame] = useState(0);
 
-  const redrawCanvas = () => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
+  const [failed, setFailed] = useState(false);
+  // changes heard while a copy of the board is on its way; replayed on top of it
+  const heard = useRef<Change[] | null>(null);
+  const joins = useRef(0);
+  const retry = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const join = useCallback(() => {
+    const mine = ++joins.current;
+    clearTimeout(retry.current);
+    heard.current = [];
+    setFailed(false);
+    const attempt = (left: number) =>
+      getSocket().emit("canvas:join", { channelId }, (res: any) => {
+        if (mine !== joins.current) return;
+        if (res?.success) {
+          const changes = heard.current ?? [];
+          heard.current = null;
+          setElements(
+            changes.reduce((list, change) => change(list), res.elements),
+          );
+          setAccess({ canDraw: res.canDraw, canClear: res.canClear });
+          return;
+        }
+        // refused while an earlier board was still loading, or for going too fast
+        if (left > 0) retry.current = setTimeout(() => attempt(left - 1), 1000);
+        else setFailed(true);
+      });
+    attempt(4);
+  }, [channelId]);
+
+  useEffect(() => {
+    connectSocket();
+    const socket = getSocket();
+    const stopRejoin = rejoinOnConnect(socket, join);
+    const mine = (p: { channelId: string }) => p.channelId === channelId;
+    const apply = (change: Change) => {
+      heard.current?.push(change);
+      setElements(change);
+    };
+    const added = (p: { channelId: string; element: CanvasElement }) => {
+      if (!mine(p)) return;
+      apply((list) =>
+        list.some((e) => e.id === p.element.id)
+          ? list.map((e) => (e.id === p.element.id ? p.element : e))
+          : [...list, p.element],
+      );
+    };
+    const removed = (p: { channelId: string; id: string }) => {
+      if (mine(p)) apply((list) => list.filter((e) => e.id !== p.id));
+    };
+    const cleared = (p: { channelId: string }) => {
+      if (mine(p)) apply(() => []);
+    };
+    socket.on("canvas:added", added);
+    socket.on("canvas:removed", removed);
+    socket.on("canvas:cleared", cleared);
+    return () => {
+      stopRejoin();
+      joins.current += 1;
+      clearTimeout(retry.current);
+      socket.off("canvas:added", added);
+      socket.off("canvas:removed", removed);
+      socket.off("canvas:cleared", cleared);
+      socket.emit("canvas:leave", { channelId });
+    };
+  }, [channelId, join]);
+
+  const redraw = useCallback(() => setFrame((n) => n + 1), []);
+
+  // every render: the list, or the shape being drawn, has changed
+  useEffect(() => {
+    const ctx = canvasRef.current?.getContext("2d");
     if (!ctx) return;
+    ctx.clearRect(0, 0, WIDTH, HEIGHT);
+    for (const el of elements) draw(ctx, el, images.current, redraw);
+    if (current.current) draw(ctx, current.current, images.current, redraw);
+  });
 
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-
-    elements.forEach((el) => {
-      ctx.strokeStyle = el.color;
-      ctx.fillStyle = el.color;
-      ctx.lineWidth = el.strokeWidth;
-
-      if (el.id === selectedId) {
-        ctx.save();
-        ctx.shadowColor = "#3b82f6";
-        ctx.shadowBlur = 8;
-      }
-
-      switch (el.type) {
-        case "pen":
-          if (el.points && el.points.length > 1) {
-            ctx.beginPath();
-            ctx.moveTo(el.points[0].x, el.points[0].y);
-            for (let i = 1; i < el.points.length; i++) {
-              ctx.lineTo(el.points[i].x, el.points[i].y);
-            }
-            ctx.stroke();
-          }
-          break;
-
-        case "rectangle":
-          if (el.width !== undefined && el.height !== undefined) {
-            ctx.strokeRect(el.x, el.y, el.width, el.height);
-          }
-          break;
-
-        case "circle":
-          if (el.width !== undefined) {
-            ctx.beginPath();
-            const radius = Math.abs(el.width) / 2;
-            ctx.arc(el.x + radius, el.y + radius, radius, 0, 2 * Math.PI);
-            ctx.stroke();
-          }
-          break;
-
-        case "arrow":
-          if (el.width !== undefined && el.height !== undefined) {
-            ctx.beginPath();
-            ctx.moveTo(el.x, el.y);
-            const endX = el.x + el.width;
-            const endY = el.y + el.height;
-            ctx.lineTo(endX, endY);
-            ctx.stroke();
-
-            // Arrow head
-            const angle = Math.atan2(el.height, el.width);
-            ctx.beginPath();
-            ctx.moveTo(endX, endY);
-            ctx.lineTo(
-              endX - 12 * Math.cos(angle - Math.PI / 6),
-              endY - 12 * Math.sin(angle - Math.PI / 6),
-            );
-            ctx.lineTo(
-              endX - 12 * Math.cos(angle + Math.PI / 6),
-              endY - 12 * Math.sin(angle + Math.PI / 6),
-            );
-            ctx.closePath();
-            ctx.fill();
-          }
-          break;
-
-        case "text":
-          if (el.text) {
-            ctx.font = `${el.strokeWidth * 6 + 12}px sans-serif`;
-            ctx.fillText(el.text, el.x, el.y);
-          }
-          break;
-
-        case "image":
-          if (el.imageUrl) {
-            const img = new Image();
-            img.src = el.imageUrl;
-            img.onload = () => {
-              ctx.drawImage(img, el.x, el.y, el.width || 150, el.height || 150);
-            };
-          }
-          break;
-      }
-
-      if (el.id === selectedId) {
-        ctx.restore();
-      }
+  /** Sends a change; if the server refuses it, shows what is really saved. */
+  const send = (event: string, body: object, refused: string) =>
+    getSocket().emit(event, { channelId, ...body }, (res: any) => {
+      if (res?.success) return;
+      toast.error(refused);
+      join();
     });
+
+  const add = (el: CanvasElement) => {
+    setElements((list) => [...list, el]);
+    send("canvas:add", { element: el }, "Could not save that drawing");
   };
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    canvas.width = canvas.parentElement?.clientWidth || 900;
-    canvas.height = 650;
-    redrawCanvas();
-
-    const socket = getSocket();
-    socket.emit("canvas:join", { channelId });
-
-    const handleCanvasUpdate = (data: { elements: CanvasElement[] }) => {
-      setElements(data.elements || []);
+  const point = (e: React.PointerEvent): Point => {
+    const box = canvasRef.current!.getBoundingClientRect();
+    return {
+      x: Math.round(((e.clientX - box.left) * WIDTH) / box.width),
+      y: Math.round(((e.clientY - box.top) * HEIGHT) / box.height),
     };
+  };
 
-    socket.on("canvas:update", handleCanvasUpdate);
-
-    return () => {
-      socket.off("canvas:update", handleCanvasUpdate);
-    };
-  }, [channelId, redrawCanvas]);
-
-  useEffect(() => {
-    redrawCanvas();
-  }, [elements, selectedId, color, strokeWidth, redrawCanvas]);
-
-  const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-
-    if (tool === "select") {
-      // Find clicked element
-      const clicked = [...elements].reverse().find((el) => {
-        if (
-          el.type === "rectangle" ||
-          el.type === "circle" ||
-          el.type === "image"
-        ) {
-          return (
-            x >= el.x &&
-            x <= el.x + (el.width || 50) &&
-            y >= el.y &&
-            y <= el.y + (el.height || 50)
-          );
-        }
-        return Math.hypot(el.x - x, el.y - y) < 30;
-      });
-      setSelectedId(clicked ? clicked.id : null);
+  const down = (e: React.PointerEvent) => {
+    if (!access?.canDraw || tool === "image") return;
+    const at = point(e);
+    if (tool === "eraser") {
+      const found = [...elements]
+        .reverse()
+        .find(
+          (el) =>
+            (access.canClear || !el.authorId || el.authorId === userId) &&
+            hits(el, at),
+        );
+      if (!found) return;
+      setElements((list) => list.filter((el) => el.id !== found.id));
+      send("canvas:remove", { id: found.id }, "Could not erase that");
       return;
     }
-
     if (tool === "text") {
-      setEditingText({ id: Date.now().toString(), x, y, text: "" });
-      setTimeout(() => textInputRef.current?.focus(), 50);
+      e.preventDefault();
+      setTyping({ ...at, text: "" });
       return;
     }
-
-    setIsDrawing(true);
-    const newEl: CanvasElement = {
-      id: Date.now().toString(),
+    canvasRef.current!.setPointerCapture(e.pointerId);
+    current.current = {
+      id: crypto.randomUUID(),
       type: tool,
-      x,
-      y,
+      ...at,
       color,
       strokeWidth,
-      points: tool === "pen" ? [{ x, y }] : undefined,
+      ...(tool === "pen" ? { points: [at] } : { width: 0, height: 0 }),
     };
-
-    currentElement.current = newEl;
   };
 
-  const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (!isDrawing || !currentElement.current) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    const el = currentElement.current;
-
-    if (tool === "pen") {
-      el.points = [...(el.points || []), { x, y }];
-    } else if (tool === "rectangle" || tool === "circle" || tool === "arrow") {
-      el.width = x - el.x;
-      el.height = y - el.y;
+  const move = (e: React.PointerEvent) => {
+    const el = current.current;
+    if (!el) return;
+    const at = point(e);
+    // long strokes are kept within the server's limit
+    if (el.points) {
+      if (el.points.length < 1000) el.points.push(at);
+    } else {
+      el.width = at.x - el.x;
+      el.height = at.y - el.y;
     }
-
-    setElements((prev) => [
-      ...prev.filter((item) => item.id !== el.id),
-      { ...el },
-    ]);
+    redraw();
   };
 
-  const handleMouseUp = () => {
-    if (!isDrawing || !currentElement.current) return;
-    setIsDrawing(false);
-    const updated = [...elements];
-    setElements(updated);
-
-    const socket = getSocket();
-    socket.emit("canvas:sync", { channelId, elements: updated });
-    currentElement.current = null;
+  const up = () => {
+    const el = current.current;
+    current.current = null;
+    // a click without a drag draws nothing
+    if (!el || (el.points ? el.points.length < 2 : !el.width && !el.height))
+      return redraw();
+    add(el);
   };
 
-  const handleTextSubmit = () => {
-    if (editingText && editingText.text.trim()) {
-      const newEl: CanvasElement = {
-        id: editingText.id,
+  const finishText = () => {
+    const text = typing?.text.trim();
+    if (typing && text)
+      add({
+        id: crypto.randomUUID(),
         type: "text",
-        x: editingText.x,
-        y: editingText.y,
-        text: editingText.text,
+        x: typing.x,
+        y: typing.y,
+        text: text.slice(0, 500),
         color,
         strokeWidth,
-      };
-      const updated = [...elements, newEl];
-      setElements(updated);
-      const socket = getSocket();
-      socket.emit("canvas:sync", { channelId, elements: updated });
-    }
-    setEditingText(null);
+      });
+    setTyping(null);
   };
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const addImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const newEl: CanvasElement = {
-        id: Date.now().toString(),
+    try {
+      const { url, width, height } = await shrink(file);
+      add({
+        id: crypto.randomUUID(),
         type: "image",
-        x: 100,
-        y: 100,
-        width: 180,
-        height: 180,
-        imageUrl: reader.result as string,
+        x: 40,
+        y: 40,
+        width,
+        height,
+        imageUrl: url,
         color: "#000000",
         strokeWidth: 1,
-      };
-      const updated = [...elements, newEl];
-      setElements(updated);
-      const socket = getSocket();
-      socket.emit("canvas:sync", { channelId, elements: updated });
-    };
-    reader.readAsDataURL(file);
+      });
+    } catch {
+      toast.error("That file is not a picture");
+    }
   };
 
-  const deleteSelected = () => {
-    if (!selectedId) return;
-    const updated = elements.filter((el) => el.id !== selectedId);
-    setElements(updated);
-    setSelectedId(null);
-    const socket = getSocket();
-    socket.emit("canvas:sync", { channelId, elements: updated });
-  };
+  if (failed)
+    return (
+      <div className="p-4 space-y-2">
+        <p className="text-body-sm text-ink-muted">Could not load the board.</p>
+        <Button size="sm" variant="secondary" onClick={join}>
+          Retry
+        </Button>
+      </div>
+    );
+  if (!access)
+    return <p className="p-4 text-body-sm text-ink-muted">Opening board...</p>;
 
-  const clearCanvas = () => {
-    setElements([]);
-    setSelectedId(null);
-    const socket = getSocket();
-    socket.emit("canvas:sync", { channelId, elements: [] });
-  };
+  const button = (active: boolean) =>
+    `p-2 rounded-md ${active ? "bg-primary text-white" : "text-ink-muted hover:bg-surface-hover"}`;
 
   return (
-    <div className="flex flex-col h-full bg-surface rounded-xl border border-hairline/60 overflow-hidden">
-      {/* Rich Canvas Toolbar */}
-      <div className="px-6 py-3 border-b border-hairline/60 flex items-center justify-between bg-surface/80 backdrop-blur-md flex-wrap gap-2">
-        <div className="flex items-center gap-1.5 bg-canvas-soft/60 p-1 rounded-xl border border-hairline/60">
-          <button
-            onClick={() => setTool("select")}
-            className={`p-2 rounded-lg transition-colors ${tool === "select" ? "bg-primary text-white" : "text-ink-muted hover:text-ink"}`}
-            title="Select & Move"
-          >
-            <MousePointer size={16} />
-          </button>
-          <button
-            onClick={() => setTool("pen")}
-            className={`p-2 rounded-lg transition-colors ${tool === "pen" ? "bg-primary text-white" : "text-ink-muted hover:text-ink"}`}
-            title="Freehand Pencil"
-          >
-            <Pencil size={16} />
-          </button>
-          <button
-            onClick={() => setTool("rectangle")}
-            className={`p-2 rounded-lg transition-colors ${tool === "rectangle" ? "bg-primary text-white" : "text-ink-muted hover:text-ink"}`}
-            title="Rectangle Shape"
-          >
-            <Square size={16} />
-          </button>
-          <button
-            onClick={() => setTool("circle")}
-            className={`p-2 rounded-lg transition-colors ${tool === "circle" ? "bg-primary text-white" : "text-ink-muted hover:text-ink"}`}
-            title="Circle Shape"
-          >
-            <Circle size={16} />
-          </button>
-          <button
-            onClick={() => setTool("arrow")}
-            className={`p-2 rounded-lg transition-colors ${tool === "arrow" ? "bg-primary text-white" : "text-ink-muted hover:text-ink"}`}
-            title="Arrow Line"
-          >
-            <ArrowRight size={16} />
-          </button>
-          <button
-            onClick={() => setTool("text")}
-            className={`p-2 rounded-lg transition-colors ${tool === "text" ? "bg-primary text-white" : "text-ink-muted hover:text-ink"}`}
-            title="Text Box"
-          >
-            <Type size={16} />
-          </button>
-
-          {/* Image Upload Button */}
+    <div className="flex flex-col h-full bg-surface rounded-md border border-hairline overflow-hidden">
+      {access.canDraw ? (
+        <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-hairline">
+          {TOOLS.map(([id, label, Icon]) => (
+            <button
+              key={id}
+              type="button"
+              title={label}
+              aria-label={label}
+              aria-pressed={tool === id}
+              onClick={() => setTool(id)}
+              className={button(tool === id)}
+            >
+              <Icon size={16} />
+            </button>
+          ))}
           <label
-            className="p-2 rounded-lg text-ink-muted hover:text-ink cursor-pointer hover:bg-canvas-soft"
-            title="Insert Image"
+            title="Add picture"
+            className={`${button(false)} cursor-pointer`}
           >
             <ImageIcon size={16} />
             <input
               type="file"
               accept="image/*"
-              className="hidden"
-              onChange={handleImageUpload}
+              aria-label="Add picture"
+              className="sr-only"
+              onChange={addImage}
             />
           </label>
-        </div>
-
-        {/* Color & Stroke Controls */}
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1.5">
-            {[
-              "#3b82f6",
-              "#ef4444",
-              "#10b981",
-              "#f59e0b",
-              "#8b5cf6",
-              "#000000",
-            ].map((c) => (
-              <button
-                key={c}
-                onClick={() => setColor(c)}
-                className={`w-5 h-5 rounded-full border-2 transition-transform ${color === c ? "scale-125 border-primary" : "border-transparent"}`}
-                style={{ backgroundColor: c }}
-              />
-            ))}
-          </div>
-
+          {COLOURS.map((c) => (
+            <button
+              key={c}
+              type="button"
+              aria-label={`Colour ${c}`}
+              aria-pressed={color === c}
+              onClick={() => setColor(c)}
+              style={{ backgroundColor: c }}
+              className={`w-5 h-5 rounded-full border-2 ${color === c ? "border-ink scale-125" : "border-hairline"}`}
+            />
+          ))}
           <select
+            aria-label="Line width"
             value={strokeWidth}
             onChange={(e) => setStrokeWidth(Number(e.target.value))}
-            className="px-2 py-1 rounded bg-canvas-soft border border-hairline/60 text-caption text-ink"
+            className="h-8 px-2 rounded-md bg-surface border border-hairline text-caption text-ink"
           >
-            <option value={2}>Thin (2px)</option>
-            <option value={4}>Medium (4px)</option>
-            <option value={8}>Thick (8px)</option>
+            <option value={3}>Thin</option>
+            <option value={6}>Medium</option>
+            <option value={10}>Thick</option>
           </select>
-
-          {/* Delete Selected Element Button */}
-          {selectedId && (
-            <Button variant="danger" onClick={deleteSelected} size="sm">
-              <Trash2 size={14} /> Delete Selected
+          {access.canClear && (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => setClearing(true)}
+            >
+              Clear board
             </Button>
           )}
+        </div>
+      ) : (
+        <p className="px-3 py-2 border-b border-hairline text-caption text-ink-muted">
+          You can view this board but not draw on it.
+        </p>
+      )}
 
-          <Button variant="secondary" onClick={clearCanvas} size="sm">
-            <RotateCcw size={14} /> Clear All
-          </Button>
+      <div className="flex-1 overflow-auto bg-canvas-soft p-2">
+        <div
+          className="relative mx-auto w-full"
+          style={{ maxWidth: WIDTH, aspectRatio: `${WIDTH} / ${HEIGHT}` }}
+        >
+          <canvas
+            ref={canvasRef}
+            width={WIDTH}
+            height={HEIGHT}
+            role="img"
+            aria-label="Whiteboard"
+            onPointerDown={down}
+            onPointerMove={move}
+            onPointerUp={up}
+            onPointerCancel={up}
+            className="w-full h-full bg-white rounded-sm touch-none cursor-crosshair"
+          />
+          {typing && (
+            <input
+              autoFocus
+              aria-label="Board text"
+              value={typing.text}
+              onChange={(e) => setTyping({ ...typing, text: e.target.value })}
+              onBlur={finishText}
+              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+              style={{
+                left: `${(typing.x / WIDTH) * 100}%`,
+                top: `${(typing.y / HEIGHT) * 100}%`,
+                color,
+              }}
+              className="absolute -translate-y-full bg-white/80 border-b-2 border-primary text-body-sm outline-none"
+            />
+          )}
         </div>
       </div>
 
-      {/* HTML5 Canvas Drawing Area */}
-      <div className="flex-1 bg-white relative overflow-hidden cursor-crosshair">
-        <canvas
-          ref={canvasRef}
-          onMouseDown={handleMouseDown}
-          onMouseMove={handleMouseMove}
-          onMouseUp={handleMouseUp}
-          className="w-full h-full block"
-        />
-
-        {/* Floating Text Input Box */}
-        {editingText && (
-          <input
-            ref={textInputRef}
-            type="text"
-            value={editingText.text}
-            onChange={(e) =>
-              setEditingText({ ...editingText, text: e.target.value })
-            }
-            onBlur={handleTextSubmit}
-            onKeyDown={(e) => e.key === "Enter" && handleTextSubmit()}
-            style={{
-              position: "absolute",
-              left: editingText.x,
-              top: editingText.y,
-              color,
-              fontSize: `${strokeWidth * 6 + 12}px`,
-            }}
-            className="bg-transparent border-b-2 border-primary focus:outline-none font-sans"
-            placeholder="Type text..."
-          />
-        )}
-      </div>
+      <ConfirmModal
+        isOpen={clearing}
+        onClose={() => setClearing(false)}
+        onConfirm={() => {
+          setClearing(false);
+          setElements([]);
+          send("canvas:clear", {}, "Could not clear the board");
+        }}
+        title="Clear board"
+        description="Everything on this board is removed for everyone."
+        confirmLabel="Clear"
+      />
     </div>
   );
 }

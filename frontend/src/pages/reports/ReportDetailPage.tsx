@@ -11,10 +11,13 @@ import { useWrite } from "@/queries/useWrite";
 import { Badge, Button, ConfirmModal } from "@/components/ui";
 import { DetailPageLayout } from "@/components/layout/PageLayouts";
 import PermissionGate from "@/components/PermissionGate";
+import { usePermissions } from "@/hooks/usePermissions";
+import { useAuthStore } from "@/store/authStore";
 import { useBreadcrumbLabel } from "@/store/breadcrumbStore";
 import { slugify } from "@/utils/slug";
 import {
   extractServerError,
+  extractSocietyId,
   extractSocietyName,
   formatDate,
   formatStatus,
@@ -57,6 +60,50 @@ export default function ReportDetailPage() {
     (id: string) => reportService.deleteReport(id),
     { leavesPage: true },
   );
+
+  const { isSuperAdmin, hasAccess } = usePermissions();
+  const userId = useAuthStore((s) => s.user?.id);
+  const ownSocietyId = useAuthStore((s) => s.userScope?.societyId);
+  // the version on screen when Approve was pressed is the one that gets approved
+  const [approving, setApproving] = useState<Report | null>(null);
+  const approve = useWrite("reports", (r: Report) =>
+    reportService.approveReport(
+      r.id,
+      (r as Report & { updatedAt: string }).updatedAt,
+    ),
+  );
+  const extra = report as
+    | (Report & {
+        createdById?: string;
+        createdBy?: unknown;
+        editedByIds?: string[];
+        updatedAt?: string;
+      })
+    | null;
+  const author =
+    extra?.createdById ??
+    (extra?.createdBy as { id?: string } | undefined)?.id ??
+    extra?.createdBy;
+  // the server has the final say; this only hides a button that could never work
+  const canApprove =
+    String(report?.status).toUpperCase() === "SUBMITTED" &&
+    author !== userId &&
+    hasAccess("reports", "approve") &&
+    (isSuperAdmin || !extra?.editedByIds?.includes(userId ?? "")) &&
+    (isSuperAdmin ||
+      extractSocietyId(report?.societyId as PopulatedSocietyRef) ===
+        ownSocietyId);
+
+  const handleApprove = async () => {
+    try {
+      await approve.mutateAsync(approving!);
+      toast.success("Report approved");
+    } catch (err) {
+      toast.error(extractServerError(err, "Could not approve the report"));
+    } finally {
+      setApproving(null);
+    }
+  };
 
   const handleDelete = async () => {
     if (!report) return;
@@ -110,28 +157,38 @@ export default function ReportDetailPage() {
                 <Printer size={14} />
                 <span>Print</span>
               </Button>
-              <PermissionGate module="reports" action="write">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() =>
-                    navigate(
-                      `/reports/${report.slug || slugify(report.title)}/edit`,
-                    )
-                  }
-                >
-                  Edit
+              {canApprove && (
+                <Button size="sm" onClick={() => setApproving(report)}>
+                  Approve
                 </Button>
-              </PermissionGate>
-              <PermissionGate module="reports" action="delete">
-                <Button
-                  variant="danger"
-                  size="sm"
-                  onClick={() => setConfirmDeleteOpen(true)}
-                >
-                  Delete
-                </Button>
-              </PermissionGate>
+              )}
+              {/* an approved report is final */}
+              {String(report.status).toUpperCase() !== "APPROVED" && (
+                <>
+                  <PermissionGate module="reports" action="write">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() =>
+                        navigate(
+                          `/reports/${report.slug || slugify(report.title)}/edit`,
+                        )
+                      }
+                    >
+                      Edit
+                    </Button>
+                  </PermissionGate>
+                  <PermissionGate module="reports" action="delete">
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      onClick={() => setConfirmDeleteOpen(true)}
+                    >
+                      Delete
+                    </Button>
+                  </PermissionGate>
+                </>
+              )}
             </div>
           )
         }
@@ -243,6 +300,16 @@ export default function ReportDetailPage() {
           loading={deleting}
         />
       )}
+      <ConfirmModal
+        isOpen={!!approving && approving.id === report?.id}
+        onClose={() => setApproving(null)}
+        onConfirm={handleApprove}
+        loading={approve.isPending}
+        variant="primary"
+        title="Approve report"
+        description={`"${report?.title ?? ""}" is approved. It can then no longer be edited or deleted.`}
+        confirmLabel="Approve"
+      />
     </>
   );
 }
