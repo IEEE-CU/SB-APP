@@ -83,6 +83,35 @@ describe("whiteboard", () => {
     assert.equal((await ack(chair, "canvas:join")).elements.length, 0);
   });
 
+  test("only the author, or someone who may clear, can erase a drawing", async () => {
+    const chair = await connectAs("chairA");
+    const member = await connectAs("memberA");
+    const theirs = element();
+    const mine = element();
+    const send = (client, event, body) =>
+      client.emitWithAck(event, { channelId, ...body });
+    assert.equal(
+      (await send(chair, "canvas:add", { element: theirs })).success,
+      true,
+    );
+    assert.equal(
+      (await send(member, "canvas:add", { element: mine })).success,
+      true,
+    );
+    assert.equal(
+      (await send(member, "canvas:remove", { id: theirs.id })).success,
+      false,
+    );
+    assert.equal(
+      (await send(member, "canvas:remove", { id: mine.id })).success,
+      true,
+    );
+    assert.equal(
+      (await send(chair, "canvas:remove", { id: theirs.id })).success,
+      true,
+    );
+  });
+
   test("another society can neither read nor draw, and remote images are refused", async () => {
     const chair = await connectAs("chairA");
     const outsider = await connectAs("chairB");

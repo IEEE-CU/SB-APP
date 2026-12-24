@@ -12,6 +12,7 @@ import toast from "react-hot-toast";
 import { Button, ConfirmModal } from "@/components/ui";
 import { connectSocket, getSocket } from "@/lib/socket";
 import { rejoinOnConnect } from "@/lib/socketRejoin";
+import { useAuthStore } from "@/store/authStore";
 
 type Tool =
   "pen" | "eraser" | "rectangle" | "circle" | "arrow" | "text" | "image";
@@ -33,6 +34,8 @@ interface CanvasElement {
   points?: Point[];
   text?: string;
   imageUrl?: string;
+  /** Set by the server; absent on what was drawn here just now. */
+  authorId?: string;
 }
 
 // One fixed drawing size, scaled by CSS, so everyone sees things in the same places.
@@ -142,6 +145,7 @@ export default function CollaborativeCanvasView({
   channelId: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const userId = useAuthStore((s) => s.user?.id);
   const images = useRef(new Map<string, HTMLImageElement>());
   const current = useRef<CanvasElement | null>(null);
   const [elements, setElements] = useState<CanvasElement[]>([]);
@@ -226,7 +230,13 @@ export default function CollaborativeCanvasView({
     if (!access?.canDraw || tool === "image") return;
     const at = point(e);
     if (tool === "eraser") {
-      const found = [...elements].reverse().find((el) => hits(el, at));
+      const found = [...elements]
+        .reverse()
+        .find(
+          (el) =>
+            (access.canClear || !el.authorId || el.authorId === userId) &&
+            hits(el, at),
+        );
       if (!found) return;
       setElements((list) => list.filter((el) => el.id !== found.id));
       send("canvas:remove", { id: found.id }, "Could not erase that");

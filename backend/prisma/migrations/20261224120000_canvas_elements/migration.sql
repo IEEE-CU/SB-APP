@@ -3,6 +3,8 @@ CREATE TABLE "canvas_elements" (
     "id" UUID NOT NULL,
     "channelId" UUID NOT NULL,
     "data" JSONB NOT NULL,
+    "authorId" UUID NOT NULL,
+    "size" INTEGER NOT NULL,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "canvas_elements_pkey" PRIMARY KEY ("id")

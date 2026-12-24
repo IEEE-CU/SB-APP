@@ -1081,6 +1081,10 @@ model CanvasElement {
   id        String   @id @db.Uuid
   channelId String   @db.Uuid
   data      Json
+  /// who drew it: only they, or community_hub:delete, may erase it
+  authorId  String   @db.Uuid
+  /// bytes of `data`, for the per-board limit
+  size      Int
   createdAt DateTime @default(now())
 
   channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)

@@ -5,15 +5,17 @@ const { isValidId } = require("../../db/ids");
 const { resolvePermissions } = require("../resolvePermissions");
 const { isGrantingLevel } = require("../../middleware/rbac");
 const { canAccessChannel } = require("./access");
-const { idFromPayload, safeAck } = require("./payloads");
+const { idFromPayload, safeAck, stillAllowed } = require("./payloads");
 
 /*
  * The saved whiteboard of a channel. Each drawn thing is its own row, so two people drawing at
  * once cannot overwrite each other. Reading needs access to the channel; drawing also needs
- * community_hub:create and clearing the whole board community_hub:delete.
+ * community_hub:create; erasing someone else's drawing or clearing the board needs
+ * community_hub:delete.
  */
 
 const MAX_ELEMENTS = 500;
+const MAX_BOARD_BYTES = 3_000_000;
 const MAX_POINTS = 1000;
 const MAX_IMAGE_CHARS = 300_000;
 const BURST = 30;
@@ -99,18 +101,40 @@ function registerCanvasHandlers({ io, socket, userId, onEvent }) {
       }
     });
 
-  handle("canvas:join", async (channelId) => {
-    if (!(await canAccessChannel(userId, channelId))) return null;
+  let joining = false;
+  const join = async (channelId) => {
+    const mayRead = () => canAccessChannel(userId, channelId);
+    if (!(await mayRead())) return null;
     socket.join(roomOf(channelId));
+    // access may have been taken away while joining
+    if (!(await stillAllowed(mayRead))) {
+      socket.leave(roomOf(channelId));
+      return null;
+    }
     const rows = await prisma.canvasElement.findMany({
       where: { channelId },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
     return {
-      elements: rows.map((r) => ({ ...r.data, id: r.id })),
+      elements: rows.map((r) => ({
+        ...r.data,
+        id: r.id,
+        authorId: r.authorId,
+      })),
       canDraw: await may(userId, "create"),
       canClear: await may(userId, "delete"),
     };
+  };
+
+  // a board can be a few megabytes, so one load at a time per connection
+  handle("canvas:join", async (channelId) => {
+    if (joining) return null;
+    joining = true;
+    try {
+      return await join(channelId);
+    } finally {
+      joining = false;
+    }
   });
 
   onEvent("canvas:leave", (payload) => {
@@ -123,20 +147,24 @@ function registerCanvasHandlers({ io, socket, userId, onEvent }) {
     const data = cleanElement(payload.element);
     if (!data || typeof id !== "string" || !isValidId(id)) return null;
     if (!(await allowed(userId, channelId, "create"))) return null;
-    if (
-      (await prisma.canvasElement.count({ where: { channelId } })) >=
-      MAX_ELEMENTS
-    )
-      return null;
+    const size = Buffer.byteLength(JSON.stringify(data));
+    const used = await prisma.canvasElement.aggregate({
+      where: { channelId },
+      _count: true,
+      _sum: { size: true },
+    });
+    if (used._count >= MAX_ELEMENTS) return null;
+    if ((used._sum.size ?? 0) + size > MAX_BOARD_BYTES) return null;
     // an id already in use (on any board) adds nothing
     const { count } = await prisma.canvasElement.createMany({
-      data: [{ id, channelId, data }],
+      data: [{ id, channelId, data, size, authorId: userId }],
       skipDuplicates: true,
     });
     if (!count) return null;
-    socket
-      .to(roomOf(channelId))
-      .emit("canvas:added", { channelId, element: { ...data, id } });
+    socket.to(roomOf(channelId)).emit("canvas:added", {
+      channelId,
+      element: { ...data, id, authorId: userId },
+    });
     return {};
   });
 
@@ -144,8 +172,10 @@ function registerCanvasHandlers({ io, socket, userId, onEvent }) {
     const { id } = payload;
     if (typeof id !== "string" || !isValidId(id)) return null;
     if (!(await allowed(userId, channelId, "create"))) return null;
+    // other people's drawings need the same permission as clearing the board
+    const own = (await may(userId, "delete")) ? {} : { authorId: userId };
     const { count } = await prisma.canvasElement.deleteMany({
-      where: { id, channelId },
+      where: { id, channelId, ...own },
     });
     if (!count) return null;
     socket.to(roomOf(channelId)).emit("canvas:removed", { channelId, id });
