@@ -159,28 +159,33 @@ export default function ReportDetailPage() {
                   Approve
                 </Button>
               )}
-              <PermissionGate module="reports" action="write">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() =>
-                    navigate(
-                      `/reports/${report.slug || slugify(report.title)}/edit`,
-                    )
-                  }
-                >
-                  Edit
-                </Button>
-              </PermissionGate>
-              <PermissionGate module="reports" action="delete">
-                <Button
-                  variant="danger"
-                  size="sm"
-                  onClick={() => setConfirmDeleteOpen(true)}
-                >
-                  Delete
-                </Button>
-              </PermissionGate>
+              {/* an approved report is final */}
+              {String(report.status).toUpperCase() !== "APPROVED" && (
+                <>
+                  <PermissionGate module="reports" action="write">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() =>
+                        navigate(
+                          `/reports/${report.slug || slugify(report.title)}/edit`,
+                        )
+                      }
+                    >
+                      Edit
+                    </Button>
+                  </PermissionGate>
+                  <PermissionGate module="reports" action="delete">
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      onClick={() => setConfirmDeleteOpen(true)}
+                    >
+                      Delete
+                    </Button>
+                  </PermissionGate>
+                </>
+              )}
             </div>
           )
         }
