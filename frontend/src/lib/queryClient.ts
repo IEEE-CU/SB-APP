@@ -51,6 +51,7 @@ export const RELATED: Record<string, string[]> = {
   notifications: [],
   notes: [],
   roadmap: [],
+  finance: [],
 };
 
 interface ErrorLike {

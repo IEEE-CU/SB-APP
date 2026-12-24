@@ -342,7 +342,6 @@ const decideTransaction = async (ctx, id, decision) => {
       where: { id: transaction.id },
     });
     await audit(ctx, action, row, {}, tx);
-    // No link: finance has no page yet.
     const notifications = await notify(tx, {
       // Only while they may still read this society's finance.
       recipients: await withFinanceAccess(
@@ -355,6 +354,7 @@ const decideTransaction = async (ctx, id, decision) => {
       title: `Transaction ${decision.toLowerCase()}`,
       // No details: this stored copy would outlive the access to them.
       message: `${ctx.user.name} ${decision.toLowerCase()} your transaction`,
+      link: "/finance",
       societyId: row.societyId,
     });
     return { row, notifications };

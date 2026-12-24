@@ -10,6 +10,7 @@ import {
   Megaphone,
   NotebookPen,
   Route,
+  Wallet,
   MessageCircle,
   Users,
   UserCheck,
@@ -56,6 +57,7 @@ const workspaceItems: NavItem[] = [
     module: "community_hub",
   },
   { to: "/reports", icon: FileText, label: "Reports", module: "reports" },
+  { to: "/finance", icon: Wallet, label: "Finance", module: "finance" },
   {
     to: "/roadmap",
     icon: Route,
