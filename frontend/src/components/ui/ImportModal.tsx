@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import toast from "react-hot-toast";
 import api from "@/lib/api";
 import { useWrite } from "@/queries/useWrite";
@@ -42,8 +42,28 @@ export default function ImportModal({
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
 
+  const [reading, setReading] = useState(false);
+  const latestFile = useRef(0);
+
+  const load = async (file?: File) => {
+    if (!file) return;
+    const mine = ++latestFile.current;
+    setReading(true);
+    setText("");
+    try {
+      const content = await file.text();
+      if (mine === latestFile.current) setText(content);
+    } catch {
+      if (mine === latestFile.current) setError("Could not read the file.");
+    } finally {
+      if (mine === latestFile.current) setReading(false);
+    }
+  };
+
   const run = useWrite(source.resource, (data: unknown) =>
-    api.post(`/societies/${societyId}/importer/${type}`, data),
+    api.post(`/societies/${societyId}/importer/${type}`, data, {
+      headers: { "x-unit-id": societyId },
+    }),
   );
 
   const submit = async (e: React.FormEvent) => {
@@ -80,10 +100,7 @@ export default function ImportModal({
           type="file"
           accept=".json,application/json"
           aria-label="JSON file"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) void file.text().then(setText);
-          }}
+          onChange={(e) => void load(e.target.files?.[0])}
           className="block w-full text-caption text-ink-secondary"
         />
         <textarea
@@ -107,7 +124,7 @@ export default function ImportModal({
             type="submit"
             size="sm"
             loading={run.isPending}
-            disabled={!text.trim()}
+            disabled={reading || !text.trim()}
           >
             Import
           </Button>

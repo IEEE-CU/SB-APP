@@ -384,6 +384,23 @@ after(async () => {
 
 // ---- existing data is untouched ------------------------------------------------
 
+describe("paging", () => {
+  test("a later page continues where the first ended", async () => {
+    await createPending("chairA", { amount: 1 });
+    await createPending("chairA", { amount: 2 });
+    const list = async (query) =>
+      (
+        await call("admin", "GET", `/transactions/society/${A}?${query}`)
+      ).body.data.map((t) => t.id ?? t._id);
+    const [first, second, both] = [
+      await list("limit=1&page=1"),
+      await list("limit=1&page=2"),
+      await list("limit=2"),
+    ];
+    assert.deepEqual([...first, ...second], both);
+  });
+});
+
 describe("legacy records", () => {
   test("keep their ids and statuses, and approved-only balances use them correctly", async () => {
     const approved = await stored(legacy.approved);
@@ -1025,9 +1042,13 @@ describe("state transitions and concurrency", () => {
   test("an edit racing an approval cannot change an approved record", async () => {
     const id = await createPending("chairA", { amount: 100 });
 
+    // the version is read before the race, so it cannot be the edited one
+    const { updatedAt } = (await call("admin", "GET", `/transactions/${id}`))
+      .body.data;
+
     const [edit, approve] = await Promise.all([
       call("chairA", "PUT", `/transactions/${id}`, { amount: 999999 }),
-      call("treasurerA", "PATCH", `/transactions/${id}/approve`),
+      call("treasurerA", "PATCH", `/transactions/${id}/approve`, { updatedAt }),
     ]);
 
     const doc = await stored(id);

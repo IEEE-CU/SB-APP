@@ -18,6 +18,8 @@ const CHANNEL_ROOM = new RegExp(
  */
 async function syncSocietyRoom(socket, userId, isClosed = () => false) {
   let societyId = null;
+  const sync = (socket.data.societySync ?? 0) + 1;
+  socket.data.societySync = sync;
   try {
     societyId = (await resolvePermissions(userId, true))?.scope?.societyId;
   } catch {
@@ -25,14 +27,32 @@ async function syncSocietyRoom(socket, userId, isClosed = () => false) {
   }
   // a socket that closed while we were looking up joins nothing
   if (isClosed()) return null;
+  // a later check has started since: its answer is the newer one, not this
+  if (socket.data.societySync !== sync) return socket.data.societyRoom ?? null;
   const room = societyId ? `society:${societyId}` : null;
   const previous = socket.data.societyRoom ?? null;
   if (previous !== room) {
     if (previous) socket.leave(previous);
     if (room) socket.join(room);
+    // the first placement is announced by the connection itself
+    if (socket.data.societyRoom !== undefined)
+      announceMove(socket, userId, previous, room);
     socket.data.societyRoom = room;
   }
   return room;
+}
+
+/** Tells both societies, and the moved socket itself, that someone changed rooms. */
+function announceMove(socket, userId, from, to) {
+  const nsp = socket.nsp;
+  if (!nsp) return;
+  const stillThere = [...(nsp.adapter.rooms.get(from) ?? [])].some(
+    (id) => nsp.sockets.get(id)?.user?.id === userId,
+  );
+  if (from && !stillThere)
+    nsp.to(from).emit("presence:update", { userId, status: "offline" });
+  if (to) nsp.to(to).emit("presence:update", { userId, status: "online" });
+  socket.emit("presence:stale");
 }
 
 /**

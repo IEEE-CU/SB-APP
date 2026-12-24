@@ -20,6 +20,7 @@ function reportToApi(row) {
     approvedById,
     ...rest
   } = row;
+  if (rest.editedByIds && !rest.editedByIds.length) delete rest.editedByIds;
   return {
     ...toApi(rest),
     // The old API returned the description under both names.

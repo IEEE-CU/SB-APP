@@ -98,6 +98,8 @@ export default function CalendarPage() {
   /** The calendar entry being edited by the form, if it is not a new one. */
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<UnifiedCalendarEvent | null>(null);
+  /** Date and time the edited entry opened with. */
+  const [opened, setOpened] = useState({ date: "", time: "" });
 
   const [newTitle, setNewTitle] = useState("");
   const [newDate, setNewDate] = useState(() => toLocalDateKey(new Date()));
@@ -164,6 +166,7 @@ export default function CalendarPage() {
     setNewTitle(ev.title);
     setNewDate(toLocalDateKey(ev.date));
     setNewTime(ev.time || "00:00");
+    setOpened({ date: toLocalDateKey(ev.date), time: ev.time || "00:00" });
     setNewVenue(ev.venue || "");
     setNewDescription(ev.description || "");
     setSelectedEvent(null);
@@ -212,8 +215,11 @@ export default function CalendarPage() {
         await updateCalendarEvent.mutateAsync({
           title: newTitle.trim(),
           description: newDescription.trim(),
-          date: localDateTime.toISOString(),
-          time: newTime,
+          // left alone, the stored moment stays: it may come from another time zone
+          ...((newDate !== opened.date || newTime !== opened.time) && {
+            date: localDateTime.toISOString(),
+            time: newTime,
+          }),
           venue: newVenue.trim(),
         });
         toast.success("Calendar entry updated");
@@ -757,10 +763,14 @@ export default function CalendarPage() {
       {/* Create Calendar Event Modal */}
       <Modal
         isOpen={showCreateModal}
-        onClose={closeForm}
+        onClose={() => !creating && closeForm()}
         title={editingId ? "Edit calendar event" : "Add calendar event"}
       >
-        <form onSubmit={handleCreateCustomEvent} className="space-y-3">
+        <form
+          onSubmit={handleCreateCustomEvent}
+          inert={creating}
+          className="space-y-3"
+        >
           <Input
             id="cal-title"
             label="Event title *"

@@ -93,9 +93,9 @@ export default function ChannelChatFeed({
 
   const castVote = async (messageId: string, optionIndex: number) => {
     try {
-      const res = await channelsService.castVote(messageId, optionIndex);
-      const msg = normalizeMessage(res.data.data) as MessageWithThread | null;
-      if (msg) replaceMessage(msg);
+      await channelsService.castVote(messageId, optionIndex);
+      // not the answer itself: someone else's later vote may already be on screen
+      await messagesQuery.refetch();
     } catch (err) {
       toast.error(extractServerError(err, "Failed to cast vote"));
     }

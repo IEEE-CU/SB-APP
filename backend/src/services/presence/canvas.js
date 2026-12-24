@@ -176,7 +176,8 @@ function registerCanvasHandlers({ io, socket, userId, onEvent }) {
       return added.count;
     });
     if (!count) return null;
-    socket.to(roomOf(channelId)).emit("canvas:added", {
+    // the sender too: a clear that arrived meanwhile has wiped their copy
+    io.to(roomOf(channelId)).emit("canvas:added", {
       channelId,
       element: { ...data, id, authorId: userId },
     });
@@ -193,13 +194,17 @@ function registerCanvasHandlers({ io, socket, userId, onEvent }) {
       where: { id, channelId, ...own },
     });
     if (!count) return null;
-    socket.to(roomOf(channelId)).emit("canvas:removed", { channelId, id });
+    io.to(roomOf(channelId)).emit("canvas:removed", { channelId, id });
     return {};
   });
 
   handle("canvas:clear", async (channelId) => {
     if (!(await allowed(userId, channelId, "delete"))) return null;
-    await prisma.canvasElement.deleteMany({ where: { channelId } });
+    // in line with additions, so the board and what is announced agree
+    await prisma.$transaction(async (tx) => {
+      await lockChannel(tx, channelId);
+      await tx.canvasElement.deleteMany({ where: { channelId } });
+    });
     io.to(roomOf(channelId)).emit("canvas:cleared", { channelId });
     return {};
   });

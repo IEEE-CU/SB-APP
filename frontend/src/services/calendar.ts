@@ -24,8 +24,8 @@ export const calendarService = {
     data: {
       title: string;
       description: string;
-      date: string;
-      time: string;
+      date?: string;
+      time?: string;
       venue: string;
     },
   ) => api.put(`/calendar/${id}`, data),

@@ -16,12 +16,11 @@ import {
 import type { Column } from "@/components/ui/DataTable";
 import { Select, Textarea } from "@/components/ui/Input";
 import { usePermissions } from "@/hooks/usePermissions";
-import { extractServerError, formatDate } from "@/lib/format";
+import { extractServerError, formatDay, toLocalDateKey } from "@/lib/format";
 import { useTransactions } from "@/queries/finance";
 import { useWrite } from "@/queries/useWrite";
 import {
   financeService,
-  LIST_LIMIT,
   type Transaction,
   type TransactionInput,
 } from "@/services/finance";
@@ -64,7 +63,7 @@ function TransactionModal({
     amount: initial ? String(initial.amount) : "",
     category: initial?.category ?? "",
     description: initial?.description ?? "",
-    date: (initial?.date ?? new Date().toISOString()).slice(0, 10),
+    date: initial?.date.slice(0, 10) ?? toLocalDateKey(new Date()),
   });
   const [saving, setSaving] = useState(false);
   const set =
@@ -88,10 +87,10 @@ function TransactionModal({
   return (
     <Modal
       isOpen
-      onClose={onClose}
+      onClose={() => !saving && onClose()}
       title={initial ? "Edit entry" : "New entry"}
     >
-      <form onSubmit={submit} className="space-y-3">
+      <form onSubmit={submit} inert={saving} className="space-y-3">
         <div className="grid grid-cols-2 gap-3">
           <Select
             id="tx-type"
@@ -158,6 +157,7 @@ export default function FinancePage() {
   const canCreate = hasAccess("finance", "create");
   const canEdit = hasAccess("finance", "edit");
   const canDelete = hasAccess("finance", "delete");
+  const canApprove = hasAccess("finance", "approve");
 
   const query = useTransactions(societyId, { enabled: canView });
   const rows = query.data ?? [];
@@ -226,8 +226,9 @@ export default function FinancePage() {
       // nobody but an administrator may approve what they created or changed
       const mine =
         row.createdBy === userId || row.editedByIds?.includes(userId ?? "");
-      if (canEdit && (isSuperAdmin || !mine)) list.push(["approve", "Approve"]);
-      if (canEdit) list.push(["reject", "Reject"]);
+      if (canApprove && (isSuperAdmin || !mine))
+        list.push(["approve", "Approve"]);
+      if (canApprove) list.push(["reject", "Reject"]);
       if (canEdit && !row.reversalOf) list.push(["edit", "Edit"]);
       if (canDelete) list.push(["delete", "Delete"]);
     } else if (
@@ -268,7 +269,7 @@ export default function FinancePage() {
         <div className="min-w-0">
           <span className="block text-body-sm text-ink">{title(r)}</span>
           <span className="block text-caption text-ink-muted">
-            {r.category} · {formatDate(r.date)}
+            {r.category} · {formatDay(r.date)}
           </span>
         </div>
       ),
@@ -348,12 +349,7 @@ export default function FinancePage() {
               value={money(Math.round((income - expense) * 100) / 100)}
             />
           </div>
-          <p className="text-caption text-ink-muted">
-            Approved entries only
-            {rows.length === LIST_LIMIT &&
-              `, from the latest ${LIST_LIMIT} entries`}
-            .
-          </p>
+          <p className="text-caption text-ink-muted">Approved entries only.</p>
           <div className="max-w-48">
             <Select
               aria-label="Filter by status"

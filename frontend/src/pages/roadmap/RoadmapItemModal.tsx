@@ -42,14 +42,17 @@ export default function RoadmapItemModal({
     e.preventDefault();
     if (saving) return;
     setSaving(true);
+    // a date left as it was is not sent, so its time of day survives
+    const changed = (key: string, value: string, was?: string) =>
+      item.id && value === dateValue(was) ? {} : { [key]: value };
     try {
       await onSave(
         sprint
           ? {
               name: form.title.trim(),
               goal: form.text,
-              startDate: form.start,
-              endDate: form.end,
+              ...changed("startDate", form.start, item.startDate),
+              ...changed("endDate", form.end, item.endDate),
               status: form.status,
               // the server takes points only on an existing sprint
               ...(item.id && {
@@ -60,7 +63,7 @@ export default function RoadmapItemModal({
           : {
               title: form.title.trim(),
               description: form.text,
-              dueDate: form.end,
+              ...changed("dueDate", form.end, item.dueDate),
               status: form.status,
             },
       );
@@ -75,10 +78,10 @@ export default function RoadmapItemModal({
   return (
     <Modal
       isOpen
-      onClose={onClose}
+      onClose={() => !saving && onClose()}
       title={`${item.id ? "Edit" : "New"} ${noun}`}
     >
-      <form onSubmit={submit} className="space-y-3">
+      <form onSubmit={submit} inert={saving} className="space-y-3">
         <Input
           id="roadmap-title"
           label={sprint ? "Name *" : "Title *"}

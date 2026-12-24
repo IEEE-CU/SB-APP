@@ -37,10 +37,19 @@ export default function AuditLogPage() {
     dateFrom: "",
     dateTo: "",
   });
+  // the days picked are days where the reader is, as the timestamps shown are
+  const instant = (day: string, time: string) =>
+    day && new Date(`${day}T${time}`).toISOString();
   const query = useAuditLogs({
     page,
     limit: 25,
-    ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)),
+    ...Object.fromEntries(
+      Object.entries({
+        ...filters,
+        dateFrom: instant(filters.dateFrom, "00:00:00.000"),
+        dateTo: instant(filters.dateTo, "23:59:59.999"),
+      }).filter(([, v]) => v),
+    ),
   });
   const set =
     (key: keyof typeof filters) => (e: { target: { value: string } }) => {

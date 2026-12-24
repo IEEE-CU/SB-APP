@@ -11,7 +11,7 @@ const {
   requireAmount,
 } = require("./finance");
 const { ServiceError } = require("./serviceError");
-const { parseLimit } = require("../utils/pagination");
+const { pagination } = require("../utils/http");
 
 /*
  * Finance workflow rules (AUD-005). The route only reads the request and shapes
@@ -124,11 +124,13 @@ const buildFilter = (query, base) => {
 const list = async (query, base) => {
   const filter = buildFilter(query, base);
   if (filter.empty) return [];
+  const { skip, take } = pagination(query);
   const rows = await prisma.transaction.findMany({
     where: filter.where,
     include: TRANSACTION_INCLUDE,
     orderBy: [{ date: "desc" }, { id: "desc" }],
-    take: parseLimit(query.limit === undefined ? 100 : query.limit),
+    skip,
+    take,
   });
   return rows.map(transactionToApi);
 };

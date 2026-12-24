@@ -29,14 +29,20 @@ export function usePresence() {
           );
       });
     const update = (p: Presence) => setStatus(p.userId, p.status);
+    // nothing is heard while disconnected, so nothing can be claimed
+    const drop = () => replaceStatuses({});
 
     socket.on("connect", ask);
     socket.on("presence:update", update);
+    socket.on("presence:stale", ask);
+    socket.on("disconnect", drop);
     if (socket.connected) ask();
 
     return () => {
       socket.off("connect", ask);
       socket.off("presence:update", update);
+      socket.off("presence:stale", ask);
+      socket.off("disconnect", drop);
       replaceStatuses({});
     };
   }, [token]);

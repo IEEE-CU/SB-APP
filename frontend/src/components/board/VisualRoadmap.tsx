@@ -1,4 +1,5 @@
 import { Pencil, Trash2 } from "lucide-react";
+import { formatDay } from "@/lib/format";
 import type { Milestone, Sprint } from "@/services/roadmap";
 
 interface VisualRoadmapProps {
@@ -17,8 +18,6 @@ const TONE: Record<string, string> = {
   completed: "bg-green-500/15 text-green-700 dark:text-green-400",
   achieved: "bg-green-500/15 text-green-700 dark:text-green-400",
 };
-
-const day = (value: string) => new Date(value).toLocaleDateString();
 
 function Status({ value }: { value: string }) {
   return (
@@ -117,7 +116,7 @@ export function VisualRoadmap({
                   </p>
                 )}
                 <p className="text-caption text-ink-muted">
-                  {day(sprint.startDate)} - {day(sprint.endDate)}
+                  {formatDay(sprint.startDate)} - {formatDay(sprint.endDate)}
                 </p>
                 <p className="text-caption text-ink-muted">
                   {sprint.completedPoints}/{sprint.totalPoints} points (
@@ -153,7 +152,7 @@ export function VisualRoadmap({
                   </p>
                 )}
                 <p className="text-caption text-ink-muted">
-                  Due {day(m.dueDate)}
+                  Due {formatDay(m.dueDate)}
                 </p>
               </div>
               <span className="flex items-start gap-2">

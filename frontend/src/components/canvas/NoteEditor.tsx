@@ -58,7 +58,7 @@ export function NoteEditor({
   };
 
   return (
-    <form onSubmit={submit} className="space-y-3">
+    <form onSubmit={submit} inert={saving} className="space-y-3">
       <Input
         id="note-title"
         label="Title *"

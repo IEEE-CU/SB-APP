@@ -133,7 +133,9 @@ before(async () => {
     const hub = await prisma.permission.findUnique({
       where: { key: "community_hub:view" },
     });
-    for (const p of [approve, view, hub])
+    // and may edit reports, as the real matrix allows
+    const edit = await permission("reports", "edit");
+    for (const p of [approve, view, edit, hub])
       await prisma.rolePermission.create({
         data: { roleId: role.id, permissionId: p.id, accessLevel: "full" },
       });
@@ -488,6 +490,40 @@ describe("reports", () => {
     map = await saved();
     assert.deepEqual(toldKeys(map), ["chairA"]);
     assert.equal(map.chairA.length, 1);
+  });
+
+  test("whoever edited a report cannot approve it", async () => {
+    const report = await submit();
+    const edited = await ok(
+      "advisorA",
+      "PATCH",
+      `/project-reports/${report.id}`,
+      { title: `report-${RUN}-edited` },
+    );
+    assert.equal(edited.editedByIds.length, 1);
+
+    const own = await call(
+      "advisorA",
+      "POST",
+      `/project-reports/${report.id}/approve`,
+    );
+    assert.equal(own.status, 403, own.text?.slice(0, 160));
+
+    // and someone who did not edit it, still can
+    const other = await call(
+      "admin",
+      "POST",
+      `/project-reports/${report.id}/approve`,
+    );
+    assert.equal(other.status, 200);
+
+    // every action is listed, so the client can hide what will be refused
+    const { permissions } = await ok("chairA", "GET", "/user/permissions");
+    const level = (action) =>
+      permissions.find((x) => x.module === "reports" && x.action === action)
+        ?.accessLevel;
+    assert.equal(level("approve"), "none");
+    assert.notEqual(level("create"), "none");
   });
 
   test("two overlapping resubmissions of a draft notify once", async () => {

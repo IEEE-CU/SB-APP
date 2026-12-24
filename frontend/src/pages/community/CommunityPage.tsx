@@ -146,6 +146,7 @@ export default function CommunityPage() {
   // Create Poll modal
   const [showCreatePoll, setShowCreatePoll] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [imports, setImports] = useState(0); // re-reads the open channel
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -447,7 +448,7 @@ export default function CommunityPage() {
     return () => {
       left = true;
     };
-  }, [selectedChannel, selectedConversation]);
+  }, [selectedChannel, selectedConversation, imports]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -1208,6 +1209,7 @@ export default function CommunityPage() {
             setImporting(false);
             // new channels and messages are only shown after reading again
             void initData();
+            setImports((n) => n + 1);
           }}
         />
       )}

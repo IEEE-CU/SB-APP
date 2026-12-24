@@ -25,15 +25,24 @@ export interface TransactionInput {
   date: string;
 }
 
-/** The most the server returns in one list. */
-export const LIST_LIMIT = 500;
+/** The most the server returns in one request. */
+const PAGE = 500;
 
 export const financeService = {
-  list: (societyId: string, signal?: AbortSignal) =>
-    api.get<ApiResponse<Transaction[]>>(`/transactions/society/${societyId}`, {
-      params: { limit: LIST_LIMIT },
-      signal,
-    }),
+  /** Every entry: the totals and the status filter need the old ones too. */
+  list: async (societyId: string, signal?: AbortSignal) => {
+    const rows = new Map<string, Transaction>();
+    for (let page = 1; ; page++) {
+      const res = await api.get<ApiResponse<Transaction[]>>(
+        `/transactions/society/${societyId}`,
+        { params: { limit: PAGE, page }, signal },
+      );
+      const batch = res.data?.data ?? [];
+      // keyed by id: an entry added meanwhile shifts the pages by one
+      for (const row of batch) rows.set(row.id, row);
+      if (batch.length < PAGE) return [...rows.values()];
+    }
+  },
   create: (societyId: string, data: TransactionInput) =>
     api.post("/transactions", { ...data, societyId }),
   update: (id: string, data: TransactionInput) =>

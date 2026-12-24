@@ -64,7 +64,8 @@ export default function ReportDetailPage() {
   const { isSuperAdmin, hasAccess } = usePermissions();
   const userId = useAuthStore((s) => s.user?.id);
   const ownSocietyId = useAuthStore((s) => s.userScope?.societyId);
-  const [confirmApproveOpen, setConfirmApproveOpen] = useState(false);
+  // the version on screen when Approve was pressed is the one that gets approved
+  const [approving, setApproving] = useState<Report | null>(null);
   const approve = useWrite("reports", (r: Report) =>
     reportService.approveReport(
       r.id,
@@ -75,6 +76,7 @@ export default function ReportDetailPage() {
     | (Report & {
         createdById?: string;
         createdBy?: unknown;
+        editedByIds?: string[];
         updatedAt?: string;
       })
     | null;
@@ -86,19 +88,20 @@ export default function ReportDetailPage() {
   const canApprove =
     String(report?.status).toUpperCase() === "SUBMITTED" &&
     author !== userId &&
-    hasAccess("reports", "edit") &&
+    hasAccess("reports", "approve") &&
+    (isSuperAdmin || !extra?.editedByIds?.includes(userId ?? "")) &&
     (isSuperAdmin ||
       extractSocietyId(report?.societyId as PopulatedSocietyRef) ===
         ownSocietyId);
 
   const handleApprove = async () => {
     try {
-      await approve.mutateAsync(report!);
+      await approve.mutateAsync(approving!);
       toast.success("Report approved");
     } catch (err) {
       toast.error(extractServerError(err, "Could not approve the report"));
     } finally {
-      setConfirmApproveOpen(false);
+      setApproving(null);
     }
   };
 
@@ -155,7 +158,7 @@ export default function ReportDetailPage() {
                 <span>Print</span>
               </Button>
               {canApprove && (
-                <Button size="sm" onClick={() => setConfirmApproveOpen(true)}>
+                <Button size="sm" onClick={() => setApproving(report)}>
                   Approve
                 </Button>
               )}
@@ -298,8 +301,8 @@ export default function ReportDetailPage() {
         />
       )}
       <ConfirmModal
-        isOpen={confirmApproveOpen}
-        onClose={() => setConfirmApproveOpen(false)}
+        isOpen={!!approving}
+        onClose={() => setApproving(null)}
         onConfirm={handleApprove}
         loading={approve.isPending}
         variant="primary"

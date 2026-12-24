@@ -41,8 +41,12 @@ export default function CreatePollModal({
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Create poll">
-      <form onSubmit={submit} className="space-y-3">
+    <Modal
+      isOpen={isOpen}
+      onClose={() => !saving && onClose()}
+      title="Create poll"
+    >
+      <form onSubmit={submit} inert={saving} className="space-y-3">
         <Input
           id="poll-question"
           label="Question *"

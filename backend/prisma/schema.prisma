@@ -939,6 +939,8 @@ model ProjectReport {
   createdById       String?      @db.Uuid
   approvedById      String?      @db.Uuid
   approvedAt        DateTime?
+  // Who changed the report: they may not approve it.
+  editedByIds       String[]     @default([]) @db.Uuid
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
 

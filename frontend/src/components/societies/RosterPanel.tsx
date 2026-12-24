@@ -99,8 +99,8 @@ function RosterModal({
   };
 
   return (
-    <Modal isOpen onClose={onClose} title={title}>
-      <form onSubmit={submit} className="space-y-3">
+    <Modal isOpen onClose={() => !saving && onClose()} title={title}>
+      <form onSubmit={submit} inert={saving} className="space-y-3">
         {fields.map((f) => (
           <Input
             key={f.name}

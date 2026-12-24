@@ -11,8 +11,7 @@ export function useTransactions(
   const { scope, enabled } = useScope();
   return useQuery({
     queryKey: queryKey("finance", scope, "list", societyId),
-    queryFn: ({ signal }) =>
-      financeService.list(societyId!, signal).then((r) => r.data?.data ?? []),
+    queryFn: ({ signal }) => financeService.list(societyId!, signal),
     enabled: enabled && !!societyId && (opts.enabled ?? true),
     staleTime: staleTimeFor("finance"),
   });

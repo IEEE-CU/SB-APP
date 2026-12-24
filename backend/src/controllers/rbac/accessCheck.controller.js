@@ -55,15 +55,29 @@ const getUserPermissions = async (req, res, next) => {
       return lvl || "none";
     };
 
-    const permissionsArray = [];
-    Object.keys(resolved.permissions).forEach((key) => {
-      if (!key.includes(":")) {
-        permissionsArray.push({
+    // One entry per module (its highest level), then one per action so the client
+    // can offer only what the server will accept.
+    const entries = Object.entries(resolved.permissions);
+    const permissionsArray = [
+      ...entries
+        .filter(([key]) => !key.includes(":"))
+        .map(([key, level]) => ({
           module: key,
-          accessLevel: mapAccessLevel(resolved.permissions[key]),
-        });
-      }
-    });
+          accessLevel: mapAccessLevel(level),
+        })),
+      ...entries
+        .filter(([key]) => key.includes(":"))
+        .map(([key, level]) => {
+          const [module, action] = key.split(":");
+          return {
+            module,
+            action,
+            accessLevel: isGrantingLevel(level)
+              ? mapAccessLevel(level)
+              : "none",
+          };
+        }),
+    ];
 
     return res.status(200).json({
       success: true,

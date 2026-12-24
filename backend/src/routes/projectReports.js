@@ -374,7 +374,7 @@ router.patch(
           await tx.$queryRaw`SELECT status::text AS status FROM project_reports WHERE id = ${report.id}::uuid FOR UPDATE`;
         const { count } = await tx.projectReport.updateMany({
           where: { id: report.id, status: { not: "APPROVED" } },
-          data,
+          data: { ...data, editedByIds: { push: req.user.id } },
         });
         if (count === 0) return false;
         if (images) {
@@ -479,6 +479,11 @@ router.post(
 
       if (report.createdById && report.createdById === req.user.id) {
         return permissionDenied(res, "You cannot approve your own report");
+      }
+
+      // Changing a report and then approving it is the same as approving your own.
+      if (!req.user.isSuperAdmin && report.editedByIds.includes(req.user.id)) {
+        return permissionDenied(res, "You cannot approve a report you edited");
       }
 
       // The version the approver read, so nothing they have not seen gets approved.

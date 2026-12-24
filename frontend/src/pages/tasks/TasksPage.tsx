@@ -166,10 +166,11 @@ export default function TasksPage() {
 
   return (
     <div className="space-y-4">
-      {importing && activeSocietyId && (
+      {/* imported into the unit whose tasks this page lists */}
+      {importing && taskSocietyId && (
         <ImportModal
           type="todoist"
-          societyId={activeSocietyId}
+          societyId={taskSocietyId}
           onClose={() => setImporting(false)}
         />
       )}

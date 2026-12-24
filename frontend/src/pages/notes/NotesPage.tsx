@@ -39,6 +39,8 @@ export default function NotesPage() {
     null,
   );
   const [deleting, setDeleting] = useState(false);
+  // bumped to throw a discarded draft away when the same editor is opened again
+  const [draft, setDraft] = useState(0);
   const note = notes.find((n) => n.id === openId);
 
   // Another unit's notes must not stay open.
@@ -57,6 +59,8 @@ export default function NotesPage() {
   );
 
   const open = (id: typeof openId) => {
+    // not while saving: the answer would replace whatever was opened meanwhile
+    if (save.isPending || (id === openId && id !== "new")) return;
     if (dirty) return setLeavingTo({ id });
     setOpenId(id);
   };
@@ -168,7 +172,7 @@ export default function NotesPage() {
             {editorShown ? (
               <NoteEditor
                 // a new note keeps its editor until it has an id
-                key={openId}
+                key={`${openId}-${draft}`}
                 isNew={!note}
                 initial={{
                   title: note?.title ?? "",
@@ -217,6 +221,7 @@ export default function NotesPage() {
         onClose={() => setLeavingTo(null)}
         onConfirm={() => {
           setDirty(false);
+          setDraft((d) => d + 1);
           setOpenId(leavingTo!.id);
           setLeavingTo(null);
         }}

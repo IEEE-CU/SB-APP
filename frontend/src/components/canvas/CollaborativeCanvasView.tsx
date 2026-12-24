@@ -38,6 +38,8 @@ interface CanvasElement {
   authorId?: string;
 }
 
+type Change = (list: CanvasElement[]) => CanvasElement[];
+
 // One fixed drawing size, scaled by CSS, so everyone sees things in the same places.
 const WIDTH = 1200;
 const HEIGHT = 700;
@@ -105,7 +107,9 @@ function draw(
       image.src = el.imageUrl;
       images.set(el.id, image);
     }
-    if (image.complete) ctx.drawImage(image, el.x, el.y, w, h);
+    // one that failed to decode is "complete" too, and drawing it throws
+    if (image.complete && image.naturalWidth > 0)
+      ctx.drawImage(image, el.x, el.y, w, h);
   }
 }
 
@@ -160,12 +164,34 @@ export default function CollaborativeCanvasView({
   const [clearing, setClearing] = useState(false);
   const [, setFrame] = useState(0);
 
+  const [failed, setFailed] = useState(false);
+  // changes heard while a copy of the board is on its way; replayed on top of it
+  const heard = useRef<Change[] | null>(null);
+  const joins = useRef(0);
+  const retry = useRef<ReturnType<typeof setTimeout>>(undefined);
+
   const join = useCallback(() => {
-    getSocket().emit("canvas:join", { channelId }, (res: any) => {
-      if (!res?.success) return;
-      setElements(res.elements);
-      setAccess({ canDraw: res.canDraw, canClear: res.canClear });
-    });
+    const mine = ++joins.current;
+    clearTimeout(retry.current);
+    heard.current = [];
+    setFailed(false);
+    const attempt = (left: number) =>
+      getSocket().emit("canvas:join", { channelId }, (res: any) => {
+        if (mine !== joins.current) return;
+        if (res?.success) {
+          const changes = heard.current ?? [];
+          heard.current = null;
+          setElements(
+            changes.reduce((list, change) => change(list), res.elements),
+          );
+          setAccess({ canDraw: res.canDraw, canClear: res.canClear });
+          return;
+        }
+        // refused while an earlier board was still loading, or for going too fast
+        if (left > 0) retry.current = setTimeout(() => attempt(left - 1), 1000);
+        else setFailed(true);
+      });
+    attempt(4);
   }, [channelId]);
 
   useEffect(() => {
@@ -173,20 +199,31 @@ export default function CollaborativeCanvasView({
     const socket = getSocket();
     const stopRejoin = rejoinOnConnect(socket, join);
     const mine = (p: { channelId: string }) => p.channelId === channelId;
+    const apply = (change: Change) => {
+      heard.current?.push(change);
+      setElements(change);
+    };
     const added = (p: { channelId: string; element: CanvasElement }) => {
-      if (mine(p)) setElements((list) => [...list, p.element]);
+      if (!mine(p)) return;
+      apply((list) =>
+        list.some((e) => e.id === p.element.id)
+          ? list.map((e) => (e.id === p.element.id ? p.element : e))
+          : [...list, p.element],
+      );
     };
     const removed = (p: { channelId: string; id: string }) => {
-      if (mine(p)) setElements((list) => list.filter((e) => e.id !== p.id));
+      if (mine(p)) apply((list) => list.filter((e) => e.id !== p.id));
     };
     const cleared = (p: { channelId: string }) => {
-      if (mine(p)) setElements([]);
+      if (mine(p)) apply(() => []);
     };
     socket.on("canvas:added", added);
     socket.on("canvas:removed", removed);
     socket.on("canvas:cleared", cleared);
     return () => {
       stopRejoin();
+      joins.current += 1;
+      clearTimeout(retry.current);
       socket.off("canvas:added", added);
       socket.off("canvas:removed", removed);
       socket.off("canvas:cleared", cleared);
@@ -318,6 +355,15 @@ export default function CollaborativeCanvasView({
     }
   };
 
+  if (failed)
+    return (
+      <div className="p-4 space-y-2">
+        <p className="text-body-sm text-ink-muted">Could not load the board.</p>
+        <Button size="sm" variant="secondary" onClick={join}>
+          Retry
+        </Button>
+      </div>
+    );
   if (!access)
     return <p className="p-4 text-body-sm text-ink-muted">Opening board...</p>;
 
