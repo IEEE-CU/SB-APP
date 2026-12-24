@@ -2,26 +2,38 @@ import { useState } from "react";
 import { Button, Input, RichTextEditor } from "@/components/ui";
 import type { NoteInput } from "@/services/notes";
 
+export type NoteSave = Omit<NoteInput, "isPublic"> & { isPublic?: boolean };
+
 interface NoteEditorProps {
+  isNew: boolean;
   initial: NoteInput;
   /** Only the author or an administrator may change who can read a note. */
   canChangeVisibility: boolean;
   onDirty: (dirty: boolean) => void;
-  onSave: (note: NoteInput) => Promise<void>;
+  /** `isPublic` is present only for a new note or when the box was ticked here. */
+  onSave: (note: NoteSave) => Promise<void>;
   onDelete?: () => void;
 }
 
 export function NoteEditor({
+  isNew,
   initial,
   canChangeVisibility,
   onDirty,
   onSave,
   onDelete,
 }: NoteEditorProps) {
-  const [note, setNote] = useState(initial);
+  const [note, setNote] = useState({
+    title: initial.title,
+    content: initial.content,
+  });
+  // Unset until the box is ticked, so the box follows the stored note and a save cannot
+  // put back a visibility that was changed elsewhere in the meantime.
+  const [visibility, setVisibility] = useState<boolean>();
+  const isPublic = visibility ?? initial.isPublic;
   const [saving, setSaving] = useState(false);
 
-  const change = (part: Partial<NoteInput>) => {
+  const change = (part: Partial<typeof note>) => {
     setNote((current) => ({ ...current, ...part }));
     onDirty(true);
   };
@@ -31,7 +43,12 @@ export function NoteEditor({
     if (!note.title.trim() || saving) return;
     setSaving(true);
     try {
-      await onSave({ ...note, title: note.title.trim() });
+      await onSave({
+        ...note,
+        title: note.title.trim(),
+        ...((isNew || visibility !== undefined) && { isPublic }),
+      });
+      setVisibility(undefined);
       onDirty(false);
     } catch {
       // the caller has shown why; what was typed stays
@@ -59,8 +76,11 @@ export function NoteEditor({
         <label className="flex items-center gap-2 text-body-sm text-ink">
           <input
             type="checkbox"
-            checked={!note.isPublic}
-            onChange={(e) => change({ isPublic: !e.target.checked })}
+            checked={!isPublic}
+            onChange={(e) => {
+              setVisibility(!e.target.checked);
+              onDirty(true);
+            }}
           />
           Private (only you and administrators can read it)
         </label>

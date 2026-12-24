@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
-import DOMPurify from "dompurify";
 import { ArrowLeft, Lock, NotebookPen, Plus } from "lucide-react";
 import toast from "react-hot-toast";
-import { NoteEditor } from "@/components/canvas/NoteEditor";
+import { NoteEditor, type NoteSave } from "@/components/canvas/NoteEditor";
 import {
   Button,
   ConfirmModal,
@@ -10,6 +9,7 @@ import {
   LoadingSpinner,
   PageHeader,
 } from "@/components/ui";
+import { sanitizeHtml } from "@/components/ui/RichTextEditor";
 import { usePermissions } from "@/hooks/usePermissions";
 import { extractServerError } from "@/lib/format";
 import { useNotes } from "@/queries/notes";
@@ -47,16 +47,11 @@ export default function NotesPage() {
     setDirty(false);
   }, [societyId]);
 
-  const save = useWrite("notes", (input: NoteInput) => {
-    if (!note) return notesService.create(societyId!, input);
-    // Visibility is sent only when changed: someone else may not set it.
-    const { isPublic, ...text } = input;
-    return notesService.update(
-      societyId!,
-      note.id,
-      isPublic === note.isPublic ? text : input,
-    );
-  });
+  const save = useWrite("notes", (input: NoteSave) =>
+    note
+      ? notesService.update(societyId!, note.id, input)
+      : notesService.create(societyId!, input as NoteInput),
+  );
   const remove = useWrite("notes", (id: string) =>
     notesService.remove(societyId!, id),
   );
@@ -66,7 +61,7 @@ export default function NotesPage() {
     setOpenId(id);
   };
 
-  const onSave = async (input: NoteInput) => {
+  const onSave = async (input: NoteSave) => {
     try {
       const res = await save.mutateAsync(input);
       setOpenId(res.data.data.id);
@@ -174,6 +169,7 @@ export default function NotesPage() {
               <NoteEditor
                 // a new note keeps its editor until it has an id
                 key={openId}
+                isNew={!note}
                 initial={{
                   title: note?.title ?? "",
                   content: note?.content ?? "",
@@ -194,7 +190,7 @@ export default function NotesPage() {
                 <div
                   className="prose prose-sm max-w-none dark:prose-invert text-ink"
                   dangerouslySetInnerHTML={{
-                    __html: DOMPurify.sanitize(note.content),
+                    __html: sanitizeHtml(note.content),
                   }}
                 />
               </article>

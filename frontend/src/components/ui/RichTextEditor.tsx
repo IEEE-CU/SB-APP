@@ -45,7 +45,8 @@ const SANITIZE_CONFIG = {
   ALLOWED_ATTR: ["href", "target", "rel"],
 };
 
-function sanitizeHtml(raw: string): string {
+/** The one allowlist for rich text, both when editing and when showing it. */
+export function sanitizeHtml(raw: string): string {
   return DOMPurify.sanitize(raw, SANITIZE_CONFIG);
 }
 
