@@ -152,6 +152,7 @@ function setupPresenceHandlers(io) {
       userId,
       activeChannel: null,
       lastSeen: new Date(),
+      status: "online",
     });
 
     // The user's own room (services/notifications.js). The id is the authenticated one and no
@@ -173,7 +174,7 @@ function setupPresenceHandlers(io) {
       }
     };
 
-    resolvePermissions(userId)
+    const societyKnown = resolvePermissions(userId)
       .then((resolved) => {
         const societyId = resolved?.scope?.societyId;
         if (!societyId || socketClosed) return;
@@ -421,8 +422,29 @@ function setupPresenceHandlers(io) {
       if (beat.tokens < 1) return;
       beat.tokens -= 1;
       beat.status = status;
+      if (info) info.status = status;
       beat.emittedAt = now;
       emitPresence({ userId, status });
+    });
+
+    // Who in the caller's own society is connected right now. presence:update only reports
+    // changes, so a page asks once after connecting. Same audience as the updates.
+    onEvent("presence:list", async (_payload, ack) => {
+      await societyKnown;
+      const statuses = new Map();
+      const members = societyRoom
+        ? io.sockets.adapter.rooms.get(societyRoom)
+        : undefined;
+      for (const socketId of members ?? []) {
+        const info = socketUserMap.get(socketId);
+        // any connection that is plainly online wins over an idle or busy tab
+        if (info && statuses.get(info.userId) !== "online")
+          statuses.set(info.userId, info.status);
+      }
+      safeAck(ack, {
+        success: true,
+        users: [...statuses].map(([id, status]) => ({ userId: id, status })),
+      });
     });
 
     // Handle Disconnect

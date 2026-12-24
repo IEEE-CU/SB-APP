@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import DOMPurify from "dompurify";
 import { useSearchParams } from "react-router-dom";
 import { useMarkReadWhileOpen } from "@/queries/notifications";
+import { UserPresenceBadge } from "@/components/ui/UserPresenceBadge";
 import PollCard from "@/components/channels/PollCard";
 import CreatePollModal, {
   type NewPoll,
@@ -856,8 +857,12 @@ export default function CommunityPage() {
                           : "text-ink-secondary hover:bg-surface-hover hover:text-ink"
                       }`}
                     >
-                      <div className="w-6 h-6 rounded-md bg-primary-soft text-primary flex items-center justify-center font-semibold text-caption uppercase flex-shrink-0">
+                      <div className="relative w-6 h-6 rounded-md bg-primary-soft text-primary flex items-center justify-center font-semibold text-caption uppercase flex-shrink-0">
                         {partner?.name?.[0] || "U"}
+                        <UserPresenceBadge
+                          userId={partner?.id}
+                          className="absolute -bottom-0.5 -right-0.5"
+                        />
                       </div>
                       <span className="truncate font-medium">
                         {partner?.name || "User"}
@@ -923,6 +928,13 @@ export default function CommunityPage() {
                           (p) => p.id !== user?.id,
                         )?.name || "Direct Message"}
                       </h2>
+                      <UserPresenceBadge
+                        userId={
+                          selectedConversation?.participants.find(
+                            (p) => p.id !== user?.id,
+                          )?.id
+                        }
+                      />
                     </>
                   )}
                 </div>

@@ -28,13 +28,28 @@ const { users } = target.ready.fixtures;
 after(() => tracker.closeAll());
 
 async function connectAs(userKey) {
-  const result = await tracker.connect(target.baseUrl, { token: await session.tokenFor(userKey) });
-  assert.equal(result.ok, true, `${userKey} could not connect: ${result.error}`);
-  await result.client.waitFor("presence:update", (p) => p.userId === users[userKey].id && p.status === "online", 4000, 0);
+  const result = await tracker.connect(target.baseUrl, {
+    token: await session.tokenFor(userKey),
+  });
+  assert.equal(
+    result.ok,
+    true,
+    `${userKey} could not connect: ${result.error}`,
+  );
+  await result.client.waitFor(
+    "presence:update",
+    (p) => p.userId === users[userKey].id && p.status === "online",
+    4000,
+    0,
+  );
   return result.client;
 }
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const heard = (client, mark) => client.events.slice(mark).filter((e) => e.event === "presence:update").map((e) => e.args[0]);
+const heard = (client, mark) =>
+  client.events
+    .slice(mark)
+    .filter((e) => e.event === "presence:update")
+    .map((e) => e.args[0]);
 
 describe("presence heartbeat", () => {
   test("a valid status is relayed to the society with the sender's own identity", async () => {
@@ -42,10 +57,20 @@ describe("presence heartbeat", () => {
     const memberA = await connectAs("memberA");
     const mark = memberA.mark();
 
-    chairA.emit("presence:heartbeat", { status: "dnd", userId: users.memberA.id });
-    await memberA.waitFor("presence:update", (p) => p.userId === users.chairA.id && p.status === "dnd", 3000, mark);
+    chairA.emit("presence:heartbeat", {
+      status: "dnd",
+      userId: users.memberA.id,
+    });
+    await memberA.waitFor(
+      "presence:update",
+      (p) => p.userId === users.chairA.id && p.status === "dnd",
+      3000,
+      mark,
+    );
 
-    assert.deepEqual(heard(memberA, mark), [{ userId: users.chairA.id, status: "dnd" }]);
+    assert.deepEqual(heard(memberA, mark), [
+      { userId: users.chairA.id, status: "dnd" },
+    ]);
     await Promise.all([chairA.close(), memberA.close()]);
   });
 
@@ -54,14 +79,29 @@ describe("presence heartbeat", () => {
     const memberA = await connectAs("memberA");
     const mark = memberA.mark();
 
-    for (const status of ["<img src=x onerror=alert(1)>", "x".repeat(20000), "offline", "Online", 7, {}, ["idle"]]) {
+    for (const status of [
+      "<img src=x onerror=alert(1)>",
+      "x".repeat(20000),
+      "offline",
+      "Online",
+      7,
+      {},
+      ["idle"],
+    ]) {
       chairA.emit("presence:heartbeat", { status });
     }
     chairA.emit("presence:heartbeat", { status: "idle" }); // positive control, sent last
-    await memberA.waitFor("presence:update", (p) => p.status === "idle", 3000, mark);
+    await memberA.waitFor(
+      "presence:update",
+      (p) => p.status === "idle",
+      3000,
+      mark,
+    );
     await sleep(500);
 
-    assert.deepEqual(heard(memberA, mark), [{ userId: users.chairA.id, status: "idle" }]);
+    assert.deepEqual(heard(memberA, mark), [
+      { userId: users.chairA.id, status: "idle" },
+    ]);
     await Promise.all([chairA.close(), memberA.close()]);
   });
 
@@ -70,11 +110,15 @@ describe("presence heartbeat", () => {
     const memberA = await connectAs("memberA");
     const mark = memberA.mark();
 
-    for (let i = 0; i < 300; i += 1) chairA.emit("presence:heartbeat", { status: i % 2 ? "idle" : "dnd" });
+    for (let i = 0; i < 300; i += 1)
+      chairA.emit("presence:heartbeat", { status: i % 2 ? "idle" : "dnd" });
     await sleep(1500);
 
     const relayed = heard(memberA, mark).length;
-    assert.ok(relayed >= 3, `the first status changes were not relayed (${relayed})`);
+    assert.ok(
+      relayed >= 3,
+      `the first status changes were not relayed (${relayed})`,
+    );
     assert.ok(relayed <= 8, `${relayed} of 300 heartbeats were relayed`);
     await Promise.all([chairA.close(), memberA.close()]);
   });
@@ -84,8 +128,14 @@ describe("presence heartbeat", () => {
     const memberA = await connectAs("memberA");
     const mark = memberA.mark();
 
-    for (let i = 0; i < 100; i += 1) chairA.emit("presence:heartbeat", { status: "idle" });
-    await memberA.waitFor("presence:update", (p) => p.status === "idle", 3000, mark);
+    for (let i = 0; i < 100; i += 1)
+      chairA.emit("presence:heartbeat", { status: "idle" });
+    await memberA.waitFor(
+      "presence:update",
+      (p) => p.status === "idle",
+      3000,
+      mark,
+    );
     await sleep(800);
 
     assert.equal(heard(memberA, mark).length, 1);
@@ -102,5 +152,34 @@ describe("presence heartbeat", () => {
 
     assert.deepEqual(heard(chairB, mark), []);
     await Promise.all([chairA.close(), chairB.close()]);
+  });
+});
+
+describe("presence list", () => {
+  test("reports who in the caller's society is connected, with their status, and nobody else", async () => {
+    const chairA = await connectAs("chairA");
+    const memberA = await connectAs("memberA");
+    const chairB = await connectAs("chairB");
+    chairA.emit("presence:heartbeat", { status: "dnd" });
+    await memberA.waitFor(
+      "presence:update",
+      (p) => p.status === "dnd",
+      3000,
+      0,
+    );
+
+    const seen = await memberA.emitWithAck("presence:list", {});
+    const byId = Object.fromEntries(
+      seen.users.map((u) => [u.userId, u.status]),
+    );
+    assert.equal(byId[users.chairA.id], "dnd");
+    assert.equal(byId[users.memberA.id], "online");
+    assert.equal(byId[users.chairB.id], undefined);
+
+    await chairA.close();
+    await sleep(300);
+    const after = await memberA.emitWithAck("presence:list", {});
+    assert.ok(!after.users.some((u) => u.userId === users.chairA.id));
+    await Promise.all([memberA.close(), chairB.close()]);
   });
 });

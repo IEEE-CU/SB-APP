@@ -3,8 +3,10 @@ import { Outlet, useLocation } from "react-router-dom";
 import { useSocietyStore } from "@/store/societyStore";
 import Header from "./Header";
 import Sidebar from "./Sidebar";
+import { usePresence } from "@/hooks/usePresence";
 
 export default function Layout() {
+  usePresence();
   const location = useLocation();
   const activeSocietyId = useSocietyStore((s) => s.activeSocietyId);
   const [sidebarOpen, setSidebarOpen] = useState(false);
