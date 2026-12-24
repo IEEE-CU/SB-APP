@@ -301,7 +301,7 @@ export default function ReportDetailPage() {
         />
       )}
       <ConfirmModal
-        isOpen={!!approving}
+        isOpen={!!approving && approving.id === report?.id}
         onClose={() => setApproving(null)}
         onConfirm={handleApprove}
         loading={approve.isPending}

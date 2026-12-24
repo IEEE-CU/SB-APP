@@ -26,7 +26,7 @@ async function syncSocietyRoom(socket, userId, isClosed = () => false) {
     societyId = null;
   }
   // a socket that closed while we were looking up joins nothing
-  if (isClosed()) return null;
+  if (isClosed() || socket.disconnected) return null;
   // A check that started later has already answered: this one is out of date. Only an
   // applied answer counts, or a stream of new checks could keep any from applying.
   const applied = socket.data.societyApplied ?? 0;
@@ -53,7 +53,8 @@ function announceMove(socket, userId, from, to) {
   );
   if (from && !stillThere)
     nsp.to(from).emit("presence:update", { userId, status: "offline" });
-  if (to) nsp.to(to).emit("presence:update", { userId, status: "online" });
+  const status = socket.data.presenceStatus ?? "online";
+  if (to) nsp.to(to).emit("presence:update", { userId, status });
   socket.emit("presence:stale");
 }
 

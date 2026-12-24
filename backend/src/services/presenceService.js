@@ -424,6 +424,7 @@ function setupPresenceHandlers(io) {
       beat.tokens -= 1;
       beat.status = status;
       if (info) info.status = status;
+      socket.data.presenceStatus = status;
       beat.emittedAt = now;
       emitPresence({ userId, status });
     });

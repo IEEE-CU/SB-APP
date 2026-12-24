@@ -31,17 +31,21 @@ const PAGE = 500;
 export const financeService = {
   /** Every entry: the totals and the status filter need the old ones too. */
   list: async (societyId: string, signal?: AbortSignal) => {
-    const rows = new Map<string, Transaction>();
-    for (let page = 1; ; page++) {
+    const rows: Transaction[] = [];
+    for (let after: string | undefined; ;) {
+      // walked by id, so an edit or a deletion meanwhile cannot make one be skipped
       const res = await api.get<ApiResponse<Transaction[]>>(
         `/transactions/society/${societyId}`,
-        { params: { limit: PAGE, page }, signal },
+        { params: { limit: PAGE, order: "id", after }, signal },
       );
       const batch = res.data?.data ?? [];
-      // keyed by id: an entry added meanwhile shifts the pages by one
-      for (const row of batch) rows.set(row.id, row);
-      if (batch.length < PAGE) return [...rows.values()];
+      rows.push(...batch);
+      if (batch.length < PAGE) break;
+      after = batch[batch.length - 1].id;
     }
+    return rows.sort(
+      (a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id),
+    );
   },
   create: (societyId: string, data: TransactionInput) =>
     api.post("/transactions", { ...data, societyId }),

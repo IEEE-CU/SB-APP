@@ -385,19 +385,21 @@ after(async () => {
 // ---- existing data is untouched ------------------------------------------------
 
 describe("paging", () => {
-  test("a later page continues where the first ended", async () => {
+  test("walking by id returns every entry once", async () => {
     await createPending("chairA", { amount: 1 });
     await createPending("chairA", { amount: 2 });
     const list = async (query) =>
       (
         await call("admin", "GET", `/transactions/society/${A}?${query}`)
       ).body.data.map((t) => t.id ?? t._id);
-    const [first, second, both] = [
-      await list("limit=1&page=1"),
-      await list("limit=1&page=2"),
-      await list("limit=2"),
-    ];
-    assert.deepEqual([...first, ...second], both);
+    const all = await list("limit=500&order=id");
+    const walked = [];
+    for (let after = ""; walked.length < all.length; after = walked.at(-1)) {
+      const page = await list(`limit=1&order=id${after && `&after=${after}`}`);
+      assert.equal(page.length, 1);
+      walked.push(page[0]);
+    }
+    assert.deepEqual(walked, [...all].sort());
   });
 });
 

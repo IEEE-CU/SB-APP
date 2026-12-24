@@ -72,6 +72,20 @@ function cleanElement(raw) {
 
 const roomOf = (channelId) => `canvas:${channelId}`;
 
+// Changes to one board are written and announced one after the other, so everyone hears
+// them in the order they were saved.
+const queues = new Map();
+function inOrder(key, run) {
+  const result = (queues.get(key) ?? Promise.resolve()).then(run);
+  const tail = result
+    .catch(() => {})
+    .then(() => {
+      if (queues.get(key) === tail) queues.delete(key);
+    });
+  queues.set(key, tail);
+  return result;
+}
+
 async function may(userId, action) {
   const resolved = await resolvePermissions(userId);
   return isGrantingLevel(resolved?.permissions?.[`community_hub:${action}`]);
@@ -151,63 +165,69 @@ function registerCanvasHandlers({ io, socket, userId, onEvent }) {
     if (channelId) socket.leave(roomOf(channelId));
   });
 
-  handle("canvas:add", async (channelId, payload) => {
-    const id = payload.element?.id;
-    const data = cleanElement(payload.element);
-    if (!data || typeof id !== "string" || !isValidId(id)) return null;
-    if (!(await allowed(userId, channelId, "create"))) return null;
-    const size = Buffer.byteLength(JSON.stringify(data));
-    // Count and insert under the channel's row lock, or additions arriving together
-    // would all pass the limits.
-    const count = await prisma.$transaction(async (tx) => {
-      await lockChannel(tx, channelId);
-      const used = await tx.canvasElement.aggregate({
-        where: { channelId },
-        _count: true,
-        _sum: { size: true },
+  handle("canvas:add", (channelId, payload) =>
+    inOrder(channelId, async () => {
+      const id = payload.element?.id;
+      const data = cleanElement(payload.element);
+      if (!data || typeof id !== "string" || !isValidId(id)) return null;
+      if (!(await allowed(userId, channelId, "create"))) return null;
+      const size = Buffer.byteLength(JSON.stringify(data));
+      // Count and insert under the channel's row lock, or additions arriving together
+      // would all pass the limits.
+      const count = await prisma.$transaction(async (tx) => {
+        await lockChannel(tx, channelId);
+        const used = await tx.canvasElement.aggregate({
+          where: { channelId },
+          _count: true,
+          _sum: { size: true },
+        });
+        if (used._count >= MAX_ELEMENTS) return 0;
+        if ((used._sum.size ?? 0) + size > MAX_BOARD_BYTES) return 0;
+        // an id already in use (on any board) adds nothing
+        const added = await tx.canvasElement.createMany({
+          data: [{ id, channelId, data, size, authorId: userId }],
+          skipDuplicates: true,
+        });
+        return added.count;
       });
-      if (used._count >= MAX_ELEMENTS) return 0;
-      if ((used._sum.size ?? 0) + size > MAX_BOARD_BYTES) return 0;
-      // an id already in use (on any board) adds nothing
-      const added = await tx.canvasElement.createMany({
-        data: [{ id, channelId, data, size, authorId: userId }],
-        skipDuplicates: true,
+      if (!count) return null;
+      // the sender too: a clear that arrived meanwhile has wiped their copy
+      io.to(roomOf(channelId)).emit("canvas:added", {
+        channelId,
+        element: { ...data, id, authorId: userId },
       });
-      return added.count;
-    });
-    if (!count) return null;
-    // the sender too: a clear that arrived meanwhile has wiped their copy
-    io.to(roomOf(channelId)).emit("canvas:added", {
-      channelId,
-      element: { ...data, id, authorId: userId },
-    });
-    return {};
-  });
+      return {};
+    }),
+  );
 
-  handle("canvas:remove", async (channelId, payload) => {
-    const { id } = payload;
-    if (typeof id !== "string" || !isValidId(id)) return null;
-    if (!(await allowed(userId, channelId, "create"))) return null;
-    // other people's drawings need the same permission as clearing the board
-    const own = (await may(userId, "delete")) ? {} : { authorId: userId };
-    const { count } = await prisma.canvasElement.deleteMany({
-      where: { id, channelId, ...own },
-    });
-    if (!count) return null;
-    io.to(roomOf(channelId)).emit("canvas:removed", { channelId, id });
-    return {};
-  });
+  handle("canvas:remove", (channelId, payload) =>
+    inOrder(channelId, async () => {
+      const { id } = payload;
+      if (typeof id !== "string" || !isValidId(id)) return null;
+      if (!(await allowed(userId, channelId, "create"))) return null;
+      // other people's drawings need the same permission as clearing the board
+      const own = (await may(userId, "delete")) ? {} : { authorId: userId };
+      const { count } = await prisma.canvasElement.deleteMany({
+        where: { id, channelId, ...own },
+      });
+      if (!count) return null;
+      io.to(roomOf(channelId)).emit("canvas:removed", { channelId, id });
+      return {};
+    }),
+  );
 
-  handle("canvas:clear", async (channelId) => {
-    if (!(await allowed(userId, channelId, "delete"))) return null;
-    // in line with additions, so the board and what is announced agree
-    await prisma.$transaction(async (tx) => {
-      await lockChannel(tx, channelId);
-      await tx.canvasElement.deleteMany({ where: { channelId } });
-    });
-    io.to(roomOf(channelId)).emit("canvas:cleared", { channelId });
-    return {};
-  });
+  handle("canvas:clear", (channelId) =>
+    inOrder(channelId, async () => {
+      if (!(await allowed(userId, channelId, "delete"))) return null;
+      // in line with additions, so the board and what is announced agree
+      await prisma.$transaction(async (tx) => {
+        await lockChannel(tx, channelId);
+        await tx.canvasElement.deleteMany({ where: { channelId } });
+      });
+      io.to(roomOf(channelId)).emit("canvas:cleared", { channelId });
+      return {};
+    }),
+  );
 }
 
 module.exports = { registerCanvasHandlers, cleanElement };

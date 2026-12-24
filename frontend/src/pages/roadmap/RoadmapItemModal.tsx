@@ -42,17 +42,21 @@ export default function RoadmapItemModal({
     e.preventDefault();
     if (saving) return;
     setSaving(true);
-    // a date left as it was is not sent, so its time of day survives
-    const changed = (key: string, value: string, was?: string) =>
-      item.id && value === dateValue(was) ? {} : { [key]: value };
+    // dates left as they were are not sent, so their time of day survives. A sprint's two
+    // go together: the server compares them.
+    const same = (value: string, was?: string) =>
+      Boolean(item.id) && value === dateValue(was);
+    const sprintDates =
+      same(form.start, item.startDate) && same(form.end, item.endDate)
+        ? {}
+        : { startDate: form.start, endDate: form.end };
     try {
       await onSave(
         sprint
           ? {
               name: form.title.trim(),
               goal: form.text,
-              ...changed("startDate", form.start, item.startDate),
-              ...changed("endDate", form.end, item.endDate),
+              ...sprintDates,
               status: form.status,
               // the server takes points only on an existing sprint
               ...(item.id && {
@@ -63,7 +67,7 @@ export default function RoadmapItemModal({
           : {
               title: form.title.trim(),
               description: form.text,
-              ...changed("dueDate", form.end, item.dueDate),
+              ...(!same(form.end, item.dueDate) && { dueDate: form.end }),
               status: form.status,
             },
       );

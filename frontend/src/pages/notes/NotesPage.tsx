@@ -32,7 +32,8 @@ export default function NotesPage() {
   const canEdit = hasAccess("community_hub", "edit");
   const canDelete = hasAccess("community_hub", "delete");
 
-  const { data: notes = [], isLoading, isError, refetch } = useNotes(societyId);
+  const { data, isLoading, isError, refetch } = useNotes(societyId);
+  const notes = data ?? [];
   const [openId, setOpenId] = useState<string | "new" | null>(null);
   const [dirty, setDirty] = useState(false);
   const [leavingTo, setLeavingTo] = useState<{ id: typeof openId } | null>(
@@ -113,7 +114,8 @@ export default function NotesPage() {
         />
       ) : isLoading ? (
         <LoadingSpinner />
-      ) : isError ? (
+      ) : isError && !data ? (
+        // a failed refresh keeps the list, and with it what is being typed
         <EmptyState
           title="Could not load notes"
           action={
@@ -191,6 +193,16 @@ export default function NotesPage() {
             ) : note ? (
               <article>
                 <h2 className="text-section text-ink mb-2">{note.title}</h2>
+                {canDelete && (
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    className="mb-3"
+                    onClick={() => setDeleting(true)}
+                  >
+                    Delete
+                  </Button>
+                )}
                 <div
                   className="prose prose-sm max-w-none dark:prose-invert text-ink"
                   dangerouslySetInnerHTML={{

@@ -50,6 +50,7 @@ export default function ImportModal({
     const mine = ++latestFile.current;
     setReading(true);
     setText("");
+    setError(null);
     try {
       const content = await file.text();
       if (mine === latestFile.current) setText(content);
