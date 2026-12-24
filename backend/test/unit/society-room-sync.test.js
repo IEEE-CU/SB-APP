@@ -34,3 +34,18 @@ test("a slower, older check cannot rejoin a room a newer one left", async () => 
   await older;
   assert.deepEqual([...rooms], []);
 });
+
+test("a check still applies while newer ones are waiting", async () => {
+  pending.length = 0;
+  const rooms = new Set(["society:a"]);
+  const socket = {
+    data: { societyRoom: "society:a" },
+    join: (r) => rooms.add(r),
+    leave: (r) => rooms.delete(r),
+  };
+  const revocation = syncSocietyRoom(socket, "u1");
+  syncSocietyRoom(socket, "u1"); // never answered
+  pending[0](null);
+  await revocation;
+  assert.deepEqual([...rooms], []);
+});

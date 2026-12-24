@@ -430,7 +430,14 @@ function setupPresenceHandlers(io) {
 
     // Who in the caller's own society is connected right now. presence:update only reports
     // changes, so a page asks once after connecting. Same audience as the updates.
+    // each answer costs a permission lookup: a burst of ten, then one a second
+    const asks = { tokens: 10, refilledAt: Date.now() };
     onEvent("presence:list", async (_payload, ack) => {
+      const now = Date.now();
+      asks.tokens = Math.min(10, asks.tokens + (now - asks.refilledAt) / 1000);
+      asks.refilledAt = now;
+      if (asks.tokens < 1) return safeAck(ack, { success: false });
+      asks.tokens -= 1;
       await societyKnown;
       // the appointment may have ended or moved since this socket connected
       const room = await syncSocietyRoom(socket, userId);

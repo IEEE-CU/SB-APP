@@ -27,8 +27,11 @@ async function syncSocietyRoom(socket, userId, isClosed = () => false) {
   }
   // a socket that closed while we were looking up joins nothing
   if (isClosed()) return null;
-  // a later check has started since: its answer is the newer one, not this
-  if (socket.data.societySync !== sync) return socket.data.societyRoom ?? null;
+  // A check that started later has already answered: this one is out of date. Only an
+  // applied answer counts, or a stream of new checks could keep any from applying.
+  if ((socket.data.societyApplied ?? 0) > sync)
+    return socket.data.societyRoom ?? null;
+  socket.data.societyApplied = sync;
   const room = societyId ? `society:${societyId}` : null;
   const previous = socket.data.societyRoom ?? null;
   if (previous !== room) {
