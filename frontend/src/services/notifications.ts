@@ -34,10 +34,11 @@ export const notificationService = {
       params: { ...filter, upTo },
       signal,
     }),
-  bulk: (action: BulkAction, ids: string[]) =>
+  bulk: (action: BulkAction, ids: string[], upTo?: string) =>
     api.post<{ data: { count: number } }>("/notifications/bulk", {
       action,
       ids,
+      upTo,
     }),
   /** What is at `link` has been seen up to `upTo`. */
   markLinkRead: (link: string, upTo: string) =>

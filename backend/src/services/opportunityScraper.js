@@ -86,7 +86,10 @@ function* descendants(root) {
 function* anchorsOf(html) {
   for (const node of descendants(parse5.parse(String(html)))) {
     if (node.tagName !== "a") continue;
-    const href = node.attrs.find((a) => a.name === "href" && !a.prefix);
+    // An SVG link may carry it as xlink:href instead.
+    const href =
+      node.attrs.find((a) => a.name === "href" && !a.prefix) ??
+      node.attrs.find((a) => a.name === "href" && a.prefix === "xlink");
     if (!href) continue;
     let text = "";
     for (const child of descendants(node))

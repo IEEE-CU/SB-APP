@@ -1,6 +1,6 @@
 const { prisma } = require("../../config/prisma");
 const { isValidId } = require("../../db/ids");
-const { lockUser } = require("../../db/locks");
+const { lockUsers } = require("../../db/locks");
 const {
   resolvePermissions,
   invalidateCache,
@@ -352,12 +352,11 @@ const change = (status) => async (req, res, next) => {
       // "end" see "ended" and tell nobody.
       // Everyone this writes a reference to (officer, proposer, approver), before the
       // appointment and always in the same order: two crossed approvals cannot deadlock.
-      const people = [
+      await lockUsers(tx, [
         appointment.userId,
         appointment.proposedById,
         req.user.id,
-      ].filter(Boolean);
-      for (const id of [...new Set(people)].sort()) await lockUser(tx, id);
+      ]);
       const [before] =
         await tx.$queryRaw`SELECT status::text AS status FROM appointments WHERE id = ${appointment.id}::uuid FOR UPDATE`;
       const result = await tx.appointment.updateMany({

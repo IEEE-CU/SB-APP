@@ -373,6 +373,21 @@ describe("what is read, and what a bulk action covers", () => {
     assert.equal(bad.status, 400);
   });
 
+  test("a message alert rewritten since it was chosen is not deleted", async () => {
+    await add([row(new Date(Date.now() - 60_000))]);
+    const id = (await saved()).memberA[0].id;
+    const upTo = new Date(Date.now() - 30_000).toISOString();
+    await db((prisma) =>
+      prisma.notification.updateMany({ data: { createdAt: new Date() } }),
+    );
+    await ok("memberA", "POST", "/notifications/bulk", {
+      action: "delete",
+      ids: [id],
+      upTo,
+    });
+    assert.equal((await saved()).memberA.length, 1);
+  });
+
   test("select all holds the rows themselves, whatever changes later", async () => {
     const past = new Date(Date.now() - 60_000);
     await add([

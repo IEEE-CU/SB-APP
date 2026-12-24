@@ -97,13 +97,15 @@ router.get("/ids", authenticate, async (req, res, next) => {
 });
 
 /*
- * POST /api/v1/notifications/bulk { action: "read" | "unread" | "delete", ids: [...] }
+ * POST /api/v1/notifications/bulk { action: "read" | "unread" | "delete", ids: [...], upTo? }
+ * A direct-message row is rewritten by the next message: with `upTo` (when the person chose),
+ * one rewritten since is left alone.
  * Only ever touches the caller's own rows; ids that are not theirs are simply not counted.
  */
 router.post("/bulk", authenticate, async (req, res, next) => {
   try {
     const body = req.body && typeof req.body === "object" ? req.body : {};
-    const { action, ids } = body;
+    const { action, ids, upTo } = body;
     if (!["read", "unread", "delete"].includes(action))
       return bad(res, "action must be read, unread or delete");
     if (
@@ -117,6 +119,12 @@ router.post("/bulk", authenticate, async (req, res, next) => {
       userId: req.user.id,
       id: { in: ids.map((id) => id.toLowerCase()) },
     };
+    if (upTo !== undefined) {
+      const limit = typeof upTo === "string" ? new Date(upTo) : null;
+      if (!limit || Number.isNaN(limit.getTime()))
+        return bad(res, "upTo must be a date");
+      where.createdAt = { lte: limit };
+    }
 
     const { count } =
       action === "delete"

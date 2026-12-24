@@ -1,6 +1,6 @@
 const { prisma } = require("../../config/prisma");
 const { isValidId } = require("../../db/ids");
-const { lockUser } = require("../../db/locks");
+const { lockUsers } = require("../../db/locks");
 const { invalidateCache } = require("../../services/resolvePermissions");
 const { isActive, isSuper } = require("../../services/appointments");
 const { roleKey } = require("../../utils/roleKey");
@@ -108,7 +108,8 @@ const assignUserRole = async (req, res, next) => {
     // concurrent assignments for the same person run one after the other and cannot both
     // end up "approved".
     const notifications = await prisma.$transaction(async (tx) => {
-      await lockUser(tx, userId);
+      // The actor too: the new appointment refers to them (see lockUsers).
+      await lockUsers(tx, [userId, req.user.id]);
       await tx.appointment.updateMany({
         where: { userId, status: { not: "ended" } },
         data: { status: "ended", termEnd: new Date() },

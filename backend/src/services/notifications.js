@@ -276,6 +276,19 @@ const withAccess = (tx, userIds, societyId, permissionKey) =>
     ],
   });
 
+/**
+ * Of these users, the ones who may read this society's finance: a position in that society
+ * that grants it (being branch-wide is not enough, as in services/transactions).
+ */
+const withFinanceAccess = (tx, userIds, societyId) =>
+  holders(tx, {
+    userId: { in: userIds },
+    OR: [
+      { role: { level: "super_admin" } },
+      { societyId, role: grants("finance:view") },
+    ],
+  });
+
 /** `withAccess` for channels, boards and their messages, which also need Community Hub. */
 const withHubAccess = (tx, userIds, societyId) =>
   withAccess(tx, userIds, societyId, "community_hub:view");
@@ -295,5 +308,6 @@ module.exports = {
   appointmentApproversOf,
   withAccess,
   withHubAccess,
+  withFinanceAccess,
   leadershipUnits,
 };

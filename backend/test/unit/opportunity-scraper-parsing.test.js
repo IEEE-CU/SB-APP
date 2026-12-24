@@ -22,11 +22,12 @@ test("link text includes nested elements and entities, in page order", async () 
     <a href="one">Student <b>Travel</b>&amp; Grant</a>
     <!-- <a href="hidden">Commented out award</a> -->
     <a name="x">An award with no link</a>
-    <svg><a xlink:href="svg">An award drawn in SVG</a></svg>
+    <svg><a xlink:href="svg">A prize drawn in SVG</a></svg>
     <template><a href="/two">Scholarship in a template</a></template>
     <a href="one">A second award for the same link</a>`);
   assert.deepEqual(items, [
     { title: "Student Travel& Grant", link: "https://example.org/awards/one" },
+    { title: "A prize drawn in SVG", link: "https://example.org/awards/svg" },
     { title: "Scholarship in a template", link: "https://example.org/two" },
   ]);
 });

@@ -17,6 +17,12 @@ async function lockUser(tx, userId) {
 }
 
 /** SELECT ... FOR UPDATE on one event row (registration capacity checks). */
+/** Several user rows, always in the same order, so crossed changes cannot deadlock. */
+async function lockUsers(tx, userIds) {
+  const ids = [...new Set(userIds.filter(Boolean).map(String))].sort();
+  for (const id of ids) await lockUser(tx, id);
+}
+
 async function lockEvent(tx, eventId) {
   assertId(eventId);
   await tx.$queryRaw`SELECT id FROM events WHERE id = ${eventId}::uuid FOR UPDATE`;
@@ -42,6 +48,7 @@ async function lockChannel(tx, channelId) {
 
 module.exports = {
   lockUser,
+  lockUsers,
   lockEvent,
   lockSociety,
   lockTransaction,

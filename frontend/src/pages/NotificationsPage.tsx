@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, Bell } from "lucide-react";
 import toast from "react-hot-toast";
 import {
@@ -70,16 +70,22 @@ export default function NotificationsPage() {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   // Everything matching the filter, not only the rows on this page: the ids as they were when
   // it was chosen. What arrives or changes to match afterwards is not part of it.
-  const [all, setAll] = useState<ReadonlySet<string> | null>(null);
+  const [all, setAll] = useState<{
+    ids: ReadonlySet<string>;
+    upTo: string;
+  } | null>(null);
+  // Counts the person's own changes to the selection, so a late "select all" is dropped.
+  const choice = useRef(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   // Only rows on screen can be selected: one that was deleted or filtered out is dropped.
   const chosen = rows.filter((n) => selected.has(n.id));
   const pageSelected = rows.length > 0 && chosen.length === rows.length;
-  const count = all ? all.size : chosen.length;
-  const isSelected = (n: { id: string }) => (all ?? selected).has(n.id);
+  const count = all ? all.ids.size : chosen.length;
+  const isSelected = (n: { id: string }) => (all?.ids ?? selected).has(n.id);
 
   const clearSelection = () => {
+    choice.current += 1;
     setSelected(new Set());
     setAll(null);
   };
@@ -99,6 +105,7 @@ export default function NotificationsPage() {
   }, [stale, loading, page, meta.totalPages, goToPage]);
 
   const toggle = (id: string) => {
+    choice.current += 1;
     // From "all", unticking one leaves the others on this page ticked.
     const from = all ? new Set(rows.filter(isSelected).map((n) => n.id)) : null;
     setAll(null);
@@ -109,6 +116,7 @@ export default function NotificationsPage() {
     });
   };
   const togglePage = () => {
+    choice.current += 1;
     setAll(null);
     setSelected(
       all || pageSelected ? new Set() : new Set(rows.map((n) => n.id)),
@@ -116,9 +124,11 @@ export default function NotificationsPage() {
   };
 
   const selectAll = async (upTo: string) => {
+    const asked = ++choice.current;
     try {
       const res = await notificationService.ids(filter, upTo);
-      setAll(new Set(res.data.data));
+      if (asked === choice.current)
+        setAll({ ids: new Set(res.data.data), upTo });
     } catch (err) {
       toast.error(extractServerError(err, "That did not work. Try again."));
     }
@@ -126,9 +136,10 @@ export default function NotificationsPage() {
 
   const run = async (action: BulkAction) => {
     if (!count) return;
-    const ids = all ? [...all] : chosen.map((n) => n.id);
+    const ids = all ? [...all.ids] : chosen.map((n) => n.id);
+    const upTo = all ? all.upTo : query.data?.asOf;
     try {
-      const result = await bulk.mutateAsync({ action, ids });
+      const result = await bulk.mutateAsync({ action, ids, upTo });
       toast.success(`${plural(result.count)} ${DONE[action]}`);
       clearSelection();
     } catch (err) {

@@ -60,8 +60,16 @@ export function useNotificationPage(
 export function useMarkNotifications() {
   return useWrite(
     "notifications",
-    ({ action, ids }: { action: BulkAction; ids: string[] }) =>
-      notificationService.bulk(action, ids).then((res) => res.data.data),
+    ({
+      action,
+      ids,
+      upTo,
+    }: {
+      action: BulkAction;
+      ids: string[];
+      upTo?: string;
+    }) =>
+      notificationService.bulk(action, ids, upTo).then((res) => res.data.data),
   );
 }
 
