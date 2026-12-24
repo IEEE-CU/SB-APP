@@ -43,13 +43,19 @@ test.describe("a mounted Community page after the connection drops", () => {
     const channelId = await firstChannelId(token);
     const probe = await openProbe(channelId);
 
+    // The bell already connects on the page after sign-in; that connection ends with the
+    // navigation below, so connections are counted from here.
+    await expect
+      .poll(() => connectTokens(wire).length, { timeout: 20_000 })
+      .toBeGreaterThan(0);
+    const connected = connectTokens(wire).length;
     await page.goto("/community");
     await page.evaluate(() => {
       (window as unknown as { __notReloaded: boolean }).__notReloaded = true;
     });
     await expect
       .poll(() => connectTokens(wire).length, { timeout: 20_000 })
-      .toBe(1);
+      .toBe(connected + 1);
 
     // positive control: a message posted now reaches the mounted page, so the room is joined.
     // (In development React mounts effects twice, so the first connection may send a join,
@@ -62,7 +68,7 @@ test.describe("a mounted Community page after the connection drops", () => {
     await dropConnection(page, wire);
     await expect
       .poll(() => connectTokens(wire).length, { timeout: 30_000 })
-      .toBe(2);
+      .toBe(connected + 2);
     await expectDelivery(wire, probe, channelId, "after the first drop");
     expect(
       joinPackets(wire).length - baseline,
@@ -73,7 +79,7 @@ test.describe("a mounted Community page after the connection drops", () => {
     await dropConnection(page, wire);
     await expect
       .poll(() => connectTokens(wire).length, { timeout: 30_000 })
-      .toBe(3);
+      .toBe(connected + 3);
     await expectDelivery(wire, probe, channelId, "after the second drop");
     expect(
       joinPackets(wire).length - baseline,
@@ -189,8 +195,12 @@ test.describe("logout and revoked sessions", () => {
     const token = (await storedToken(page)) as string;
     const channelId = await firstChannelId(token);
     const probe = await openProbe(channelId);
+    // The dashboard's connection ends with that document, but Playwright reports no close event
+    // for it: only this page's own connections are checked.
+    const earlier = wire.sockets.length;
     await page.goto("/community");
     await expectDelivery(wire, probe, channelId, "before the reset");
+    expect(wire.sockets.length).toBeGreaterThan(earlier);
     const joinsBeforeReset = joinPackets(wire).length;
 
     const reset = await api(
@@ -201,7 +211,9 @@ test.describe("logout and revoked sessions", () => {
     );
     expect(reset.status).toBe(200);
     await expect
-      .poll(() => wire.sockets.every((s) => s.closed), { timeout: 20_000 })
+      .poll(() => wire.sockets.slice(earlier).every((s) => s.closed), {
+        timeout: 20_000,
+      })
       .toBe(true);
 
     // the old token is dead: it can neither call the API nor open a connection (handshake refused)

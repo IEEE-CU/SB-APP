@@ -80,6 +80,17 @@ export function formatDate(
   return d.toLocaleDateString(undefined, options);
 }
 
+/** "now", "5m", "3h", "2d", then a date. */
+export function timeAgo(iso: string): string {
+  const minutes = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
+  if (!Number.isFinite(minutes)) return "";
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 60 * 24) return `${Math.floor(minutes / 60)}h`;
+  if (minutes < 60 * 24 * 7) return `${Math.floor(minutes / (60 * 24))}d`;
+  return formatDate(iso, { month: "short", day: "numeric" });
+}
+
 export function toDateInputValue(value?: string): string {
   if (!value) return "";
   if (/^\d{4}-\d{2}-\d{2}/.test(value)) return value.slice(0, 10);

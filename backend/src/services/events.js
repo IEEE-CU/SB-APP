@@ -2,6 +2,7 @@
 
 const { prisma } = require("../config/prisma");
 const { isValidId } = require("../db/ids");
+const { startOfToday } = require("../utils/branchDay");
 const { toInt, toDate } = require("../db/coerce");
 const { toApi } = require("../db/serialize");
 const { parseLimit } = require("../utils/pagination");
@@ -11,6 +12,8 @@ const {
   NO_SOCIETY,
 } = require("../utils/societyScope");
 const { ServiceError } = require("./serviceError");
+const { lockEvent } = require("../db/locks");
+const { notify, quoted, withAccess } = require("./notifications");
 
 const EVENT_INCLUDE = {
   society: { select: { id: true, name: true, shortName: true } },
@@ -122,7 +125,10 @@ function emptyMeta(page, limit) {
   };
 }
 
-/** Events the caller may see, filtered and paged. Returns { rows, meta }. */
+/**
+ * Events the caller may see, filtered and paged. Returns { rows, meta }.
+ * Newest date first; with `upcoming=true` only what is still to come, soonest first.
+ */
 async function listEvents(user, query) {
   const {
     societyId,
@@ -164,15 +170,24 @@ async function listEvents(user, query) {
     }
   }
 
+  const upcoming = query.upcoming === "true";
+  if (upcoming) {
+    where.AND = [
+      { date: { gte: startOfToday() } },
+      { status: { notIn: ["CANCELLED", "COMPLETED", "ARCHIVED"] } },
+    ];
+  }
+
   const parsedLimit = parseLimit(limit);
   const parsedPage = Math.max(parseInt(page, 10) || 1, 1);
   const skip = (parsedPage - 1) * parsedLimit;
+  const direction = upcoming ? "asc" : "desc";
 
   const [rows, totalItems] = await Promise.all([
     prisma.event.findMany({
       where,
       include: EVENT_INCLUDE,
-      orderBy: [{ date: "desc" }, { id: "desc" }],
+      orderBy: [{ date: direction }, { id: direction }],
       skip,
       take: parsedLimit,
     }),
@@ -267,8 +282,45 @@ async function loadForWrite(user, id) {
   return event;
 }
 
-/** PUT and PATCH share this: the fields sent are written, lists are replaced. */
-async function updateEvent(user, id, body) {
+/** People registered for an event who may still see it. Call with the event row locked. */
+async function registrantsOf(tx, eventId, societyId) {
+  const rows = await tx.eventRegistration.findMany({
+    where: { eventId, status: "REGISTERED" },
+    select: { userId: true },
+  });
+  return withAccess(
+    tx,
+    rows.map((r) => r.userId),
+    societyId,
+  );
+}
+
+/** Tells registered people that the date, time or venue of an upcoming event changed. */
+async function notifyRescheduled(tx, user, before, after) {
+  const changed = [
+    before.date.getTime() !== after.date.getTime() && "date",
+    before.time !== after.time && "time",
+    before.venue !== after.venue && "venue",
+  ].filter(Boolean);
+  const upcoming =
+    before.date >= startOfToday() || after.date >= startOfToday();
+  if (!changed.length || !upcoming) return [];
+  return notify(tx, {
+    recipients: await registrantsOf(tx, after.id, after.societyId),
+    actorId: user.id,
+    type: "event",
+    title: "Event updated",
+    message: `${quoted(after.title)} has a new ${changed.join(", ")}`,
+    link: `/events/${after.id}`,
+    societyId: after.societyId,
+  });
+}
+
+/**
+ * PUT and PATCH share this: the fields sent are written, lists are replaced.
+ * `deliver` pushes the notifications once the change is committed.
+ */
+async function updateEvent(user, id, body, deliver) {
   const event = await loadForWrite(user, id);
   assertLists(body);
 
@@ -276,9 +328,13 @@ async function updateEvent(user, id, body) {
   // Map 'type' to 'eventType' if present
   if (body.type) data.eventType = body.type;
 
-  await prisma.$transaction(async (tx) => {
+  const notifications = await prisma.$transaction(async (tx) => {
+    // Compared with the row as it is now, so overlapping edits each report their own change.
+    await lockEvent(tx, event.id);
+    const before = await tx.event.findUnique({ where: { id: event.id } });
+    if (!before) throw eventNotFound();
     // The scalar columns, the image list and the speaker list change together.
-    await tx.event.update({ where: { id: event.id }, data });
+    const after = await tx.event.update({ where: { id: event.id }, data });
     if (body.images !== undefined) {
       await tx.eventImage.deleteMany({ where: { eventId: event.id } });
       if (body.images.length) {
@@ -302,15 +358,39 @@ async function updateEvent(user, id, body) {
         });
       }
     }
+    return notifyRescheduled(tx, user, before, after);
   });
+  deliver?.(notifications);
 
   return loadEvent(event.id);
 }
 
-async function deleteEvent(user, id) {
+async function deleteEvent(user, id, deliver) {
   const event = await loadForWrite(user, id);
-  // Speakers, images and registrations belong to the event and go with it (cascade).
-  await prisma.event.deleteMany({ where: { id: event.id } });
+  const notifications = await prisma.$transaction(async (tx) => {
+    // The lock makes a registration in progress finish first, so its owner is told too.
+    await lockEvent(tx, event.id);
+    // As it is now: it may have been moved or renamed since it was looked up.
+    const current = await tx.event.findUnique({ where: { id: event.id } });
+    if (!current) return [];
+    const registered =
+      current.date >= startOfToday()
+        ? await registrantsOf(tx, current.id, current.societyId)
+        : [];
+    // Speakers, images and registrations belong to the event and go with it (cascade).
+    const { count } = await tx.event.deleteMany({ where: { id: event.id } });
+    if (count === 0) return [];
+    return notify(tx, {
+      recipients: registered,
+      actorId: user.id,
+      type: "event",
+      title: "Event cancelled",
+      message: `${quoted(current.title)} was cancelled`,
+      link: "/events",
+      societyId: current.societyId,
+    });
+  });
+  deliver?.(notifications);
 }
 
 /** Append a speaker; returns the event's full speaker list. */

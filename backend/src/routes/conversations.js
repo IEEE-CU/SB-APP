@@ -11,6 +11,7 @@ const {
 const {
   withLastMessages,
   conversationToApi,
+  toPlainPreview,
 } = require("../utils/conversationPreview");
 const {
   MESSAGE_INCLUDE,
@@ -18,6 +19,7 @@ const {
   messageToApi,
   reactionsByMessage,
 } = require("../services/messages");
+const { notifyDirectMessage, deliver } = require("../services/notifications");
 const { isValidId } = require("../db/ids");
 const { toDate } = require("../db/coerce");
 
@@ -383,7 +385,7 @@ router.post("/:id/messages", async (req, res, next) => {
       calendarTime = calendarEvent.time || null;
     }
 
-    const message = await prisma.$transaction(async (tx) => {
+    const { message, notifications } = await prisma.$transaction(async (tx) => {
       const created = await tx.message.create({
         data: {
           body,
@@ -402,8 +404,17 @@ router.post("/:id/messages", async (req, res, next) => {
         where: { id: conversation.id },
         data: { updatedAt: new Date() },
       });
-      return created;
+      return {
+        message: created,
+        notifications: await notifyDirectMessage(tx, {
+          conversation,
+          sender: req.user,
+          preview: toPlainPreview(created),
+          at: created.createdAt,
+        }),
+      };
     });
+    deliver(req.app.get("io"), notifications);
 
     const payload = messageToApi(message, []);
     const io = req.app.get("io");

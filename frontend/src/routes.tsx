@@ -6,6 +6,7 @@ import LoginPage from "@/pages/auth/LoginPage";
 import ChangePasswordPage from "@/pages/auth/ChangePasswordPage";
 import DashboardPage from "@/pages/DashboardPage";
 import ProfilePage from "@/pages/ProfilePage";
+import NotificationsPage from "@/pages/NotificationsPage";
 import SocietyListPage from "@/pages/societies/SocietyListPage";
 import SocietyDetailPage from "@/pages/societies/SocietyDetailPage";
 import SocietyFormPage from "@/pages/societies/SocietyFormPage";
@@ -53,6 +54,7 @@ export const router = createBrowserRouter(
           children: [
             { path: "/dashboard", element: <DashboardPage /> },
             { path: "/profile", element: <ProfilePage /> },
+            { path: "/notifications", element: <NotificationsPage /> },
             { path: "/change-password", element: <ChangePasswordPage /> },
             { path: "/societies", element: <SocietyListPage /> },
             { path: "/societies/:slug", element: <SocietyDetailPage /> },

@@ -206,7 +206,7 @@ test("calendar: a custom event is created, and an event deleted elsewhere disapp
   const { errors } = await adminPage(page, "chairA");
   await page.goto("/calendar");
   const title = stamp("Cal");
-  await page.getByRole("button", { name: "Add event" }).click();
+  await page.getByRole("button", { name: "Add event", exact: true }).click();
   await page.getByLabel("Event title *").fill(title);
   await page.getByRole("button", { name: "Save event" }).click();
   await expect(page.getByText(title).first()).toBeVisible();

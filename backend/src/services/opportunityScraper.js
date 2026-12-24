@@ -1,5 +1,5 @@
 const axios = require("axios");
-const cheerio = require("cheerio");
+const parse5 = require("parse5");
 const { prisma } = require("../config/prisma");
 const sources = require("../config/opportunitySources");
 const {
@@ -65,6 +65,39 @@ function humanizeUrl(url) {
   }
 }
 
+/** Child nodes, including what a <template> holds. */
+const childrenOf = (node) =>
+  node.content
+    ? [...node.childNodes, ...node.content.childNodes]
+    : (node.childNodes ?? []);
+
+// A stack, not recursion: a deeply nested page must not overflow the call stack.
+function* descendants(root) {
+  const stack = [...childrenOf(root)].reverse();
+  while (stack.length) {
+    const node = stack.pop();
+    yield node;
+    const children = childrenOf(node);
+    for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]);
+  }
+}
+
+/** Every <a href> of the page, in document order, with all the text inside it. */
+function* anchorsOf(html) {
+  for (const node of descendants(parse5.parse(String(html)))) {
+    if (node.tagName !== "a") continue;
+    // An SVG link may carry it as xlink:href instead.
+    const href =
+      node.attrs.find((a) => a.name === "href" && !a.prefix) ??
+      node.attrs.find((a) => a.name === "href" && a.prefix === "xlink");
+    if (!href) continue;
+    let text = "";
+    for (const child of descendants(node))
+      if (child.nodeName === "#text") text += child.value;
+    yield { href: href.value, text };
+  }
+}
+
 /**
  * Best-effort scrape: looks for anchor tags whose visible text reads like an
  * award/scholarship/grant listing. Structure of these sites is not standardized,
@@ -85,17 +118,14 @@ async function scrapeSociety(source, { safeFetch = defaultSafeFetch } = {}) {
       ...safeFetch.axiosOptions,
     });
 
-    const $ = cheerio.load(html);
+    for (const anchor of anchorsOf(html)) {
+      if (found.size >= MAX_ITEMS_PER_SOCIETY) break;
 
-    $("a[href]").each((_, el) => {
-      if (found.size >= MAX_ITEMS_PER_SOCIETY) return;
+      let text = anchor.text.replace(/\s+/g, " ").trim();
+      if (!looksLikeOpportunity(text)) continue;
 
-      let text = $(el).text().replace(/\s+/g, " ").trim();
-      if (!looksLikeOpportunity(text)) return;
-
-      const href = $(el).attr("href");
-      const link = resolveUrl(href, url);
-      if (!link) return;
+      const link = resolveUrl(anchor.href, url);
+      if (!link) continue;
 
       if (isBareUrl(text)) {
         text = humanizeUrl(link) || text;
@@ -104,7 +134,7 @@ async function scrapeSociety(source, { safeFetch = defaultSafeFetch } = {}) {
       if (!found.has(link)) {
         found.set(link, text);
       }
-    });
+    }
 
     return {
       society,

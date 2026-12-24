@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import DOMPurify from "dompurify";
+import { useSearchParams } from "react-router-dom";
+import { useMarkReadWhileOpen } from "@/queries/notifications";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import {
   AlertCircle,
   ArrowLeft,
@@ -46,7 +49,9 @@ import type { Channel, Conversation, Message, User } from "@/types/models";
 import toast from "react-hot-toast";
 import CreateChannelModal from "@/components/channels/CreateChannelModal";
 
-type MessageWithThread = Message & { replyCount?: number };
+type MessageWithThread = Message & {
+  replyCount?: number;
+};
 
 const withParticipants = (c: any): Conversation => {
   if (c.participants) return c;
@@ -89,6 +94,10 @@ export default function CommunityPage() {
   const [selectedChannel, setSelectedChannel] = useState<Channel | null>(null);
   const [selectedConversation, setSelectedConversation] =
     useState<Conversation | null>(null);
+  const openConversationId = useRef<string | null>(null);
+  useEffect(() => {
+    openConversationId.current = selectedConversation?.id ?? null;
+  }, [selectedConversation]);
   const [mobileShowChat, setMobileShowChat] = useState(false);
 
   const [messages, setMessages] = useState<MessageWithThread[]>([]);
@@ -158,7 +167,7 @@ export default function CommunityPage() {
           },
           () => useAuthStore.getState().token === startedWith,
         ),
-        conversationsService.getConversations(),
+        conversationsService.getConversations(activeSocietyId || undefined),
       ]);
       const chanList = Array.isArray(chanRes.data) ? chanRes.data : [];
       const chatOnly = chanList.filter((c) => (c.type ?? "chat") === "chat");
@@ -169,10 +178,15 @@ export default function CommunityPage() {
         : [];
       setConversations(rawConvs.map(withParticipants));
 
-      setSelectedChannel((prev) => {
-        if (prev && chatOnly.some((c) => c.id === prev.id)) return prev;
-        return chatOnly[0] || null;
-      });
+      // An open conversation stays open when the lists are read again; otherwise a channel
+      // would be selected next to it and replace what is on screen.
+      if (!rawConvs.some((c) => c.id === openConversationId.current)) {
+        setSelectedConversation(null);
+        setSelectedChannel((prev) => {
+          if (prev && chatOnly.some((c) => c.id === prev.id)) return prev;
+          return chatOnly[0] || null;
+        });
+      }
     } catch (err) {
       setLoadError(extractServerError(err, "Failed to load community chat."));
     } finally {
@@ -196,6 +210,57 @@ export default function CommunityPage() {
   useEffect(() => {
     void initData();
   }, [initData]);
+
+  // A notification links to /community?conversation=<id>: open it once the list is there. One
+  // that is not in the list may have been started since, so the list is read again once.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const wantedConversation = searchParams.get("conversation");
+  const rereadFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!wantedConversation || loading || loadError) return;
+    const found = conversations.find((c) => c.id === wantedConversation);
+    if (!found && rereadFor.current !== wantedConversation) {
+      rereadFor.current = wantedConversation;
+      void initData();
+      return;
+    }
+    rereadFor.current = null;
+    if (found) {
+      setActiveTab("dms");
+      setSelectedConversation(found);
+      setSelectedChannel(null);
+      setMobileShowChat(true);
+    } else {
+      toast.error("That conversation is not available in this unit.");
+    }
+    setSearchParams({}, { replace: true });
+  }, [
+    wantedConversation,
+    loading,
+    loadError,
+    conversations,
+    initData,
+    setSearchParams,
+  ]);
+  // What of the open conversation is on screen. On a phone the list can cover it, and
+  // replies are not shown in a direct conversation.
+  const isWide = useMediaQuery("(min-width: 768px)");
+  const shownUpTo =
+    isWide || mobileShowChat
+      ? messages
+          .filter((m) => m.conversationId === selectedConversation?.id)
+          .map((m) => m.createdAt)
+          .reduce<string | null>(
+            (latest, at) => (at && (!latest || at > latest) ? at : latest),
+            null,
+          )
+      : null;
+  useMarkReadWhileOpen(
+    selectedConversation
+      ? `/community?conversation=${selectedConversation.id}`
+      : null,
+    shownUpTo,
+  );
 
   // Socket setup
   useEffect(() => {
@@ -250,7 +315,10 @@ export default function CommunityPage() {
         setMessages((prev) =>
           prev.map((m) =>
             m.id === payload.parentMessageId
-              ? { ...m, replyCount: payload.replyCount }
+              ? {
+                  ...m,
+                  replyCount: payload.replyCount,
+                }
               : m,
           ),
         );
@@ -340,6 +408,8 @@ export default function CommunityPage() {
 
   // Load message history
   useEffect(() => {
+    // Something else was opened meanwhile: a late answer must not replace its messages.
+    let left = false;
     const loadMessages = async () => {
       setMessages([]);
       setThreadReplies({});
@@ -351,22 +421,27 @@ export default function CommunityPage() {
           const res = await channelsService.getChannelMessages(
             selectedChannel.id,
           );
+          if (left) return;
           setMessages(normalizeMessages(res.data.data) as MessageWithThread[]);
         } catch {
-          toast.error("Failed to load messages");
+          if (!left) toast.error("Failed to load messages");
         }
       } else if (selectedConversation) {
         try {
           const res = await conversationsService.getConversationMessages(
             selectedConversation.id,
           );
+          if (left) return;
           setMessages(normalizeMessages(res.data.data) as MessageWithThread[]);
         } catch {
-          toast.error("Failed to load messages");
+          if (!left) toast.error("Failed to load messages");
         }
       }
     };
     void loadMessages();
+    return () => {
+      left = true;
+    };
   }, [selectedChannel, selectedConversation]);
 
   useEffect(() => {

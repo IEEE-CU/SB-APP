@@ -1,5 +1,6 @@
 const { prisma } = require("../../config/prisma");
 const { isValidId } = require("../../db/ids");
+const { lockUsers } = require("../../db/locks");
 const {
   resolvePermissions,
   invalidateCache,
@@ -17,6 +18,11 @@ const {
   reauthorizeAfterAccessChange,
 } = require("../../services/presenceService");
 const { roleKey } = require("../../utils/roleKey");
+const {
+  notify,
+  deliver,
+  appointmentApproversOf,
+} = require("../../services/notifications");
 
 const fail = (res, status, code, message) =>
   res.status(status).json({ success: false, error: { code, message } });
@@ -51,6 +57,9 @@ const audit = (req, reason, tx) =>
     reason,
     ipAddress: req.ip,
   });
+
+const positionOf = (role, society) =>
+  `${role.displayName}${society ? `, ${society.name}` : ""}`;
 
 /** GET /me/units - the units this account may work in. */
 const myUnits = async (req, res, next) => {
@@ -161,12 +170,15 @@ const propose = async (req, res, next) => {
       );
 
     const [user, role, society] = await Promise.all([
-      prisma.user.findUnique({ where: { id: userId }, select: { id: true } }),
+      prisma.user.findUnique({
+        where: { id: userId },
+        select: { id: true, name: true },
+      }),
       prisma.role.findUnique({ where: { name: roleName } }),
       societyId
         ? prisma.society.findUnique({
             where: { id: societyId },
-            select: { id: true },
+            select: { id: true, name: true },
           })
         : null,
     ]);
@@ -188,7 +200,7 @@ const propose = async (req, res, next) => {
 
     const approved = may.canApprove;
     // The appointment and its audit row commit together or not at all.
-    const created = await prisma.$transaction(async (tx) => {
+    const { created, notifications } = await prisma.$transaction(async (tx) => {
       const row = await tx.appointment.create({
         data: {
           userId,
@@ -206,9 +218,33 @@ const propose = async (req, res, next) => {
         `${approved ? "Appointed" : "Proposed"} ${role.name} for user ${userId}`,
         tx,
       );
-      return row;
+      const position = positionOf(role, society);
+      const sent = approved
+        ? await notify(tx, {
+            recipients: [userId],
+            actorId: req.user.id,
+            type: "appointment",
+            title: "New position",
+            message: `You were appointed ${position}`,
+            link: "/profile",
+          })
+        : await notify(tx, {
+            recipients: await appointmentApproversOf(
+              tx,
+              societyId,
+              req.user.id,
+            ),
+            actorId: req.user.id,
+            type: "appointment",
+            title: "Officer waiting for approval",
+            message: `${req.user.name} proposed ${user.name} as ${position}`,
+            link: "/officers",
+            societyId,
+          });
+      return { created: row, notifications: sent };
     });
     invalidateCache(userId);
+    deliver(req.app?.get("io"), notifications);
     res.status(201).json({
       success: true,
       data: { id: created.id, status: created.status },
@@ -218,6 +254,43 @@ const propose = async (req, res, next) => {
   }
 };
 
+/**
+ * Approved: the new officer and whoever proposed them. Ended: the officer. A proposal that is
+ * ended before approval was turned down, which only concerns the person who proposed it.
+ */
+async function notifyChanged(tx, req, appointment, from, to) {
+  if (from === to) return [];
+  const position = positionOf(appointment.role, appointment.society);
+  const base = { actorId: req.user.id, type: "appointment" };
+  const toProposer = (title, verb) =>
+    notify(tx, {
+      ...base,
+      recipients: [appointment.proposedById],
+      title,
+      message: `${appointment.user.name} as ${position} was ${verb}`,
+      link: "/officers",
+      societyId: appointment.societyId,
+    });
+  const toOfficer = (title, message) =>
+    notify(tx, {
+      ...base,
+      recipients: [appointment.userId],
+      title,
+      message,
+      link: "/profile",
+    });
+
+  if (to === "approved") {
+    return [
+      ...(await toOfficer("New position", `You were appointed ${position}`)),
+      ...(await toProposer("Officer approved", "approved")),
+    ];
+  }
+  if (from === "pending")
+    return toProposer("Officer not approved", "turned down");
+  return toOfficer("Position ended", `Your position as ${position} has ended`);
+}
+
 /** POST /appointments/:id/approve and /:id/end */
 const change = (status) => async (req, res, next) => {
   try {
@@ -225,7 +298,11 @@ const change = (status) => async (req, res, next) => {
       return fail(res, 400, "VALIDATION_ERROR", "Invalid ID format");
     const appointment = await prisma.appointment.findUnique({
       where: { id: req.params.id },
-      include: { role: true },
+      include: {
+        role: true,
+        society: { select: { name: true } },
+        user: { select: { name: true } },
+      },
     });
     if (!appointment)
       return fail(res, 404, "NOT_FOUND", "Appointment not found");
@@ -269,7 +346,19 @@ const change = (status) => async (req, res, next) => {
     const data = { status };
     if (status === "approved") data.approvedById = req.user.id;
     if (status === "ended") data.termEnd = new Date();
+    let notifications = [];
     const changed = await prisma.$transaction(async (tx) => {
+      // What it was at the moment of the change decides who is told; the lock makes a second
+      // "end" see "ended" and tell nobody.
+      // Everyone this writes a reference to (officer, proposer, approver), before the
+      // appointment and always in the same order: two crossed approvals cannot deadlock.
+      await lockUsers(tx, [
+        appointment.userId,
+        appointment.proposedById,
+        req.user.id,
+      ]);
+      const [before] =
+        await tx.$queryRaw`SELECT status::text AS status FROM appointments WHERE id = ${appointment.id}::uuid FOR UPDATE`;
       const result = await tx.appointment.updateMany({
         where:
           status === "approved"
@@ -279,6 +368,13 @@ const change = (status) => async (req, res, next) => {
       });
       if (result.count === 0) return false;
       await audit(req, `Appointment ${req.params.id} ${status}`, tx);
+      notifications = await notifyChanged(
+        tx,
+        req,
+        appointment,
+        before.status,
+        status,
+      );
       return true;
     });
     if (!changed)
@@ -289,6 +385,7 @@ const change = (status) => async (req, res, next) => {
         "Only a pending appointment can be approved",
       );
     invalidateCache(appointment.userId);
+    deliver(req.app?.get("io"), notifications);
     await reauthorizeAfterAccessChange(req);
     res.json({ success: true, data: { id: req.params.id, status } });
   } catch (error) {

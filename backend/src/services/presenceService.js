@@ -1,5 +1,6 @@
 const { resolvePermissions } = require("./resolvePermissions");
 const { prisma } = require("../config/prisma");
+const { userRoom } = require("./notifications");
 const { isValidId } = require("../db/ids");
 const {
   typingTarget,
@@ -152,6 +153,10 @@ function setupPresenceHandlers(io) {
       activeChannel: null,
       lastSeen: new Date(),
     });
+
+    // The user's own room (services/notifications.js). The id is the authenticated one and no
+    // client event can join this room.
+    socket.join(userRoom(userId));
 
     // Join the caller's own society room so society-scoped broadcasts reach
     // only that society's sockets. Users with no society scope join no room.
@@ -475,22 +480,12 @@ function getOnlineUsers() {
   return online;
 }
 
-function sendNotificationToUser(io, userId, notification) {
-  const sockets = userSockets.get(String(userId));
-  if (sockets) {
-    for (const socketId of sockets) {
-      io.to(socketId).emit("notification:new", notification);
-    }
-  }
-}
-
 module.exports = {
   setupPresenceHandlers,
   reauthorizeLiveSockets,
   reauthorizeAfterAccessChange,
   disconnectUserSockets,
   getOnlineUsers,
-  sendNotificationToUser,
   userSockets,
   socketUserMap,
 };

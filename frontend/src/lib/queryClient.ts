@@ -9,8 +9,8 @@ import {
   type BackgroundFailure,
 } from "./queryErrors.ts";
 
-// Server-state cache for REST reads (TanStack Query). Live data (chat messages, presence,
-// notifications) stays on sockets and is not cached here.
+// Server-state cache for REST reads (TanStack Query). Presence stays on sockets and is not
+// cached here; chat messages and notifications are cached and patched by their socket events.
 //
 // Rules this module enforces:
 // - Every query key is [resource, scope, ...rest]. The scope is the signed-in token plus the
@@ -48,6 +48,7 @@ export const RELATED: Record<string, string[]> = {
   calendar: [],
   channels: ["channel-messages"],
   "channel-messages": [],
+  notifications: [],
 };
 
 interface ErrorLike {

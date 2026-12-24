@@ -3,6 +3,7 @@ const { Prisma } = require("@prisma/client");
 const { prisma } = require("../config/prisma");
 const { toApi } = require("../db/serialize");
 const { isValidId } = require("../db/ids");
+const { todayBegan } = require("../utils/branchDay");
 const {
   authenticate,
   societyAccess,
@@ -37,7 +38,7 @@ function calendarToApi(row) {
 
 const upcomingWhere = (extra = {}) => ({
   ...extra,
-  date: { gte: new Date() },
+  date: { gte: todayBegan() },
   status: { not: "CANCELLED" },
 });
 

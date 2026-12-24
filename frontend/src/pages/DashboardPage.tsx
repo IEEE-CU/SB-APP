@@ -22,7 +22,12 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { useSocietyStore } from "@/store/societyStore";
 import { useAuthStore } from "@/store/authStore";
 import { resolveTaskSociety } from "@/lib/taskSociety";
-import { useEventList, useProjectList, useReportList } from "@/queries/lists";
+import {
+  useEventList,
+  useProjectList,
+  useReportList,
+  useUpcomingEvents,
+} from "@/queries/lists";
 import { useTasks } from "@/queries/work";
 import type { Project } from "@/types/models";
 
@@ -127,7 +132,8 @@ export default function DashboardPage() {
     taskSociety.status === "ready" ? taskSociety.societyId : null;
 
   const tasksQuery = useTasks<TaskRow>(taskSocietyId);
-  const eventsQuery = useEventList(1, 6, { enabled: canReadEvents });
+  const eventsQuery = useUpcomingEvents(6, { enabled: canReadEvents });
+  const eventCountQuery = useEventList(1, 1, { enabled: canReadEvents });
   const projectsQuery = useProjectList(1, 5, { enabled: canReadProjects });
   const reportsQuery = useReportList(1, 1, { enabled: canReadReports });
 
@@ -155,6 +161,9 @@ export default function DashboardPage() {
     canReadProjects,
     "Failed to load projects.",
   );
+  const eventCount = canReadEvents
+    ? (eventCountQuery.data?.meta?.totalItems ?? "—")
+    : 0;
   const reportCount = canReadReports
     ? (reportsQuery.data?.meta?.totalItems ??
       reportsQuery.data?.data?.length ??
@@ -244,7 +253,7 @@ export default function DashboardPage() {
         <StatTile
           className="h-[74px] px-3.5 py-2.5"
           label="Events"
-          value={eventsState.loading ? "—" : eventsState.total}
+          value={eventCount}
           icon={<Calendar size={16} />}
           onClick={canReadEvents ? () => navigate("/events") : undefined}
         />

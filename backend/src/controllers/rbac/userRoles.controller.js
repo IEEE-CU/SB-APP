@@ -1,9 +1,10 @@
 const { prisma } = require("../../config/prisma");
 const { isValidId } = require("../../db/ids");
-const { lockUser } = require("../../db/locks");
+const { lockUsers } = require("../../db/locks");
 const { invalidateCache } = require("../../services/resolvePermissions");
 const { isActive, isSuper } = require("../../services/appointments");
 const { roleKey } = require("../../utils/roleKey");
+const { notify, deliver } = require("../../services/notifications");
 const { logAudit } = require("../../services/auditLogger");
 const {
   reauthorizeAfterAccessChange,
@@ -89,7 +90,7 @@ const assignUserRole = async (req, res, next) => {
       societyId
         ? prisma.society.findUnique({
             where: { id: societyId },
-            select: { id: true },
+            select: { id: true, name: true },
           })
         : null,
     ]);
@@ -106,8 +107,9 @@ const assignUserRole = async (req, res, next) => {
     // no audit row for a change that did not happen. The user row is locked first so two
     // concurrent assignments for the same person run one after the other and cannot both
     // end up "approved".
-    await prisma.$transaction(async (tx) => {
-      await lockUser(tx, userId);
+    const notifications = await prisma.$transaction(async (tx) => {
+      // The actor too: the new appointment refers to them (see lockUsers).
+      await lockUsers(tx, [userId, req.user.id]);
       await tx.appointment.updateMany({
         where: { userId, status: { not: "ended" } },
         data: { status: "ended", termEnd: new Date() },
@@ -133,10 +135,19 @@ const assignUserRole = async (req, res, next) => {
         reason: `Assigned ${role.name} to user ${userId}`,
         ipAddress: req.ip,
       });
+      return notify(tx, {
+        recipients: [userId],
+        actorId: req.user.id,
+        type: "appointment",
+        title: "Your role changed",
+        message: `You are now ${role.displayName}${society ? `, ${society.name}` : ""}`,
+        link: "/profile",
+      });
     });
 
     // After the commit: forget the cached permissions and re-check live sockets.
     invalidateCache(userId);
+    deliver(req.app?.get("io"), notifications);
     await reauthorizeAfterAccessChange(req);
 
     res.json({

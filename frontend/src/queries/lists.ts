@@ -38,6 +38,16 @@ export function useEventList(page = 1, limit = 20, opts: QueryOpts = {}) {
       keepWithinScope(scope, previous, previousQuery),
   });
 }
+export function useUpcomingEvents(limit: number, opts: QueryOpts = {}) {
+  const { scope, enabled } = useScope();
+  return useQuery({
+    queryKey: queryKey("events", scope, "upcoming", limit),
+    queryFn: ({ signal }) =>
+      eventService.getUpcomingEvents(limit, signal).then(body),
+    enabled: enabled && (opts.enabled ?? true),
+    staleTime: staleTimeFor("events"),
+  });
+}
 export function useEventDetail(id: string | null | undefined, seed?: Event) {
   const { scope, enabled } = useScope();
   return useQuery({

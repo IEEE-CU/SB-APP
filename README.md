@@ -114,8 +114,7 @@ CI (`.github/workflows/pr-checks.yml`) runs three jobs on every PR: `verify` (li
 2. **Pre-commit (Husky):** blocks staged secret-like files, runs TruffleHog if installed, runs `npm audit` when package files change, and formats staged files with Prettier.
 3. **Pre-push:** runs the lint, typecheck and backend test checks (about 70 seconds). Don't bypass it.
 4. Node is pinned to 24 in `.nvmrc`, every `engines` field and CI. Change them together.
-5. `package.json` has an `overrides` entry that pins `css-what` to 8.1.0 under `css-select` and `cheerio-select`. It clears three `npm audit` advisories and must stay until `cheerio` upstream moves to `css-what` 8.
-6. New endpoints need a society-scope check and an entry in `docs/rbac-matrix.json`. Keep the `{ success, data, meta }` response envelope from `docs/api-contract-v1.md`.
+5. New endpoints need a society-scope check and an entry in `docs/rbac-matrix.json`. Keep the `{ success, data, meta }` response envelope from `docs/api-contract-v1.md`.
 
 ## Deploying
 

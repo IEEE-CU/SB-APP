@@ -3,6 +3,7 @@ const { authenticate } = require("../middleware/auth");
 const { requirePermission, attachScope } = require("../middleware/rbac");
 const channels = require("../services/channels");
 const { ServiceError } = require("../services/serviceError");
+const { deliver } = require("../services/notifications");
 
 const router = express.Router();
 
@@ -26,6 +27,7 @@ const ctxOf = (req) => ({
     const io = req.app.get("io");
     if (io) io.to(room).emit(event, payload);
   },
+  deliver: (rows) => deliver(req.app.get("io"), rows),
 });
 
 const view = [

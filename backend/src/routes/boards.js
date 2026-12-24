@@ -9,6 +9,12 @@ const {
 const { isValidId } = require("../db/ids");
 const { toDate, toInt } = require("../db/coerce");
 const { lockChannel } = require("../db/locks");
+const {
+  notify,
+  deliver,
+  quoted,
+  withHubAccess,
+} = require("../services/notifications");
 
 const router = express.Router();
 router.use(authenticate);
@@ -204,6 +210,18 @@ async function loadScopedChannel(req, res, channelId) {
   return channel;
 }
 
+/** Tells people a card was just assigned to them (inside the card's transaction). */
+const notifyAssigned = async (tx, req, channel, card, recipients) =>
+  notify(tx, {
+    recipients: await withHubAccess(tx, recipients, channel.societyId),
+    actorId: req.user.id,
+    type: "assignment",
+    title: "Card assigned to you",
+    message: `${req.user.name} assigned you ${quoted(card.title)} on #${channel.name}`,
+    link: `/boards/${channel.id}`,
+    societyId: channel.societyId,
+  });
+
 /**
  * @route   GET /api/boards/:channelId/cards
  * @desc    Get all board cards for a channel
@@ -263,14 +281,14 @@ router.post(
 
       // The next position in the column is read and used under a lock on the board, so
       // two simultaneous creates cannot get the same order.
-      const card = await prisma.$transaction(async (tx) => {
+      const { card, notifications } = await prisma.$transaction(async (tx) => {
         await lockChannel(tx, channel.id);
         const last = await tx.boardCard.aggregate({
           where: { channelId: channel.id, status },
           _max: { order: true },
         });
         const order = last._max.order === null ? 0 : last._max.order + 1;
-        return tx.boardCard.create({
+        const row = await tx.boardCard.create({
           data: {
             ...data,
             description: data.description || "",
@@ -287,7 +305,12 @@ router.post(
           },
           include: CARD_INCLUDE,
         });
+        return {
+          card: row,
+          notifications: await notifyAssigned(tx, req, channel, row, assignees),
+        };
       });
+      deliver(req.app.get("io"), notifications);
 
       res.status(201).json({ success: true, data: cardToApi(card) });
     } catch (error) {
@@ -329,6 +352,7 @@ router.put(
       const { data, assignees, blockedBy } = parsed;
 
       // The change and the "done" announcement are committed together.
+      let notifications = [];
       const updated = await prisma.$transaction(async (tx) => {
         // Serialise card updates on the board so concurrent relation rewrites
         // replace one another instead of merging into a union.
@@ -336,7 +360,7 @@ router.put(
         // The status change is decided on the row as it is now, not as it was read.
         const current = await tx.boardCard.findUnique({
           where: { id },
-          select: { status: true },
+          select: { status: true, assignees: { select: { userId: true } } },
         });
         if (!current) return null;
         if (assignees) {
@@ -358,6 +382,16 @@ router.put(
           data,
           include: CARD_INCLUDE,
         });
+
+        // Only people who were not on the card before are told.
+        const before = new Set(current.assignees.map((a) => a.userId));
+        notifications = await notifyAssigned(
+          tx,
+          req,
+          channel,
+          row,
+          (assignees || []).filter((userId) => !before.has(userId)),
+        );
 
         // Auto-post an announcement to the board's channel when a card becomes DONE.
         if (data.status === "DONE" && current.status !== "DONE") {
@@ -383,6 +417,8 @@ router.put(
           .status(404)
           .json({ success: false, message: "Card not found" });
       }
+
+      deliver(req.app.get("io"), notifications);
 
       res.json({ success: true, data: cardToApi(updated) });
     } catch (error) {
