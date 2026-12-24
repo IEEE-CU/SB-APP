@@ -136,6 +136,7 @@ before(async () => {
     for (const [module, action] of [
       ["members", "view"],
       ["members", "create"],
+      ["finance", "view"],
     ]) {
       const p = await permission(module, action);
       await prisma.rolePermission.create({
@@ -372,25 +373,38 @@ describe("what is read, and what a bulk action covers", () => {
     assert.equal(bad.status, 400);
   });
 
-  test("deleting all is refused when more now match than were shown", async () => {
+  test("select all holds the rows themselves, whatever changes later", async () => {
     const past = new Date(Date.now() - 60_000);
-    await add([row(past), row(past, { isRead: true })]);
-    const body = {
+    await add([
+      row(past, { isRead: true, title: "shown" }),
+      row(past, { title: "not shown" }),
+    ]);
+    const chosen = (
+      await ok(
+        "memberA",
+        "GET",
+        `/notifications/ids?status=read&upTo=${new Date().toISOString()}`,
+      )
+    ).length;
+    assert.equal(chosen, 1);
+    const picked = await ok("memberA", "GET", "/notifications/ids?status=read");
+    // Elsewhere the two swap places: same number of read ones, another row.
+    await db(async (prisma) => {
+      for (const [title, isRead] of [
+        ["shown", false],
+        ["not shown", true],
+      ])
+        await prisma.notification.updateMany({
+          where: { title },
+          data: { isRead },
+        });
+    });
+    await ok("memberA", "POST", "/notifications/bulk", {
       action: "delete",
-      all: true,
-      status: "read",
-      upTo: new Date().toISOString(),
-      max: 1,
-    };
-    // Read elsewhere after the person was shown one read notification.
-    await db((prisma) =>
-      prisma.notification.updateMany({ data: { isRead: true } }),
-    );
-    const res = await call("memberA", "POST", "/notifications/bulk", body);
-    assert.equal(res.status, 409);
-    assert.equal((await saved()).memberA.length, 2);
-    await ok("memberA", "POST", "/notifications/bulk", { ...body, max: 2 });
-    assert.equal((await saved()).memberA, undefined);
+      ids: picked,
+    });
+    const left = (await saved()).memberA.map((n) => n.title);
+    assert.deepEqual(left, ["not shown"]);
   });
 
   test("a role without Community Hub hears nothing about boards", async () => {
@@ -933,13 +947,12 @@ describe("the notifications page", () => {
         },
       }),
     );
-    const res = await bulk({
-      action: "delete",
-      all: true,
-      type: "event",
-      status: "unread",
-      upTo: asOf,
-    });
+    const picked = await ok(
+      "memberA",
+      "GET",
+      `/notifications/ids?type=event&status=unread&upTo=${asOf}`,
+    );
+    const res = await bulk({ action: "delete", ids: picked });
     assert.deepEqual(res.body.data, { count: 3 });
     const left = (await saved()).memberA;
     assert.equal(left.length, 5);
@@ -958,16 +971,15 @@ describe("the notifications page", () => {
       { action: "delete", ids: id },
       { action: "delete", ids: [{ not: id }] },
       { action: "delete", ids: ["nope"] },
-      { action: "delete", ids: Array(101).fill(id) },
-      { action: "delete", all: "true" },
-      { action: "delete", all: true, ids: [id] },
-      { action: "delete", all: true, status: { not: "read" } },
-      { action: "delete", all: true, type: "nope" },
-      { action: "delete", all: true, upTo: "yesterday" },
-      { action: "delete", all: true, upTo: { gt: 1 } },
+      { action: "delete", ids: Array(5001).fill(id) },
+      { action: "delete", all: true },
     ])
       assert.equal((await bulk(body)).status, 400, JSON.stringify(body));
     assert.equal((await saved()).memberA.length, 7);
+    for (const query of ["status=no", "type=nope", "upTo=yesterday"]) {
+      const res = await call("memberA", "GET", `/notifications/ids?${query}`);
+      assert.equal(res.status, 400, query);
+    }
   });
 });
 

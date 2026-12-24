@@ -13,10 +13,6 @@ export interface NotificationPage extends NotificationsBody {
   asOf: string;
 }
 
-/** Chosen notifications, or everything matching a filter up to a moment. */
-export type BulkTarget =
-  | { ids: string[] }
-  | (NotificationFilter & { all: true; upTo: string; max: number });
 export type BulkAction = "read" | "unread" | "delete";
 
 export const notificationService = {
@@ -32,10 +28,16 @@ export const notificationService = {
       params: { page, limit, ...filter },
       signal,
     }),
-  bulk: (action: BulkAction, target: BulkTarget) =>
+  /** Everything matching the filter up to a moment, to select all of it. */
+  ids: (filter: NotificationFilter, upTo: string, signal?: AbortSignal) =>
+    api.get<{ data: string[] }>("/notifications/ids", {
+      params: { ...filter, upTo },
+      signal,
+    }),
+  bulk: (action: BulkAction, ids: string[]) =>
     api.post<{ data: { count: number } }>("/notifications/bulk", {
       action,
-      ...target,
+      ids,
     }),
   /** What is at `link` has been seen up to `upTo`. */
   markLinkRead: (link: string, upTo: string) =>

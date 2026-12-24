@@ -11,7 +11,6 @@ import { connectSocket, getSocket } from "@/lib/socket";
 import {
   notificationService,
   type BulkAction,
-  type BulkTarget,
   type NotificationFilter,
 } from "@/services/notifications";
 import { useScope } from "./useScope";
@@ -61,8 +60,8 @@ export function useNotificationPage(
 export function useMarkNotifications() {
   return useWrite(
     "notifications",
-    ({ action, target }: { action: BulkAction; target: BulkTarget }) =>
-      notificationService.bulk(action, target).then((res) => res.data.data),
+    ({ action, ids }: { action: BulkAction; ids: string[] }) =>
+      notificationService.bulk(action, ids).then((res) => res.data.data),
   );
 }
 
@@ -140,19 +139,24 @@ export function useMarkReadWhileOpen(
   link: string | null,
   shownUpTo: string | null,
 ) {
+  const client = useQueryClient();
   useEffect(() => {
     if (!link || !shownUpTo) return;
     let done = false;
     const markIfSeen = () => {
       if (done || document.visibilityState !== "visible") return;
       done = true;
-      // The server's live event updates the bell. A failure leaves it unread, which is right.
-      notificationService.markLinkRead(link, shownUpTo).catch(() => {});
+      // Read the lists again: the live event is missed while the socket is down. A failure
+      // leaves it unread, which is right.
+      notificationService
+        .markLinkRead(link, shownUpTo)
+        .then(() => client.invalidateQueries({ queryKey: ["notifications"] }))
+        .catch(() => {});
     };
     markIfSeen();
     document.addEventListener("visibilitychange", markIfSeen);
     return () => document.removeEventListener("visibilitychange", markIfSeen);
-  }, [link, shownUpTo]);
+  }, [link, shownUpTo, client]);
 }
 
 /** Keeps the cached list live. Mounted once, with the bell. */

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import DOMPurify from "dompurify";
 import { useSearchParams } from "react-router-dom";
 import { useMarkReadWhileOpen } from "@/queries/notifications";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import {
   AlertCircle,
   ArrowLeft,
@@ -50,7 +51,6 @@ import CreateChannelModal from "@/components/channels/CreateChannelModal";
 
 type MessageWithThread = Message & {
   replyCount?: number;
-  lastReplyTime?: string;
 };
 
 const withParticipants = (c: any): Conversation => {
@@ -242,16 +242,19 @@ export default function CommunityPage() {
     initData,
     setSearchParams,
   ]);
-  // What of the open conversation is on screen. On a phone the list can cover it.
-  const shownUpTo = mobileShowChat
-    ? messages
-        .filter((m) => m.conversationId === selectedConversation?.id)
-        .flatMap((m) => [m.createdAt, m.lastReplyTime])
-        .reduce<string | null>(
-          (latest, at) => (at && (!latest || at > latest) ? at : latest),
-          null,
-        )
-    : null;
+  // What of the open conversation is on screen. On a phone the list can cover it, and
+  // replies are not shown in a direct conversation.
+  const isWide = useMediaQuery("(min-width: 768px)");
+  const shownUpTo =
+    isWide || mobileShowChat
+      ? messages
+          .filter((m) => m.conversationId === selectedConversation?.id)
+          .map((m) => m.createdAt)
+          .reduce<string | null>(
+            (latest, at) => (at && (!latest || at > latest) ? at : latest),
+            null,
+          )
+      : null;
   useMarkReadWhileOpen(
     selectedConversation
       ? `/community?conversation=${selectedConversation.id}`
@@ -315,7 +318,6 @@ export default function CommunityPage() {
               ? {
                   ...m,
                   replyCount: payload.replyCount,
-                  lastReplyTime: normalizedReply?.createdAt ?? m.lastReplyTime,
                 }
               : m,
           ),

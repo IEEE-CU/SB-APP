@@ -17,7 +17,11 @@ import {
   useMarkNotifications,
   useNotificationPage,
 } from "@/queries/notifications";
-import type { BulkAction, NotificationFilter } from "@/services/notifications";
+import {
+  notificationService,
+  type BulkAction,
+  type NotificationFilter,
+} from "@/services/notifications";
 
 const STATUSES = [
   { value: undefined, label: "All" },
@@ -64,17 +68,16 @@ export default function NotificationsPage() {
   const openNotification = useOpenNotification();
 
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  // Everything matching the filter, not only the rows on this page: how many there were and
-  // up to when, as the person saw it. What arrives afterwards is not part of it.
-  const [all, setAll] = useState<{ total: number; upTo: string } | null>(null);
+  // Everything matching the filter, not only the rows on this page: the ids as they were when
+  // it was chosen. What arrives or changes to match afterwards is not part of it.
+  const [all, setAll] = useState<ReadonlySet<string> | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   // Only rows on screen can be selected: one that was deleted or filtered out is dropped.
   const chosen = rows.filter((n) => selected.has(n.id));
   const pageSelected = rows.length > 0 && chosen.length === rows.length;
-  const count = all ? all.total : chosen.length;
-  const isSelected = (n: { id: string; createdAt: string }) =>
-    all ? n.createdAt <= all.upTo : selected.has(n.id);
+  const count = all ? all.size : chosen.length;
+  const isSelected = (n: { id: string }) => (all ?? selected).has(n.id);
 
   const clearSelection = () => {
     setSelected(new Set());
@@ -112,20 +115,24 @@ export default function NotificationsPage() {
     );
   };
 
+  const selectAll = async (upTo: string) => {
+    try {
+      const res = await notificationService.ids(filter, upTo);
+      setAll(new Set(res.data.data));
+    } catch (err) {
+      toast.error(extractServerError(err, "That did not work. Try again."));
+    }
+  };
+
   const run = async (action: BulkAction) => {
     if (!count) return;
-    const target = all
-      ? { all: true as const, upTo: all.upTo, max: all.total, ...filter }
-      : { ids: chosen.map((n) => n.id) };
+    const ids = all ? [...all] : chosen.map((n) => n.id);
     try {
-      const result = await bulk.mutateAsync({ action, target });
+      const result = await bulk.mutateAsync({ action, ids });
       toast.success(`${plural(result.count)} ${DONE[action]}`);
       clearSelection();
     } catch (err) {
       toast.error(extractServerError(err, "That did not work. Try again."));
-      // The list may have changed under the selection: choose again from what is there now.
-      clearSelection();
-      reload();
     } finally {
       setConfirmDelete(false);
     }
@@ -223,9 +230,7 @@ export default function NotificationsPage() {
               meta.totalItems > rows.length && (
                 <button
                   type="button"
-                  onClick={() =>
-                    setAll({ total: meta.totalItems, upTo: query.data!.asOf })
-                  }
+                  onClick={() => void selectAll(query.data!.asOf)}
                   className="text-body-sm text-primary hover:underline"
                 >
                   Select all {meta.totalItems}

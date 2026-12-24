@@ -4,7 +4,7 @@ const { prisma } = require("../config/prisma");
 const { isValidId } = require("../db/ids");
 const { lockTransaction } = require("../db/locks");
 const { logAudit } = require("./auditLogger");
-const { notify, quoted } = require("./notifications");
+const { notify, quoted, withAccess } = require("./notifications");
 const {
   TRANSACTION_INCLUDE,
   transactionToApi,
@@ -344,7 +344,13 @@ const decideTransaction = async (ctx, id, decision) => {
     await audit(ctx, action, row, {}, tx);
     // No link: finance has no page yet.
     const notifications = await notify(tx, {
-      recipients: [row.createdById],
+      // Only while they may still read this society's finance.
+      recipients: await withAccess(
+        tx,
+        [row.createdById].filter(Boolean),
+        row.societyId,
+        "finance:view",
+      ),
       actorId: ctx.user.id,
       type: "finance",
       title: `Transaction ${decision.toLowerCase()}`,

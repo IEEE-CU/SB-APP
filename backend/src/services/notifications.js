@@ -108,8 +108,8 @@ async function notifyDirectMessage(tx, { conversation, sender, preview, at }) {
     select: { id: true, createdAt: true },
   });
   if (unread) {
-    // Sent at the same moment as a later one that was saved first: that one stays.
-    if (unread.createdAt >= at) return [];
+    // A later message was saved first: that one stays.
+    if (unread.createdAt > at) return [];
     const data = { ...content, createdAt: at };
     // Still unread at this moment? Otherwise it was just read: this one is a new notification.
     const { count } = await tx.notification.updateMany({
@@ -264,7 +264,12 @@ const withAccess = (tx, userIds, societyId, permissionKey) =>
       { role: { level: "super_admin" } },
       {
         AND: [
-          { OR: [{ societyId }, { role: { scope: "student_branch" } }] },
+          {
+            OR: [
+              { societyId },
+              { role: { scope: { in: ["student_branch", "global"] } } },
+            ],
+          },
           permissionKey ? { role: grants(permissionKey) } : {},
         ],
       },

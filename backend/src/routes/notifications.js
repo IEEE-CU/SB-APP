@@ -12,9 +12,8 @@ const {
 } = require("../services/notifications");
 
 const MAX_LIMIT = 100;
-const MAX_IDS = 100;
-
-class SelectionChanged extends Error {}
+// As many as "select all" can hold; their ids fit well inside the body limit.
+const MAX_IDS = 5000;
 
 const bad = (res, message) => res.status(400).json({ success: false, message });
 
@@ -33,7 +32,7 @@ function filterOf(userId, { status, type }) {
 }
 
 // GET /api/v1/notifications?page=&limit=&status=read|unread&type=
-// `asOf` can be sent back to POST /bulk so "all" never covers what arrived later.
+// `asOf` can be sent to GET /ids so that selecting all never covers what arrived later.
 router.get("/", authenticate, async (req, res, next) => {
   try {
     const where = filterOf(req.user.id, req.query);
@@ -71,71 +70,64 @@ router.get("/", authenticate, async (req, res, next) => {
   }
 });
 
+// GET /api/v1/notifications/ids?status=&type=&upTo=
+// The ids of everything matching the filter (newest first, up to the limit): what "select all"
+// selects, so a later bulk action touches exactly these whatever changes in between.
+router.get("/ids", authenticate, async (req, res, next) => {
+  try {
+    const where = filterOf(req.user.id, req.query);
+    if (!where) return bad(res, "Unknown status or type");
+    const { upTo } = req.query;
+    if (upTo !== undefined) {
+      const limit = typeof upTo === "string" ? new Date(upTo) : null;
+      if (!limit || Number.isNaN(limit.getTime()))
+        return bad(res, "upTo must be a date");
+      where.createdAt = { lte: limit };
+    }
+    const rows = await prisma.notification.findMany({
+      where,
+      select: { id: true },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: MAX_IDS,
+    });
+    res.json({ success: true, data: rows.map((n) => n.id) });
+  } catch (err) {
+    next(err);
+  }
+});
+
 /*
- * POST /api/v1/notifications/bulk
- *   { action: "read" | "unread" | "delete", ids: [...] }                       (up to 100)
- *   { action, all: true, status?, type?, upTo?, max? }  everything matching the filter;
- *     refused (409) when more than `max`, the number the person was shown, would be changed
+ * POST /api/v1/notifications/bulk { action: "read" | "unread" | "delete", ids: [...] }
  * Only ever touches the caller's own rows; ids that are not theirs are simply not counted.
  */
 router.post("/bulk", authenticate, async (req, res, next) => {
   try {
     const body = req.body && typeof req.body === "object" ? req.body : {};
-    const { action, ids, all, upTo, max } = body;
+    const { action, ids } = body;
     if (!["read", "unread", "delete"].includes(action))
       return bad(res, "action must be read, unread or delete");
+    if (
+      !Array.isArray(ids) ||
+      ids.length === 0 ||
+      ids.length > MAX_IDS ||
+      !ids.every((id) => typeof id === "string" && isValidId(id))
+    )
+      return bad(res, `Send ids with 1 to ${MAX_IDS} ids`);
+    const where = {
+      userId: req.user.id,
+      id: { in: ids.map((id) => id.toLowerCase()) },
+    };
 
-    let where;
-    let most = Infinity;
-    if (all === true && ids === undefined) {
-      where = filterOf(req.user.id, body);
-      if (!where) return bad(res, "Unknown status or type");
-      if (upTo !== undefined) {
-        const limit = typeof upTo === "string" ? new Date(upTo) : null;
-        if (!limit || Number.isNaN(limit.getTime()))
-          return bad(res, "upTo must be a date");
-        where.createdAt = { lte: limit };
-      }
-      if (max !== undefined) {
-        if (!Number.isInteger(max) || max < 1)
-          return bad(res, "max must be a positive number");
-        most = max;
-      }
-    } else {
-      if (
-        all !== undefined ||
-        !Array.isArray(ids) ||
-        ids.length === 0 ||
-        ids.length > MAX_IDS ||
-        !ids.every((id) => typeof id === "string" && isValidId(id))
-      )
-        return bad(res, `Send all: true, or ids with 1 to ${MAX_IDS} ids`);
-      where = {
-        userId: req.user.id,
-        id: { in: ids.map((id) => id.toLowerCase()) },
-      };
-    }
-
-    const count = await prisma.$transaction(async (tx) => {
-      const changed =
-        action === "delete"
-          ? await tx.notification.deleteMany({ where })
-          : await tx.notification.updateMany({
-              where,
-              data: { isRead: action === "read" },
-            });
-      // Others came to match since the page was read: undo, rather than touch unseen ones.
-      if (changed.count > most) throw new SelectionChanged();
-      return changed.count;
-    });
+    const { count } =
+      action === "delete"
+        ? await prisma.notification.deleteMany({ where })
+        : await prisma.notification.updateMany({
+            where,
+            data: { isRead: action === "read" },
+          });
     deliverChanged(req.app.get("io"), req.user.id);
     res.json({ success: true, data: { count } });
   } catch (err) {
-    if (err instanceof SelectionChanged)
-      return res.status(409).json({
-        success: false,
-        message: "The list changed. Check it and try again.",
-      });
     next(err);
   }
 });
