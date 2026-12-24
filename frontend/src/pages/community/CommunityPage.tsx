@@ -3,6 +3,7 @@ import DOMPurify from "dompurify";
 import { useSearchParams } from "react-router-dom";
 import { useMarkReadWhileOpen } from "@/queries/notifications";
 import { UserPresenceBadge } from "@/components/ui/UserPresenceBadge";
+import ImportModal from "@/components/ui/ImportModal";
 import PollCard from "@/components/channels/PollCard";
 import CreatePollModal, {
   type NewPoll,
@@ -85,7 +86,7 @@ const withParticipants = (c: any): Conversation => {
 
 export default function CommunityPage() {
   const { token, user } = useAuthStore();
-  const { isSuperAdmin } = usePermissions();
+  const { isSuperAdmin, hasAccess } = usePermissions();
   const { activeSocietyId } = useSocietyStore();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -143,6 +144,7 @@ export default function CommunityPage() {
 
   // Create Poll modal
   const [showCreatePoll, setShowCreatePoll] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -720,6 +722,15 @@ export default function CommunityPage() {
         count={channels.length}
         actions={
           <div className="flex items-center gap-2">
+            {activeSocietyId && hasAccess("community_hub", "create") && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => setImporting(true)}
+              >
+                Import
+              </Button>
+            )}
             <Button
               size="sm"
               variant="secondary"
@@ -1181,6 +1192,18 @@ export default function CommunityPage() {
           )}
         </div>
       </div>
+
+      {importing && activeSocietyId && (
+        <ImportModal
+          type="slack"
+          societyId={activeSocietyId}
+          onClose={() => {
+            setImporting(false);
+            // new channels and messages are only shown after reading again
+            void initData();
+          }}
+        />
+      )}
 
       {/* Create Channel Modal */}
       <CreateChannelModal

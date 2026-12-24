@@ -35,6 +35,7 @@ import {
   statusBadgeVariant,
 } from "@/lib/format";
 import toast from "react-hot-toast";
+import ImportModal from "@/components/ui/ImportModal";
 
 export interface TaskItem {
   id: string;
@@ -51,7 +52,8 @@ export interface TaskItem {
 export default function TasksPage() {
   const { activeSocietyId, societies, setActiveSociety } = useSocietyStore();
   const user = useAuthStore((state) => state.user);
-  const { isSuperAdmin } = usePermissions();
+  const { isSuperAdmin, hasAccess } = usePermissions();
+  const [importing, setImporting] = useState(false);
   const taskSociety = resolveTaskSociety({
     user,
     isSuperAdmin,
@@ -164,6 +166,14 @@ export default function TasksPage() {
 
   return (
     <div className="space-y-4">
+      {importing && activeSocietyId && (
+        <ImportModal
+          type="todoist"
+          societyId={activeSocietyId}
+          onClose={() => setImporting(false)}
+        />
+      )}
+
       <PageHeader
         title="My Tasks"
         count={tasks.length}
@@ -172,6 +182,15 @@ export default function TasksPage() {
         }
         actions={
           <div className="flex items-center gap-2">
+            {activeSocietyId && hasAccess("community_hub", "create") && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setImporting(true)}
+              >
+                Import
+              </Button>
+            )}
             {isSuperAdmin && societies.length > 0 && (
               <Select
                 aria-label="Select society"
