@@ -333,13 +333,8 @@ export function useChatMessages(
             if (existing.some((r) => r.id === sentReply.id)) return prev;
             return { ...prev, [replyTo.id]: [...existing, sentReply] };
           });
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === replyTo.id
-                ? { ...m, replyCount: (m.replyCount || 0) + 1 }
-                : m,
-            ),
-          );
+          // not counted here: the server sends the count, and the list shows the higher of
+          // that and the replies loaded, so adding one as well counted it twice
           setExpandedThreads((prev) => ({ ...prev, [replyTo.id]: true }));
         }
       } else if (selectedChannel) {
