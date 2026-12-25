@@ -1,7 +1,8 @@
 import type { useChatMessages } from "./useChatMessages";
 import PollCard from "@/components/channels/PollCard";
-import { CornerDownRight, MessageSquare, Reply } from "lucide-react";
+import { MessageSquare, Reply } from "lucide-react";
 import { EmptyState } from "@/components/ui";
+import { ReplyList, ReplyToggle } from "@/components/messaging/Thread";
 
 type Chat = ReturnType<typeof useChatMessages>;
 
@@ -142,46 +143,21 @@ export function MessageList({
               {inChannel && (
                 <div className="mt-1 flex items-center gap-3">
                   {replyCount > 0 && (
-                    <button
-                      type="button"
+                    <ReplyToggle
+                      count={replyCount}
+                      expanded={isExpanded}
                       onClick={() => toggleThread(msg)}
-                      className="flex items-center gap-1 text-caption text-primary hover:underline font-medium"
-                    >
-                      <CornerDownRight size={12} />
-                      {isExpanded
-                        ? `Hide ${replyCount} ${replyCount === 1 ? "reply" : "replies"}`
-                        : `${replyCount} ${replyCount === 1 ? "reply" : "replies"}`}
-                    </button>
+                    />
                   )}
                 </div>
               )}
 
               {inChannel && isExpanded && (
                 <div className="mt-1.5 pl-3 border-l-2 border-hairline space-y-1.5 max-w-[85%] sm:max-w-[70%]">
-                  {loadingThreads[msg.id] ? (
-                    <p className="text-caption text-ink-muted">
-                      Loading replies...
-                    </p>
-                  ) : (
-                    loadedReplies.map((reply) => (
-                      <div key={reply.id} className="text-body-sm">
-                        <div className="flex items-baseline gap-2">
-                          <span className="text-caption font-medium text-ink">
-                            {reply.sender.name}
-                          </span>
-                          <span className="text-[11px] text-ink-faint">
-                            {new Date(reply.createdAt).toLocaleTimeString([], {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
-                          </span>
-                        </div>
-                        <p className="text-body-sm text-ink-secondary whitespace-pre-wrap">
-                          {reply.content}
-                        </p>
-                      </div>
-                    ))
-                  )}
+                  <ReplyList
+                    replies={loadedReplies}
+                    loading={Boolean(loadingThreads[msg.id])}
+                  />
                 </div>
               )}
             </div>

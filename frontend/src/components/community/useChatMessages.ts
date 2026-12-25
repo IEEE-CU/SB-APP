@@ -11,8 +11,9 @@ import {
   normalizeMessages,
 } from "@/lib/messageContract";
 import { extractServerError } from "@/lib/format";
-import { type Channel, type Conversation, type Message } from "@/types/models";
+import { type Channel, type Conversation } from "@/types/models";
 import toast from "react-hot-toast";
+import { useThreads } from "@/hooks/useThreads";
 import { type MessageWithThread } from "@/components/community/types";
 
 /** The open channel or conversation: its messages, threads, typing and what you can do there. */
@@ -24,15 +25,16 @@ export function useChatMessages(
 ) {
   const { token, user } = useAuthStore();
   const [messages, setMessages] = useState<MessageWithThread[]>([]);
-  const [threadReplies, setThreadReplies] = useState<Record<string, Message[]>>(
-    {},
-  );
-  const [expandedThreads, setExpandedThreads] = useState<
-    Record<string, boolean>
-  >({});
-  const [loadingThreads, setLoadingThreads] = useState<Record<string, boolean>>(
-    {},
-  );
+  const {
+    threadReplies,
+    expandedThreads,
+    loadingThreads,
+    resetThreads,
+    addReply,
+    expandThread,
+    toggleThread,
+    openThread,
+  } = useThreads();
 
   const [newMessage, setNewMessage] = useState("");
   const [sending, setSending] = useState(false);
@@ -86,17 +88,7 @@ export function useChatMessages(
       replyCount?: number;
     }) => {
       if (!payload?.parentMessageId) return;
-      const normalizedReply = normalizeMessage(payload.reply);
-      if (normalizedReply) {
-        setThreadReplies((prev) => {
-          const existing = prev[payload.parentMessageId!] || [];
-          if (existing.some((r) => r.id === normalizedReply.id)) return prev;
-          return {
-            ...prev,
-            [payload.parentMessageId!]: [...existing, normalizedReply],
-          };
-        });
-      }
+      addReply(payload.parentMessageId, payload.reply);
       if (typeof payload.replyCount === "number") {
         setMessages((prev) =>
           prev.map((m) =>
@@ -190,7 +182,7 @@ export function useChatMessages(
       socket.off("typing:start", handleTypingStart);
       socket.off("typing:stop", handleTypingStop);
     };
-  }, [token, selectedChannel, selectedConversation, user?.id]);
+  }, [token, selectedChannel, selectedConversation, user?.id, addReply]);
 
   // Load message history
   useEffect(() => {
@@ -198,8 +190,7 @@ export function useChatMessages(
     let left = false;
     const loadMessages = async () => {
       setMessages([]);
-      setThreadReplies({});
-      setExpandedThreads({});
+      resetThreads();
       setReplyTo(null);
       setTypingUsers({});
       if (selectedChannel) {
@@ -228,7 +219,7 @@ export function useChatMessages(
     return () => {
       left = true;
     };
-  }, [selectedChannel, selectedConversation, imports]);
+  }, [selectedChannel, selectedConversation, imports, resetThreads]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -275,38 +266,9 @@ export function useChatMessages(
     }, 2000);
   };
 
-  const loadThreadReplies = async (messageId: string) => {
-    if (loadingThreads[messageId]) return;
-    setLoadingThreads((prev) => ({ ...prev, [messageId]: true }));
-    try {
-      const res = await channelsService.getMessageReplies(messageId);
-      setThreadReplies((prev) => ({
-        ...prev,
-        [messageId]: normalizeMessages(res.data?.data),
-      }));
-    } catch (err) {
-      toast.error(extractServerError(err, "Failed to load replies"));
-    } finally {
-      setLoadingThreads((prev) => ({ ...prev, [messageId]: false }));
-    }
-  };
-
-  const toggleThread = async (msg: MessageWithThread) => {
-    const nextOpen = !expandedThreads[msg.id];
-    setExpandedThreads((prev) => ({ ...prev, [msg.id]: nextOpen }));
-    if (nextOpen && !threadReplies[msg.id]) {
-      await loadThreadReplies(msg.id);
-    }
-  };
-
   const startReply = async (msg: MessageWithThread) => {
     setReplyTo(msg);
-    if (selectedChannel && !expandedThreads[msg.id]) {
-      setExpandedThreads((prev) => ({ ...prev, [msg.id]: true }));
-      if (!threadReplies[msg.id]) {
-        await loadThreadReplies(msg.id);
-      }
-    }
+    if (selectedChannel) await openThread(msg);
   };
 
   const handleSend = async () => {
@@ -326,16 +288,9 @@ export function useChatMessages(
       if (selectedChannel && replyTo) {
         // Persist thread reply via dedicated replies endpoint
         const res = await channelsService.sendMessageReply(replyTo.id, text);
-        const sentReply = normalizeMessage(res.data.data);
-        if (sentReply) {
-          setThreadReplies((prev) => {
-            const existing = prev[replyTo.id] || [];
-            if (existing.some((r) => r.id === sentReply.id)) return prev;
-            return { ...prev, [replyTo.id]: [...existing, sentReply] };
-          });
-          // not counted here: the server sends the count, and the list shows the higher of
-          // that and the replies loaded, so adding one as well counted it twice
-          setExpandedThreads((prev) => ({ ...prev, [replyTo.id]: true }));
+        if (normalizeMessage(res.data.data)) {
+          addReply(replyTo.id, res.data.data);
+          expandThread(replyTo.id);
         }
       } else if (selectedChannel) {
         const res = await channelsService.sendChannelMessage(
