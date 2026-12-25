@@ -10,7 +10,7 @@ export interface ViewProps {
   meta: TaskMeta | undefined;
   showUnit: boolean;
   onOpen: (task: TaskCard) => void;
-  onMove: (task: TaskCard, statusId: string, beforeId?: string) => void;
+  onMove: (task: TaskCard, statusId: string, beforeId?: string | null) => void;
 }
 
 /** The status a tick or untick moves a task to, if its unit has one. */
@@ -132,9 +132,13 @@ export function BoardView({
     );
     if (!status) return;
     // Ordering is only kept inside one unit.
-    const beforeId =
-      before && before.societyId === task.societyId ? before.id : undefined;
-    if (status.id === task.status.id && !beforeId) return;
+    // null is the end of the column
+    const beforeId = !before
+      ? null
+      : before.societyId === task.societyId
+        ? before.id
+        : undefined;
+    if (status.id === task.status.id && beforeId === undefined) return;
     onMove(task, status.id, beforeId);
   };
 

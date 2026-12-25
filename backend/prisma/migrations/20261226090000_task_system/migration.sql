@@ -151,7 +151,8 @@ UPDATE "tasks" t SET
   "isPrivate" = true,
   "label" = CASE WHEN t."categoryName" = 'General' THEN '' ELSE t."categoryName" END,
   "statusId" = s."id",
-  "completedAt" = CASE WHEN t."completed" OR t."status" = 'COMPLETED' THEN t."updatedAt" END
+  "completedAt" = CASE WHEN t."status" <> 'CANCELLED' AND (t."completed" OR t."status" = 'COMPLETED')
+    THEN t."updatedAt" END
 FROM "task_statuses" s
 WHERE s."societyId" = t."societyId" AND s."name" = CASE
   WHEN t."status" = 'CANCELLED' THEN 'Cancelled'
@@ -181,6 +182,26 @@ FROM (
 JOIN "projects" p ON p."id" = one."projectId"
 WHERE l."id" = one."channelId" AND p."societyId" = l."societyId";
 
+-- A board with cards from several projects (or some from none) keeps its list for the unlinked
+-- cards and gets one more list for each project, so no card loses its project.
+CREATE TABLE "_board_project_lists" AS
+SELECT gen_random_uuid() AS "listId", x."channelId", x."projectId"
+FROM (
+  SELECT DISTINCT b."channelId", b."projectId"
+  FROM "board_cards" b
+  JOIN "channels" c ON c."id" = b."channelId"
+  JOIN "projects" p ON p."id" = b."projectId" AND p."societyId" = c."societyId"
+) x
+JOIN "task_lists" l ON l."id" = x."channelId"
+WHERE l."projectId" IS NULL;
+
+INSERT INTO "task_lists" ("id", "name", "societyId", "projectId", "position", "updatedAt")
+SELECT m."listId", left(l."name" || ' - ' || p."title", 80), l."societyId", m."projectId", 1,
+  CURRENT_TIMESTAMP
+FROM "_board_project_lists" m
+JOIN "task_lists" l ON l."id" = m."channelId"
+JOIN "projects" p ON p."id" = m."projectId";
+
 -- Cards become shared tasks and keep their ids. Parents are linked below.
 INSERT INTO "tasks" (
   "id", "title", "description", "societyId", "listId", "statusId", "priority",
@@ -188,12 +209,15 @@ INSERT INTO "tasks" (
   "completed"
 )
 SELECT
-  b."id", b."title", b."description", c."societyId", c."id", s."id", b."priority",
+  b."id", b."title", b."description", c."societyId", COALESCE(m."listId", c."id"), s."id",
+  b."priority",
   b."dueDate", b."order", CASE WHEN b."status" = 'DONE' THEN b."updatedAt" END,
   b."createdAt", b."updatedAt",
   b."status" = 'DONE'
 FROM "board_cards" b
 JOIN "channels" c ON c."id" = b."channelId"
+LEFT JOIN "_board_project_lists" m
+  ON m."channelId" = b."channelId" AND m."projectId" = b."projectId"
 JOIN "task_statuses" s ON s."societyId" = c."societyId" AND s."name" = CASE b."status"
   WHEN 'TODO' THEN 'To do'
   WHEN 'IN_PROGRESS' THEN 'In progress'
@@ -213,6 +237,20 @@ WITH RECURSIVE chain AS (
 UPDATE "tasks" t SET "parentId" = chain.root
 FROM chain
 WHERE t."id" = chain."id" AND chain.root <> chain."id";
+
+-- A subtask lives in its parent's list. One whose project put it elsewhere becomes a task of
+-- its own, with the former parent noted in its history.
+INSERT INTO "task_activity" ("id", "taskId", "text")
+SELECT gen_random_uuid(), t."id", 'was a subtask of "' || p."title" || '" before the task system'
+FROM "tasks" t
+JOIN "tasks" p ON p."id" = t."parentId"
+WHERE t."listId" IS DISTINCT FROM p."listId";
+
+UPDATE "tasks" t SET "parentId" = NULL
+FROM "tasks" p
+WHERE p."id" = t."parentId" AND t."listId" IS DISTINCT FROM p."listId";
+
+DROP TABLE "_board_project_lists";
 
 INSERT INTO "task_assignees" ("taskId", "userId")
 SELECT "cardId", "userId" FROM "board_card_assignees";

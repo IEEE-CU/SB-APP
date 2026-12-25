@@ -23,11 +23,15 @@ export default function MyWorkPage() {
   const [params, setParams] = useSearchParams();
   const taskId = params.get("task");
   const mine = useMyTasks();
-  const meta = useTaskMeta(undefined).data;
+  const unitMeta = useTaskMeta(undefined).data;
   const { run, runOnce, busy } = useTaskAction();
   const [title, setTitle] = useState("");
   const [due, setDue] = useState("");
   const tasks = mine.data?.data ?? [];
+  const meta = unitMeta && {
+    ...unitMeta,
+    statuses: mine.data?.statuses ?? unitMeta.statuses,
+  };
 
   const show = (id: string | null, replace = false) =>
     setParams(id ? { task: id } : {}, { replace });

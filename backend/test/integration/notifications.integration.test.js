@@ -341,6 +341,7 @@ describe("someone whose position has ended", () => {
       const task = await call("chairA", "POST", "/tasks", {
         title: "Card",
         societyId: A,
+        isPrivate: false,
         assignees: [ids.memberA],
       });
       assert.equal(task.status, 400);
@@ -456,6 +457,7 @@ describe("what is read, and what a bulk action covers", () => {
       const task = await call("chairA", "POST", "/tasks", {
         title: "Card",
         societyId: A,
+        isPrivate: false,
         assignees: [ids.memberA],
       });
       assert.equal(task.status, 400);
@@ -606,6 +608,7 @@ describe("boards, replies and finance", () => {
     const task = await ok("chairA", "POST", "/tasks", {
       title: "Card",
       societyId: A,
+      isPrivate: false,
       assignees: [ids.memberA, ids.chairA],
     });
     let map = await saved();

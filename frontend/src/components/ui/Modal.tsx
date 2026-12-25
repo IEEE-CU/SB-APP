@@ -10,6 +10,9 @@ interface ModalProps {
   children: ReactNode;
 }
 
+// open dialogs, the one on top last: Escape belongs to that one only
+const stack: symbol[] = [];
+
 export default function Modal({
   isOpen,
   onClose,
@@ -19,9 +22,22 @@ export default function Modal({
 }: ModalProps) {
   const overlayRef = useRef<HTMLDivElement>(null);
 
+  const id = useRef(Symbol("modal"));
+
+  // its own effect: a new onClose must not move this dialog to the top
+  useEffect(() => {
+    if (!isOpen) return;
+    const own = id.current;
+    stack.push(own);
+    return () => {
+      stack.splice(stack.indexOf(own), 1);
+    };
+  }, [isOpen]);
+
   useEffect(() => {
     const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && stack[stack.length - 1] === id.current)
+        onClose();
     };
     if (isOpen) document.addEventListener("keydown", handleEscape);
     return () => document.removeEventListener("keydown", handleEscape);

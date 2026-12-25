@@ -275,6 +275,30 @@ async function createStatus(user, body) {
   });
 }
 
+/**
+ * Managing a unit's statuses must not finish, cancel or reopen someone's private task, so
+ * private tasks leave for another status that means what `from` meant.
+ */
+async function keepPrivate(tx, from) {
+  const where = { statusId: from.id, isPrivate: true };
+  if (!(await tx.task.count({ where }))) return;
+  const same = await tx.taskStatusDef.findFirst({
+    where: {
+      societyId: from.societyId,
+      category: from.category,
+      id: { not: from.id },
+    },
+    orderBy: STATUS_ORDER,
+  });
+  if (!same)
+    throw fail(
+      from.category === "cancelled"
+        ? "Add another Cancelled status first: private tasks use this one"
+        : "A unit needs at least one open and one done status",
+    );
+  await tx.task.updateMany({ where, data: { statusId: same.id } });
+}
+
 /** Sets completedAt to match a column's category after it changes. */
 async function restamp(tx, statusId, category) {
   if (category === "done")
@@ -303,14 +327,20 @@ async function updateStatus(user, statusId, body) {
     throw fail("position must be a whole number");
 
   return inUnit(status.societyId, async (tx) => {
+    // Read again under the lock: another change may have landed since the permission check.
+    const current = await tx.taskStatusDef.findUnique({
+      where: { id: status.id },
+    });
+    if (!current) throw shared.notFound("Status");
     if (data.name)
       await refuseSameName(tx, status.societyId, data.name, status.id);
     const updated = await tx.taskStatusDef.update({
       where: { id: status.id },
       data,
     });
-    if (data.category && data.category !== status.category) {
+    if (data.category && data.category !== current.category) {
       await keepBothEnds(tx, status.societyId);
+      await keepPrivate(tx, current);
       await restamp(tx, status.id, data.category);
     }
     if (move !== null) {
@@ -350,6 +380,11 @@ async function removeStatus(user, statusId, query) {
         target.id === status.id
       )
         throw fail("moveTo must be another status of this unit");
+      if (target.category !== status.category)
+        await keepPrivate(
+          tx,
+          await tx.taskStatusDef.findUnique({ where: { id: status.id } }),
+        );
       await restamp(tx, status.id, target.category);
       await tx.task.updateMany({
         where: { statusId: status.id },

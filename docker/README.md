@@ -74,3 +74,11 @@ PG_DOCKER_CONTAINER=sb-app-dev-postgres-1 npm run backup
 ## Production compose and migrations
 
 `docker-compose.prod.yml` runs a one-shot `migrate` service (the `migrate` stage of `backend/Dockerfile`, which keeps the Prisma CLI) that applies pending migrations and exits. The backend waits for it to finish successfully, so a failed migration stops the deploy instead of starting the app on an old schema. Migrations only; the database is not seeded.
+
+## Upgrades that cannot be undone
+
+Migrations only go forward. `20261226090000_task_system` moves boards and personal tasks into the new task tables and drops the old ones.
+
+1. Before deploying it, take a backup (`npm run backup`, or the latest dump from the `backup` service) and check the file is there.
+2. To go back: stop the app, restore that dump, then start the previous release. Everything written after the dump is lost.
+3. Once people have used the new release, fix problems with a new migration instead of restoring.

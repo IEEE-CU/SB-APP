@@ -4,6 +4,16 @@
 export const dayOf = (due: string | null | undefined): string =>
   due ? due.slice(0, 10) : "";
 
+/** "Mar 1, 2026" for a due date, the same day in every time zone. */
+export function formatDay(due: string): string {
+  const [y, m, d] = dayOf(due).split("-").map(Number);
+  return new Date(y!, m! - 1, d!).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
 export function localDay(date: Date = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;

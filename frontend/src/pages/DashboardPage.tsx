@@ -25,6 +25,7 @@ import {
   useReportList,
   useUpcomingEvents,
 } from "@/queries/lists";
+import { switchToUnit } from "@/pages/tasks/taskUi";
 import { useMyTasks } from "@/queries/work";
 import type { TaskCard } from "@/services/tasks";
 import type { Project } from "@/types/models";
@@ -294,7 +295,11 @@ export default function DashboardPage() {
                 <button
                   key={task.id}
                   type="button"
-                  onClick={() => navigate(`/my-work?task=${task.id}`)}
+                  onClick={async () => {
+                    // the task is read under the unit it belongs to
+                    if (!task.isPrivate) await switchToUnit(task.societyId);
+                    navigate(`/my-work?task=${task.id}`);
+                  }}
                   className="w-full flex items-center justify-between gap-3 px-3 py-2.5 text-left hover:bg-surface-hover"
                 >
                   <div className="min-w-0 flex-1">

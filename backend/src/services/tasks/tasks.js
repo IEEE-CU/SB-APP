@@ -91,12 +91,20 @@ async function myTasks(user) {
     assignees: { some: { userId } },
     ...(units.all ? {} : { societyId: { in: units.ids } }),
   };
-  return page({
+  const mine = await page({
     AND: [
       { status: { category: "open" } },
       { OR: [{ isPrivate: true, createdById: userId }, assigned] },
     ],
   });
+  // So each row can be ticked or moved, whichever unit it is in.
+  const statuses = await prisma.taskStatusDef.findMany({
+    where: {
+      societyId: { in: [...new Set(mine.data.map((t) => t.societyId))] },
+    },
+    orderBy: [{ position: "asc" }, { name: "asc" }, { id: "asc" }],
+  });
+  return { ...mine, statuses };
 }
 
 /** The unit a new task goes into (the policy personal tasks always had). */
@@ -266,9 +274,18 @@ async function placeBefore(tx, task, statusId, beforeId) {
 
 async function createTask(user, body, io) {
   const ctx = await contextFor(user);
-  const isPrivate = has(body, "isPrivate")
-    ? input.bool(body.isPrivate, "isPrivate")
-    : false;
+  // Sharing is always asked for. A subtask that says nothing is as visible as its parent.
+  let isPrivate = true;
+  if (has(body, "isPrivate"))
+    isPrivate = input.bool(body.isPrivate, "isPrivate");
+  else if (has(body, "parentId") && body.parentId) {
+    const parent = await shared.loadTask(
+      prisma,
+      ctx,
+      input.id(body.parentId, "parentId"),
+    );
+    isPrivate = parent.isPrivate;
+  }
   const societyId = isPrivate
     ? await privateUnit(ctx, body.societyId)
     : await sharedUnit(ctx, body.societyId);
@@ -555,7 +572,10 @@ async function updateTask(user, taskId, body, io) {
   return shared.taskToApi(row);
 }
 
-/** Deletes a task with its subtasks, then the files they held. */
+/**
+ * Deletes a task with its subtasks, then the files they held. A subtask the caller could not
+ * delete on its own stays, as a task of its own.
+ */
 async function deleteTask(user, taskId) {
   const ctx = await contextFor(user);
   const blobs = await shared.withTask(
@@ -563,6 +583,23 @@ async function deleteTask(user, taskId) {
     taskId,
     "delete",
     async (tx, task) => {
+      const subtasks = await tx.task.findMany({
+        where: { parentId: task.id },
+        include: { assignees: true },
+      });
+      const kept = subtasks
+        .filter((child) => !abilities(ctx, child).delete)
+        .map((child) => child.id);
+      if (kept.length) {
+        await tx.task.updateMany({
+          where: { id: { in: kept } },
+          data: { parentId: null },
+        });
+        for (const id of kept)
+          await shared.record(tx, ctx, id, [
+            `deleted its parent task "${task.title}"`,
+          ]);
+      }
       const files = await tx.taskAttachment.findMany({
         where: {
           OR: [{ taskId: task.id }, { task: { parentId: task.id } }],

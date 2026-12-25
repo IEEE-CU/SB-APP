@@ -2,12 +2,12 @@ import { useRef } from "react";
 import { Lock, MessageSquare, Paperclip, CheckSquare } from "lucide-react";
 import toast from "react-hot-toast";
 import { Badge } from "@/components/ui";
-import { extractServerError, formatDate } from "@/lib/format";
+import { extractServerError } from "@/lib/format";
 import { useWrite } from "@/queries/useWrite";
 import { useAuthStore } from "@/store/authStore";
 import { useSocietyStore } from "@/store/societyStore";
 import type { Priority, TaskCard, TaskMeta } from "@/services/tasks";
-import { dayOf, isOverdue } from "./taskDates";
+import { formatDay, isOverdue } from "./taskDates";
 
 export const PRIORITIES: Priority[] = ["LOW", "MEDIUM", "HIGH", "URGENT"];
 const PRIORITY_VARIANT = {
@@ -146,7 +146,7 @@ export function TaskFacts({
       {task.dueDate && (
         <span className={isOverdue(task) ? "text-red-600 font-medium" : ""}>
           {isOverdue(task) ? "Overdue " : "Due "}
-          {formatDate(dayOf(task.dueDate))}
+          {formatDay(task.dueDate)}
         </span>
       )}
       {task.blocked && task.status.category === "open" && (

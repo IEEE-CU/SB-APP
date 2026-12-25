@@ -49,6 +49,7 @@ const make = async (who, fields = {}) =>
       call(who, "POST", "", {
         title: unique("task"),
         societyId: A,
+        isPrivate: false,
         ...fields,
       }),
     )
@@ -914,5 +915,94 @@ describe("protected fields", () => {
     assert.equal(after.title, "kept");
     assert.deepEqual(protectedOf(after), protectedOf(before));
     assert.equal((await target.api("/health")).status, 200);
+  });
+});
+
+describe("what one person does never reaches into another's work", () => {
+  const post = async (who, body) =>
+    (await expect(201, call(who, "POST", "", { societyId: A, ...body }))).data;
+  const column = async (who, societyId, category) =>
+    (
+      await expect(
+        201,
+        call(who, "POST", "/statuses", {
+          societyId,
+          name: unique("col").slice(-30),
+          category,
+        }),
+      )
+    ).data;
+
+  test("sharing is asked for; a subtask follows its parent", async () => {
+    const quiet = await post("chairA", { title: unique("quiet") });
+    assert.equal(quiet.isPrivate, true);
+    const open = await make("chairA");
+    const child = await post("chairA", {
+      title: unique("child"),
+      parentId: open.id,
+    });
+    assert.equal(child.isPrivate, false);
+    const under = await post("chairA", {
+      title: unique("under"),
+      parentId: quiet.id,
+    });
+    assert.equal(under.isPrivate, true);
+  });
+
+  test("deleting a parent keeps the subtasks the caller may not delete", async () => {
+    const parent = await make("memberA");
+    const theirs = await make("chairA", { parentId: parent.id });
+    const own = await make("memberA", { parentId: parent.id });
+    await expect(200, call("memberA", "DELETE", `/${parent.id}`));
+    await expect(404, call("chairA", "GET", `/${own.id}`));
+    assert.equal((await read("chairA", theirs.id)).parent, null);
+  });
+
+  test("changing or removing a status does not finish a private task", async () => {
+    for (const how of ["recategorise", "delete"]) {
+      const status = await column("chairA", A, "open");
+      const secret = await post("memberA", {
+        title: unique("secret"),
+        statusId: status.id,
+      });
+      const done = await statusNamed(A, "Done");
+      await expect(
+        200,
+        how === "delete"
+          ? call("chairA", "DELETE", `/statuses/${status.id}?moveTo=${done.id}`)
+          : call("chairA", "PATCH", `/statuses/${status.id}`, {
+              category: "done",
+            }),
+      );
+      const after = await read("memberA", secret.id);
+      assert.equal(after.completedAt, null, how);
+      assert.equal(after.status.category, "open", how);
+      assert.notEqual(after.statusId, status.id, how);
+    }
+  });
+
+  test("the only status of its kind holding a private task stays as it is", async () => {
+    const only = (await statusesOf(B)).filter(
+      (s) => s.category === "cancelled",
+    );
+    assert.equal(only.length, 1);
+    await expect(
+      201,
+      call("chairB", "POST", "", {
+        title: unique("secret"),
+        statusId: only[0].id,
+      }),
+    );
+    await expect(
+      400,
+      call("chairB", "PATCH", `/statuses/${only[0].id}`, { category: "open" }),
+    );
+  });
+
+  test("my work brings the statuses its tasks can be moved between", async () => {
+    const mine = await post("memberA", { title: unique("mine") });
+    const body = await expect(200, call("memberA", "GET", "/my"));
+    const own = body.statuses.filter((s) => s.societyId === mine.societyId);
+    assert.ok(own.some((s) => s.category === "done"));
   });
 });

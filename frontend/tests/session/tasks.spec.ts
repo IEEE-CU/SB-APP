@@ -36,6 +36,7 @@ async function open(browser: Browser, email: string) {
 async function createTask(token: string, body: Record<string, unknown>) {
   const res = await api("POST", "/tasks", token, {
     societyId: unitA(),
+    isPrivate: false,
     ...body,
   });
   expect(res.status, res.text).toBe(201);

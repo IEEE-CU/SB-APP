@@ -45,7 +45,9 @@ export default function NewTaskModal({
 
   const shared = !onlyMe && !!societyId;
   const unitMeta = useTaskMeta(societyId || undefined, shared);
-  const lists = meta.lists.filter((l) => l.societyId === societyId);
+  const lists = (unitMeta.data?.lists ?? []).filter(
+    (l) => l.societyId === societyId,
+  );
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -13,7 +13,7 @@ Effort: S = hours, M = about a day, L = several days. "Have" means some code exi
 | Notification inbox                            | Mentions on tasks only                    | Inbox, live bell and reminders work | M      |
 | My Work                                       | Everything due for me, across my units    | Built                               | S      |
 | List, board, calendar views of the same tasks | One task model, three views               | Built                               | M      |
-| Custom statuses per list                      | Planned > Approval > Running > Report due | Built                               | S      |
+| Custom statuses per unit                      | Planned > Approval > Running > Report due | Built                               | S      |
 | Task comments, attachments, activity          | On every task                             | Built                               | M      |
 | Subtasks and checklists                       | Event checklists                          | Built                               | S      |
 

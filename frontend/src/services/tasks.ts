@@ -119,6 +119,8 @@ export interface TaskPage {
   data: TaskCard[];
   total: number;
   truncated: boolean;
+  /** Only on My Work: the statuses of every unit represented in it. */
+  statuses?: TaskStatus[];
 }
 
 export interface TaskFilter {

@@ -188,15 +188,14 @@ export default function SetupModal({
                 aria-label={`Meaning of ${s.name}`}
                 value={s.category}
                 disabled={busy}
-                onChange={(e) =>
+                onChange={(e) => {
+                  // read now: React puts the old value back before the write runs
+                  const chosen = e.currentTarget.value;
                   void run(
-                    () =>
-                      taskService.updateStatus(s.id, {
-                        category: e.target.value,
-                      }),
+                    () => taskService.updateStatus(s.id, { category: chosen }),
                     "Failed to change the status",
-                  )
-                }
+                  );
+                }}
                 className="w-28"
               >
                 {Object.entries(CATEGORY_NAMES).map(([value, name]) => (

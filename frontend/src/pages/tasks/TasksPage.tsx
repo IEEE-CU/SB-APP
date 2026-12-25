@@ -66,9 +66,20 @@ export default function TasksPage() {
   const q = params.get("q") ?? "";
   // What is typed shows at once; the address, and so the request, follows a moment later.
   const [typed, setTyped] = useState(q);
+  // the last search this box and the address agreed on
+  const agreed = useRef(q);
   useEffect(() => {
-    if (typed === q) return;
-    const timer = setTimeout(() => change({ q: typed }), 300);
+    // the address moved on its own (a link, Back): the box follows it
+    if (q === agreed.current) return;
+    agreed.current = q;
+    setTyped(q);
+  }, [q]);
+  useEffect(() => {
+    if (typed === agreed.current) return;
+    const timer = setTimeout(() => {
+      agreed.current = typed;
+      change({ q: typed });
+    }, 300);
     return () => clearTimeout(timer);
   });
 
@@ -90,13 +101,17 @@ export default function TasksPage() {
   const error = [metaQuery, tasksQuery].find(showsLoadError)?.error;
 
   const { run } = useTaskAction();
-  const move = async (task: TaskCard, statusId: string, beforeId?: string) => {
+  const move = async (
+    task: TaskCard,
+    statusId: string,
+    beforeId?: string | null,
+  ) => {
     if (!task.isPrivate) await switchToUnit(task.societyId);
     await run(
       () =>
         taskService.update(task.id, {
           statusId,
-          ...(beforeId && { beforeId }),
+          ...(beforeId !== undefined && { beforeId }),
         }),
       "Failed to move the task",
     );
@@ -124,7 +139,7 @@ export default function TasksPage() {
     showUnit: !unitId,
     onOpen: (task: TaskCard) =>
       void open(task.id, task.isPrivate ? undefined : task.societyId),
-    onMove: (task: TaskCard, statusId: string, beforeId?: string) =>
+    onMove: (task: TaskCard, statusId: string, beforeId?: string | null) =>
       void move(task, statusId, beforeId),
   };
 

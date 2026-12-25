@@ -12,15 +12,11 @@ import {
   Select,
 } from "@/components/ui";
 import { Textarea } from "@/components/ui/Input";
-import {
-  classifyLoadError,
-  extractServerError,
-  formatDate,
-} from "@/lib/format";
+import { classifyLoadError, extractServerError } from "@/lib/format";
 import { useTask, useTaskList, useTaskMeta } from "@/queries/work";
 import { taskService, type Priority, type TaskDetail } from "@/services/tasks";
 import { PeoplePicker } from "./PeoplePicker";
-import { dayOf } from "./taskDates";
+import { dayOf, formatDay } from "./taskDates";
 import {
   PRIORITIES,
   StatusDot,
@@ -223,6 +219,7 @@ function TaskBody({
               label="Title"
               maxLength={200}
               value={title ?? task.title}
+              disabled={busy}
               onChange={(e) => setTitle(e.target.value)}
             />
             <Textarea
@@ -231,6 +228,7 @@ function TaskBody({
               rows={3}
               maxLength={20000}
               value={description ?? task.description ?? ""}
+              disabled={busy}
               onChange={(e) => setDescription(e.target.value)}
             />
             <Input
@@ -238,6 +236,7 @@ function TaskBody({
               label="Label"
               maxLength={40}
               value={label ?? task.label ?? ""}
+              disabled={busy}
               onChange={(e) => setLabel(e.target.value)}
             />
           </>
@@ -359,7 +358,7 @@ function TaskBody({
         ) : (
           <p className="text-body-sm text-ink">
             {priorityName(task.priority)} priority
-            {task.dueDate ? ` · due ${formatDate(dayOf(task.dueDate))}` : ""}
+            {task.dueDate ? ` · due ${formatDay(task.dueDate)}` : ""}
             {task.list ? ` · ${task.list.name}` : ""}
           </p>
         )}
@@ -664,7 +663,7 @@ function TaskBody({
         onClose={() => setDeleting(false)}
         onConfirm={remove}
         title="Delete task?"
-        description="Its subtasks, comments and files are deleted with it. This cannot be undone."
+        description="Its comments, files and the subtasks you may delete go with it. Other people's subtasks stay as tasks. This cannot be undone."
         confirmLabel="Delete"
       />
     </div>

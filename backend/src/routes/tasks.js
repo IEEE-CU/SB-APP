@@ -157,6 +157,8 @@ router.get("/:id/attachments/:attachmentId", async (req, res, next) => {
     res.set("Cache-Control", "private, no-store");
     if (length !== undefined) res.set("Content-Length", String(length));
     stream.on("error", next);
+    // pipe() leaves the source open when the client gives up part way.
+    res.on("close", () => stream.destroy());
     stream.pipe(res);
   } catch (error) {
     respondOrNext(res, next, error);
