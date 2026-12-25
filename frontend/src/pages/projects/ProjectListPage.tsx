@@ -1,10 +1,9 @@
-import { useCallback, useState, useMemo } from "react";
 import { useProjectList } from "@/queries/lists";
 import { projectService } from "@/services/projects";
 import { usePrefetchDetail } from "@/queries/useSeed";
 import { listView } from "@/queries/listView";
 import { useNavigate } from "react-router-dom";
-import { AlertCircle, FolderKanban, Plus } from "lucide-react";
+import { FolderKanban, Plus } from "lucide-react";
 import {
   Badge,
   Button,
@@ -14,6 +13,8 @@ import {
   Pagination,
   SearchInput,
 } from "@/components/ui";
+import { fieldText, useListTable } from "@/hooks/useListTable";
+import ListError from "@/components/ui/ListError";
 import type { Column } from "@/components/ui/DataTable";
 import PermissionGate from "@/components/PermissionGate";
 import { usePagination } from "@/hooks/usePagination";
@@ -21,41 +22,22 @@ import { slugify } from "@/utils/slug";
 import { formatDate, formatStatus, statusBadgeVariant } from "@/lib/format";
 import type { Project } from "@/types/models";
 
-export default function ProjectListPage() {
-  const [searchQuery, setSearchQuery] = useState("");
-  const [sortKey, setSortKey] = useState<string>("startDate");
-  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
+function sortValue(p: Project, key: string): string | number {
+  if (key === "startDate")
+    return new Date(p.startDate || p.createdAt || 0).getTime();
+  if (key === "amountSanctioned") return Number(p.amountSanctioned || 0);
+  return fieldText(p, key);
+}
 
+const matches = (p: Project, q: string) =>
+  p.title.toLowerCase().includes(q) ||
+  (p.description || "").toLowerCase().includes(q) ||
+  (p.sanctioningBody || "").toLowerCase().includes(q) ||
+  (p.category || "").toLowerCase().includes(q);
+
+export default function ProjectListPage() {
   const { page, limit, goToPage } = usePagination();
   const navigate = useNavigate();
-
-  const sortData = useCallback(
-    (list: Project[], key: string, dir: "asc" | "desc") => {
-      return [...list].sort((a, b) => {
-        let valA: string | number = "";
-        let valB: string | number = "";
-
-        if (key === "startDate") {
-          valA = new Date(a.startDate || a.createdAt || 0).getTime();
-          valB = new Date(b.startDate || b.createdAt || 0).getTime();
-        } else if (key === "amountSanctioned") {
-          valA = Number(a.amountSanctioned || 0);
-          valB = Number(b.amountSanctioned || 0);
-        } else {
-          valA = String((a as unknown as Record<string, unknown>)[key] ?? "");
-          valB = String((b as unknown as Record<string, unknown>)[key] ?? "");
-        }
-
-        if (typeof valA === "string" && typeof valB === "string") {
-          return dir === "asc"
-            ? valA.localeCompare(valB)
-            : valB.localeCompare(valA);
-        }
-        return dir === "asc" ? (valA > valB ? 1 : -1) : valA < valB ? 1 : -1;
-      });
-    },
-    [],
-  );
 
   const listQuery = useProjectList(page, limit);
   const warm = usePrefetchDetail("projects", (id, signal) =>
@@ -70,28 +52,19 @@ export default function ProjectListPage() {
     reload,
   } = listView(listQuery, page, limit, "Failed to load projects.");
 
-  const data = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const filtered = q
-      ? allData.filter(
-          (p) =>
-            p.title.toLowerCase().includes(q) ||
-            (p.description || "").toLowerCase().includes(q) ||
-            (p.sanctioningBody || "").toLowerCase().includes(q) ||
-            (p.category || "").toLowerCase().includes(q),
-        )
-      : allData;
-    return sortData(filtered, sortKey, sortDirection);
-  }, [allData, searchQuery, sortKey, sortDirection, sortData]);
-
-  const handleSort = (key: string) => {
-    if (sortKey === key) {
-      setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"));
-    } else {
-      setSortKey(key);
-      setSortDirection("asc");
-    }
-  };
+  const {
+    data,
+    searchQuery,
+    setSearchQuery,
+    sortKey,
+    sortDirection,
+    handleSort,
+  } = useListTable(allData, {
+    initialKey: "startDate",
+    initialDirection: "desc",
+    sortValue,
+    matches,
+  });
 
   const columns: Column[] = [
     {
@@ -182,15 +155,7 @@ export default function ProjectListPage() {
       />
 
       {error ? (
-        <div className="border border-hairline rounded-md bg-surface p-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-body-sm text-red-600">
-            <AlertCircle size={15} />
-            <span>{error}</span>
-          </div>
-          <Button variant="secondary" size="sm" onClick={reload}>
-            Retry
-          </Button>
-        </div>
+        <ListError message={error} onRetry={reload} />
       ) : (
         <DataTable
           columns={columns}

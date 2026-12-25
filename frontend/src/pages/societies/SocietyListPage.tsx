@@ -1,11 +1,10 @@
-import { useCallback, useRef, useState, useEffect, useMemo } from "react";
+import { useRef, useState, useEffect } from "react";
 import { useSocietyList } from "@/queries/lists";
 import { useWrite } from "@/queries/useWrite";
 import { societyService } from "@/services/societies";
 import { listView } from "@/queries/listView";
 import { useNavigate } from "react-router-dom";
 import {
-  AlertCircle,
   Archive,
   Building2,
   MoreHorizontal,
@@ -23,6 +22,8 @@ import {
   SearchInput,
 } from "@/components/ui";
 import Portal from "@/components/ui/Portal";
+import { fieldText, useListTable } from "@/hooks/useListTable";
+import ListError from "@/components/ui/ListError";
 import type { Column } from "@/components/ui/DataTable";
 import PermissionGate from "@/components/PermissionGate";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -55,10 +56,18 @@ function getShortName(name: string): string {
   return acronym || stripped.substring(0, 3).toUpperCase();
 }
 
+function sortValue(s: Society, key: string): string | number {
+  if (key === "members") return getMemberCount(s);
+  if (key === "createdAt") return new Date(s.createdAt || 0).getTime();
+  return fieldText(s, key);
+}
+
+const matches = (s: Society, q: string) =>
+  s.name.toLowerCase().includes(q) ||
+  (s.shortName || "").toLowerCase().includes(q) ||
+  (s.description || "").toLowerCase().includes(q);
+
 export default function SocietyListPage() {
-  const [searchQuery, setSearchQuery] = useState("");
-  const [sortKey, setSortKey] = useState<string>("name");
-  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [openMenu, setOpenMenu] = useState<{
     id: string;
@@ -92,34 +101,6 @@ export default function SocietyListPage() {
   const navigate = useNavigate();
   const { isSuperAdmin } = usePermissions();
 
-  const sortData = useCallback(
-    (list: Society[], key: string, dir: "asc" | "desc") => {
-      return [...list].sort((a, b) => {
-        let valA: string | number = "";
-        let valB: string | number = "";
-
-        if (key === "members") {
-          valA = getMemberCount(a);
-          valB = getMemberCount(b);
-        } else if (key === "createdAt") {
-          valA = new Date(a.createdAt || 0).getTime();
-          valB = new Date(b.createdAt || 0).getTime();
-        } else {
-          valA = String((a as unknown as Record<string, unknown>)[key] ?? "");
-          valB = String((b as unknown as Record<string, unknown>)[key] ?? "");
-        }
-
-        if (typeof valA === "string" && typeof valB === "string") {
-          return dir === "asc"
-            ? valA.localeCompare(valB)
-            : valB.localeCompare(valA);
-        }
-        return dir === "asc" ? (valA > valB ? 1 : -1) : valA < valB ? 1 : -1;
-      });
-    },
-    [],
-  );
-
   const listQuery = useSocietyList(page, limit, isSuperAdmin);
   const {
     rows: allData,
@@ -130,27 +111,19 @@ export default function SocietyListPage() {
     reload,
   } = listView(listQuery, page, limit, "Failed to load societies.");
 
-  const data = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const filtered = q
-      ? allData.filter(
-          (s) =>
-            s.name.toLowerCase().includes(q) ||
-            (s.shortName || "").toLowerCase().includes(q) ||
-            (s.description || "").toLowerCase().includes(q),
-        )
-      : allData;
-    return sortData(filtered, sortKey, sortDirection);
-  }, [allData, searchQuery, sortKey, sortDirection, sortData]);
-
-  const handleSort = (key: string) => {
-    if (sortKey === key) {
-      setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"));
-    } else {
-      setSortKey(key);
-      setSortDirection("asc");
-    }
-  };
+  const {
+    data,
+    searchQuery,
+    setSearchQuery,
+    sortKey,
+    sortDirection,
+    handleSort,
+  } = useListTable(allData, {
+    initialKey: "name",
+    initialDirection: "asc",
+    sortValue,
+    matches,
+  });
 
   const toggleActive = useWrite(
     "societies",
@@ -319,15 +292,7 @@ export default function SocietyListPage() {
       />
 
       {error ? (
-        <div className="border border-hairline rounded-md bg-surface p-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-body-sm text-red-600">
-            <AlertCircle size={15} />
-            <span>{error}</span>
-          </div>
-          <Button variant="secondary" size="sm" onClick={reload}>
-            Retry
-          </Button>
-        </div>
+        <ListError message={error} onRetry={reload} />
       ) : (
         <DataTable
           columns={columns}
