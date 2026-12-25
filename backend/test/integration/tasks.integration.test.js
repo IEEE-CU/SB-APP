@@ -491,6 +491,22 @@ describe("lists and statuses", () => {
     );
   });
 
+  test("list names are unique in a unit, whatever the case", async () => {
+    const name = unique("list");
+    const post = (who, societyId, n) =>
+      call(who, "POST", "/lists", { societyId, name: n });
+    await expect(201, post("chairA", A, name));
+    await expect(409, post("chairA", A, name.toUpperCase()));
+    const other = (await expect(201, post("chairA", A, unique("list")))).data;
+    await expect(409, call("chairA", "PATCH", `/lists/${other.id}`, { name }));
+    // Saving a list under its own name is not a clash.
+    await expect(
+      200,
+      call("chairA", "PATCH", `/lists/${other.id}`, { name: other.name }),
+    );
+    await expect(201, post("chairB", B, name));
+  });
+
   test("removing a list keeps its tasks", async () => {
     const list = (
       await expect(

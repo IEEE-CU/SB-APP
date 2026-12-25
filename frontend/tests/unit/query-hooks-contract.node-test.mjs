@@ -142,7 +142,9 @@ function isWriteCall(node) {
 
 // useTaskAction().run(fn) hands fn to a useWrite("tasks") (checked below), so a write inside it
 // counts, but only where run really comes from that hook.
-const TASK_RUN = /const \{[^}]*\brun\b[^}]*\} = useTaskAction\(\)/;
+const TASK_RUNS = ["run", "runOnce"];
+const taskRun = (name) =>
+  new RegExp(`const \\{[^}]*\\b${name}\\b[^}]*\\} = useTaskAction\\(\\)`);
 
 /** Writes found in a file, with whether each one sits inside a callback given to useWrite. */
 function findWrites(source, fileName) {
@@ -154,7 +156,10 @@ function findWrites(source, fileName) {
     ts.ScriptKind.TSX,
   );
   const found = [];
-  const wrappers = ["useWrite", ...(TASK_RUN.test(source) ? ["run"] : [])];
+  const wrappers = [
+    "useWrite",
+    ...TASK_RUNS.filter((name) => taskRun(name).test(source)),
+  ];
   const visit = (node) => {
     if (ts.isCallExpression(node)) {
       const name = isWriteCall(node);
@@ -225,6 +230,12 @@ test("run counts as a write wrapper only when it comes from useTaskAction", () =
     [true],
   );
   assert.deepEqual(inside(`function A() { ${call} }`), [false]);
+  assert.deepEqual(
+    inside(
+      `function A() { const { runOnce } = useTaskAction(); runOnce(() => taskService.create(d)); }`,
+    ),
+    [true],
+  );
 });
 
 test("no page or component writes to a cached resource outside useWrite", () => {

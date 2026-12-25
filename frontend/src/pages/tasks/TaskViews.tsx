@@ -22,7 +22,7 @@ export function toggledStatus(task: TaskCard, meta: TaskMeta | undefined) {
 }
 
 const titleClass = (task: TaskCard) =>
-  `text-body-sm font-medium text-left break-words hover:underline ${
+  `text-body-sm font-medium text-left [overflow-wrap:anywhere] hover:underline ${
     task.status.category === "open" ? "text-ink" : "line-through text-ink-muted"
   }`;
 

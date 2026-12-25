@@ -166,6 +166,7 @@ async function createList(user, body) {
     });
     if (found._count >= MAX_LISTS)
       throw fail(`A unit can have at most ${MAX_LISTS} lists`);
+    await refuseSameName(tx, societyId, name, null, "taskList", "list");
     return tx.taskList.create({
       data: {
         societyId,
@@ -191,12 +192,21 @@ async function updateList(user, listId, body) {
   const data = {};
   if (has(body, "name"))
     data.name = input.text(body.name, "name", 80, { required: true });
-  return inUnit(list.societyId, async (tx) =>
-    tx.taskList.update({
+  return inUnit(list.societyId, async (tx) => {
+    if (data.name)
+      await refuseSameName(
+        tx,
+        list.societyId,
+        data.name,
+        list.id,
+        "taskList",
+        "list",
+      );
+    return tx.taskList.update({
       where: { id: list.id },
       data: { ...data, ...(await linkOf(tx, list.societyId, body)) },
-    }),
-  );
+    });
+  });
 }
 
 /** The list goes; its tasks stay, in no list. */
@@ -208,8 +218,15 @@ async function removeList(user, listId) {
   );
 }
 
-async function refuseSameName(tx, societyId, name, exceptId) {
-  const clash = await tx.taskStatusDef.findFirst({
+async function refuseSameName(
+  tx,
+  societyId,
+  name,
+  exceptId,
+  model = "taskStatusDef",
+  what = "status",
+) {
+  const clash = await tx[model].findFirst({
     where: {
       societyId,
       name: { equals: name, mode: "insensitive" },
@@ -217,7 +234,7 @@ async function refuseSameName(tx, societyId, name, exceptId) {
     },
     select: { id: true },
   });
-  if (clash) throw new ServiceError(409, "A status with that name exists");
+  if (clash) throw new ServiceError(409, `A ${what} with that name exists`);
 }
 
 /** A unit always keeps somewhere to start work and somewhere to finish it. */

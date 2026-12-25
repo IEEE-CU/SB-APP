@@ -384,13 +384,11 @@ describe("authorized callers import into their own society (positive controls)",
     assert.equal(tasks.length, 2);
     for (const task of tasks) {
       assert.equal(String(task.societyId), societies.A.id);
-      assert.equal(String(task.userId), users.chairA.id);
+      assert.equal(task.createdById, users.chairA.id);
+      assert.equal(task.isPrivate, true);
     }
     assert.deepEqual(tasks.map((t) => t.priority).sort(), ["HIGH", "MEDIUM"]);
-    assert.deepEqual(tasks.map((t) => t.status).sort(), [
-      "COMPLETED",
-      "NOT_STARTED",
-    ]);
+    assert.equal(tasks.filter((t) => t.completedAt).length, 1);
   });
 
   test("Todoist: a member holding community_hub:create can import into their own society", async () => {
@@ -405,7 +403,7 @@ describe("authorized callers import into their own society (positive controls)",
 
     assert.equal(res.status, 200, res.text.slice(0, 200));
     const [task] = await tasksTitled(title);
-    assert.equal(String(task.userId), users.memberA.id);
+    assert.equal(task.createdById, users.memberA.id);
     assert.equal(String(task.societyId), societies.A.id);
   });
 
@@ -447,7 +445,7 @@ describe("authorized callers import into their own society (positive controls)",
     assert.equal(slack.status, 200, slack.text.slice(0, 200));
     const [task] = await tasksTitled(title);
     assert.equal(String(task.societyId), societies.B.id);
-    assert.equal(String(task.userId), users.admin.id);
+    assert.equal(task.createdById, users.admin.id);
     assert.equal(
       (await channelsNamed(name))[0].societyId.toString(),
       societies.B.id,

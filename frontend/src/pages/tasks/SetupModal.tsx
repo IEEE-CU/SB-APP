@@ -28,7 +28,7 @@ export default function SetupModal({
   onClose: () => void;
 }) {
   const meta = useTaskMeta(unit.id).data;
-  const { run, busy } = useTaskAction();
+  const { run, runOnce, busy } = useTaskAction();
   const statuses = (meta?.statuses ?? []).filter(
     (s) => s.societyId === unit.id,
   );
@@ -99,7 +99,7 @@ export default function SetupModal({
               e.preventDefault();
               if (!listName.trim()) return;
               const [kind, id] = link.split(":");
-              const ok = await run(
+              const ok = await runOnce(
                 () =>
                   taskService.addList({
                     societyId: unit.id,
@@ -243,7 +243,7 @@ export default function SetupModal({
             onSubmit={async (e) => {
               e.preventDefault();
               if (!statusName.trim()) return;
-              const ok = await run(
+              const ok = await runOnce(
                 () =>
                   taskService.addStatus({
                     societyId: unit.id,

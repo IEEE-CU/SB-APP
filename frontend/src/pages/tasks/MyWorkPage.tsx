@@ -24,7 +24,7 @@ export default function MyWorkPage() {
   const taskId = params.get("task");
   const mine = useMyTasks();
   const meta = useTaskMeta(undefined).data;
-  const { run, busy } = useTaskAction();
+  const { run, runOnce, busy } = useTaskAction();
   const [title, setTitle] = useState("");
   const [due, setDue] = useState("");
   const tasks = mine.data?.data ?? [];
@@ -39,7 +39,7 @@ export default function MyWorkPage() {
   const add = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
-    const ok = await run(
+    const ok = await runOnce(
       () =>
         taskService.create({ title, dueDate: due || null, isPrivate: true }),
       "Failed to add the task",

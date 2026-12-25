@@ -41,7 +41,7 @@ export default function NewTaskModal({
   const [priority, setPriority] = useState<Priority>("MEDIUM");
   const [list, setList] = useState(listId ?? "");
   const [assignees, setAssignees] = useState<string[]>([]);
-  const { run, busy } = useTaskAction();
+  const { runOnce, busy } = useTaskAction();
 
   const shared = !onlyMe && !!societyId;
   const unitMeta = useTaskMeta(societyId || undefined, shared);
@@ -49,23 +49,24 @@ export default function NewTaskModal({
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || busy) return;
-    if (shared) await switchToUnit(societyId);
-    const ok = await run(
-      () =>
-        taskService.create({
-          title,
-          description,
-          priority,
-          dueDate: dueDate || null,
-          // a private task goes to the person's own unit unless they are looking at another
-          societyId: shared ? societyId : (unitId ?? undefined),
-          isPrivate: !shared,
-          listId: shared ? list || null : null,
-          assignees: shared ? assignees : [],
-        }),
-      "Failed to create task",
-    );
+    if (!title.trim()) {
+      toast.error("A task needs a title");
+      return;
+    }
+    const ok = await runOnce(async () => {
+      if (shared) await switchToUnit(societyId);
+      await taskService.create({
+        title,
+        description,
+        priority,
+        dueDate: dueDate || null,
+        // a private task goes to the person's own unit unless they are looking at another
+        societyId: shared ? societyId : (unitId ?? undefined),
+        isPrivate: !shared,
+        listId: shared ? list || null : null,
+        assignees: shared ? assignees : [],
+      });
+    }, "Failed to create task");
     if (ok) {
       toast.success("Task created");
       onClose();

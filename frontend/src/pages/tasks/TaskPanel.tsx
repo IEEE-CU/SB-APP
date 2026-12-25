@@ -104,7 +104,7 @@ function TaskBody({
 }) {
   const client = useQueryClient();
   const meta = useTaskMeta(task.societyId).data;
-  const { run, busy } = useTaskAction();
+  const { run, runOnce, busy } = useTaskAction();
   // nothing still on screen may re-read the task that is being deleted
   const removal = useWrite(
     "tasks",
@@ -158,7 +158,7 @@ function TaskBody({
   const addSubtask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!subtask.trim()) return;
-    const ok = await run(
+    const ok = await runOnce(
       () =>
         taskService.create({
           title: subtask,
@@ -243,9 +243,11 @@ function TaskBody({
           </>
         ) : (
           <>
-            <h2 className="text-title text-ink break-words">{task.title}</h2>
+            <h2 className="text-title text-ink [overflow-wrap:anywhere]">
+              {task.title}
+            </h2>
             {task.description && (
-              <p className="text-body-sm text-ink-secondary whitespace-pre-wrap break-words">
+              <p className="text-body-sm text-ink-secondary whitespace-pre-wrap [overflow-wrap:anywhere]">
                 {task.description}
               </p>
             )}
@@ -399,7 +401,7 @@ function TaskBody({
                 }
               />
               <span
-                className={`flex-1 min-w-0 break-words text-body-sm ${i.done ? "line-through text-ink-muted" : "text-ink"}`}
+                className={`flex-1 min-w-0 [overflow-wrap:anywhere] text-body-sm ${i.done ? "line-through text-ink-muted" : "text-ink"}`}
               >
                 {i.text}
               </span>
@@ -427,7 +429,7 @@ function TaskBody({
             onSubmit={async (e) => {
               e.preventDefault();
               if (!item.trim()) return;
-              const ok = await run(
+              const ok = await runOnce(
                 () => taskService.addItem(task.id, item),
                 "Failed to add the item",
               );
@@ -460,7 +462,7 @@ function TaskBody({
                 <button
                   type="button"
                   onClick={() => onOpen(s.id)}
-                  className="text-body-sm text-ink text-left break-words hover:underline"
+                  className="text-body-sm text-ink text-left [overflow-wrap:anywhere] hover:underline"
                 >
                   {s.title}
                 </button>
@@ -541,7 +543,7 @@ function TaskBody({
               if (file.size > 10 * 1024 * 1024)
                 toast.error("Files can be at most 10 MB");
               else
-                void run(
+                void runOnce(
                   () => taskService.attach(task.id, file),
                   "Failed to attach the file",
                 );
@@ -577,7 +579,7 @@ function TaskBody({
                   </button>
                 )}
               </div>
-              <p className="text-body-sm text-ink whitespace-pre-wrap break-words">
+              <p className="text-body-sm text-ink whitespace-pre-wrap [overflow-wrap:anywhere]">
                 {c.body}
               </p>
             </li>
@@ -589,7 +591,7 @@ function TaskBody({
             onSubmit={async (e) => {
               e.preventDefault();
               if (!comment.trim()) return;
-              const ok = await run(
+              const ok = await runOnce(
                 () => taskService.addComment(task.id, comment, mentions),
                 "Failed to comment",
               );

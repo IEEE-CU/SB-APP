@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { Lock, MessageSquare, Paperclip, CheckSquare } from "lucide-react";
 import toast from "react-hot-toast";
 import { Badge } from "@/components/ui";
@@ -28,15 +29,28 @@ export const unitName = (u?: { name: string; shortName?: string | null }) =>
 /** Runs a task write, shows why it failed, and says whether it worked. */
 export function useTaskAction() {
   const write = useWrite("tasks", (fn: () => Promise<unknown>) => fn());
+  const adding = useRef(false);
+  const run = async (fn: () => Promise<unknown>, failed: string) => {
+    try {
+      await write.mutateAsync(fn);
+      return true;
+    } catch (err) {
+      toast.error(extractServerError(err, failed));
+      return false;
+    }
+  };
   return {
     busy: write.isPending,
-    run: async (fn: () => Promise<unknown>, failed: string) => {
+    run,
+    // For writes that add something: a double click must not add it twice, and the
+    // disabled button only shows up after the next render.
+    runOnce: async (fn: () => Promise<unknown>, failed: string) => {
+      if (adding.current) return false;
+      adding.current = true;
       try {
-        await write.mutateAsync(fn);
-        return true;
-      } catch (err) {
-        toast.error(extractServerError(err, failed));
-        return false;
+        return await run(fn, failed);
+      } finally {
+        adding.current = false;
       }
     },
   };
@@ -135,7 +149,9 @@ export function TaskFacts({
           {formatDate(dayOf(task.dueDate))}
         </span>
       )}
-      {task.blocked && <Badge variant="warning">Blocked</Badge>}
+      {task.blocked && task.status.category === "open" && (
+        <Badge variant="warning">Blocked</Badge>
+      )}
       {task.checklistCount + task.subtaskCount > 0 && (
         <span className="inline-flex items-center gap-1">
           <CheckSquare size={11} />
