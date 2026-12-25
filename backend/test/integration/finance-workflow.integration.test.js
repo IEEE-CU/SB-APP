@@ -1674,3 +1674,23 @@ describe("F3: creation audit and empty description", () => {
     assert.equal(after.description, before.description);
   });
 });
+
+describe("the database default", () => {
+  test("money written without a status is pending, never approved", async () => {
+    const row = await withDatabase(target, async (prisma) => {
+      const created = await prisma.transaction.create({
+        data: {
+          societyId: A,
+          type: "INCOME",
+          amount: 1,
+          category: "Default",
+          description: "no status given",
+          date: new Date("2025-01-01T00:00:00Z"),
+        },
+      });
+      await prisma.transaction.delete({ where: { id: created.id } });
+      return created;
+    });
+    assert.equal(row.approvalStatus, "PENDING");
+  });
+});

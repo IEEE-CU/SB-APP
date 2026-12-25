@@ -1,15 +1,7 @@
 import type { FormEvent, InputHTMLAttributes, ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import {
-  AlertCircle,
-  ArrowLeft,
-  FileQuestion,
-  ShieldAlert,
-} from "lucide-react";
+import { BackLink, PageStateGate } from "@/components/layout/PageStateGate";
 import Button from "./Button";
-import EmptyState from "./EmptyState";
-import LoadingSpinner from "./LoadingSpinner";
-import PageHeader from "./PageHeader";
 
 export interface CreateLayoutProps {
   variant?: "page" | "dialog";
@@ -94,81 +86,22 @@ export function CreateLayout({
   };
 
   if (variant === "page" && (loading || forbidden || notFound || error)) {
-    const backAction =
-      backTo || onBack ? (
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          onClick={() => (onBack ? onBack() : navigate(backTo!))}
-        >
-          {backLabel}
-        </Button>
-      ) : undefined;
-
     return (
-      <div className="max-w-[760px] mx-auto w-full flex flex-col gap-5">
-        {(backTo || onBack) && (
-          <button
-            type="button"
-            onClick={() => (onBack ? onBack() : navigate(backTo!))}
-            className="inline-flex items-center gap-1.5 text-body-sm text-ink-muted hover:text-ink w-fit"
-          >
-            <ArrowLeft size={15} />
-            <span>{backLabel}</span>
-          </button>
-        )}
-
-        {loading ? (
-          <div className="border border-hairline rounded-md bg-surface py-12">
-            <LoadingSpinner />
-          </div>
-        ) : forbidden ? (
-          <>
-            <PageHeader title={fallbackTitle} />
-            <EmptyState
-              icon={<ShieldAlert size={22} />}
-              title="Permission denied"
-              description={forbiddenMessage}
-              action={backAction}
-            />
-          </>
-        ) : notFound ? (
-          <>
-            <PageHeader title={fallbackTitle} />
-            <EmptyState
-              icon={<FileQuestion size={22} />}
-              title={notFoundTitle}
-              description={notFoundMessage}
-              action={backAction}
-            />
-          </>
-        ) : (
-          <>
-            <PageHeader title={fallbackTitle} />
-            <EmptyState
-              icon={<AlertCircle size={22} className="text-red-500" />}
-              title="Something went wrong"
-              description={error || "Failed to load."}
-              action={
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  {onRetry && (
-                    <Button
-                      type="button"
-                      variant="primary"
-                      size="sm"
-                      onClick={onRetry}
-                    >
-                      Retry
-                    </Button>
-                  )}
-                  {backAction}
-                </div>
-              }
-            />
-          </>
-        )}
-      </div>
+      <PageStateGate
+        widthClass="max-w-[760px]"
+        loading={loading}
+        forbidden={forbidden}
+        forbiddenMessage={forbiddenMessage}
+        notFound={notFound}
+        notFoundTitle={notFoundTitle}
+        notFoundMessage={notFoundMessage}
+        error={error}
+        onRetry={onRetry}
+        backTo={backTo}
+        backLabel={backLabel}
+        onBack={onBack}
+        fallbackTitle={fallbackTitle}
+      />
     );
   }
 
@@ -186,14 +119,7 @@ export function CreateLayout({
       {!isDialog && (backTo || onBack || contextLabel) && (
         <div className="flex items-center justify-between gap-3 mb-3">
           {backTo || onBack ? (
-            <button
-              type="button"
-              onClick={() => (onBack ? onBack() : navigate(backTo!))}
-              className="inline-flex items-center gap-1.5 text-body-sm text-ink-muted hover:text-ink w-fit"
-            >
-              <ArrowLeft size={15} />
-              <span>{backLabel}</span>
-            </button>
+            <BackLink backTo={backTo} backLabel={backLabel} onBack={onBack} />
           ) : (
             <span />
           )}

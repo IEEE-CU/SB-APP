@@ -1,119 +1,260 @@
-import { createBrowserRouter } from "react-router-dom";
+import { createElement, type ComponentType } from "react";
+import { createBrowserRouter, useLocation } from "react-router-dom";
 import Layout from "@/components/layout/Layout";
 import AuthLayout from "@/components/layout/AuthLayout";
 import ProtectedRoute from "@/components/auth/ProtectedRoute";
-import LoginPage from "@/pages/auth/LoginPage";
-import ChangePasswordPage from "@/pages/auth/ChangePasswordPage";
-import DashboardPage from "@/pages/DashboardPage";
-import ProfilePage from "@/pages/ProfilePage";
-import NotificationsPage from "@/pages/NotificationsPage";
-import SocietyListPage from "@/pages/societies/SocietyListPage";
-import SocietyDetailPage from "@/pages/societies/SocietyDetailPage";
-import SocietyFormPage from "@/pages/societies/SocietyFormPage";
-import EventListPage from "@/pages/events/EventListPage";
-import EventDetailPage from "@/pages/events/EventDetailPage";
-import EventFormPage from "@/pages/events/EventFormPage";
-import ProjectListPage from "@/pages/projects/ProjectListPage";
-import ProjectDetailPage from "@/pages/projects/ProjectDetailPage";
-import ProjectFormPage from "@/pages/projects/ProjectFormPage";
-import ReportListPage from "@/pages/reports/ReportListPage";
-import ReportDetailPage from "@/pages/reports/ReportDetailPage";
-import ReportFormPage from "@/pages/reports/ReportFormPage";
-import AiAuditPage from "@/pages/reports/AiAuditPage";
-import AnnouncementListPage from "@/pages/announcements/AnnouncementListPage";
-import AnnouncementDetailPage from "@/pages/announcements/AnnouncementDetailPage";
-import AnnouncementFormPage from "@/pages/announcements/AnnouncementFormPage";
-import CommunityPage from "@/pages/community/CommunityPage";
-import CalendarPage from "@/pages/calendar/CalendarPage";
-import OpportunitiesPage from "@/pages/opportunities/OpportunitiesPage";
-import ChannelDetailPage from "@/pages/channels/ChannelDetailPage";
-import BoardsPage from "@/pages/boards/BoardsPage";
-import BoardDetailPage from "@/pages/boards/BoardDetailPage";
-import RoadmapPage from "@/pages/roadmap/RoadmapPage";
-import FinancePage from "@/pages/finance/FinancePage";
-import NotesPage from "@/pages/notes/NotesPage";
-import TasksPage from "@/pages/tasks/TasksPage";
-import UserManagementPage from "@/pages/admin/UserManagementPage";
-import UserDetailPage from "@/pages/admin/UserDetailPage";
-import RolePermissionsPage from "@/pages/admin/RolePermissionsPage";
-import AuditLogPage from "@/pages/admin/AuditLogPage";
-import OfficersPage from "@/pages/officers/OfficersPage";
-import LandingPage from "@/pages/LandingPage";
 import NotFoundPage from "@/pages/NotFoundPage";
+import { PageLoading, PageLoadError } from "@/components/layout/RouteFallbacks";
+
+// Each page is downloaded when it is first opened, not with the first visit.
+const page = (load: () => Promise<{ default: ComponentType }>) => async () => ({
+  Component: (await load()).default,
+});
+
+// A form page serves both "new" and "edit". Keying it by the address starts a fresh
+// form on every move, so one record's values are not carried into another.
+const formPage =
+  (load: () => Promise<{ default: ComponentType }>) => async () => {
+    const Form = (await load()).default;
+    return {
+      Component: function FreshForm() {
+        return createElement(Form, { key: useLocation().pathname });
+      },
+    };
+  };
 
 export const router = createBrowserRouter(
   [
     {
-      path: "/",
-      element: <LandingPage />,
-    },
-    {
-      element: <AuthLayout />,
-      children: [{ path: "/login", element: <LoginPage /> }],
-    },
-    {
-      element: <Layout />,
+      HydrateFallback: PageLoading,
+      errorElement: <PageLoadError />,
       children: [
         {
-          element: <ProtectedRoute />,
+          path: "/",
+          lazy: page(() => import("@/pages/LandingPage")),
+        },
+        {
+          element: <AuthLayout />,
           children: [
-            { path: "/dashboard", element: <DashboardPage /> },
-            { path: "/profile", element: <ProfilePage /> },
-            { path: "/notifications", element: <NotificationsPage /> },
-            { path: "/change-password", element: <ChangePasswordPage /> },
-            { path: "/societies", element: <SocietyListPage /> },
-            { path: "/societies/:slug", element: <SocietyDetailPage /> },
-            { path: "/events", element: <EventListPage /> },
-            { path: "/events/new", element: <EventFormPage /> },
-            { path: "/events/:slug", element: <EventDetailPage /> },
-            { path: "/events/:slug/edit", element: <EventFormPage /> },
-            { path: "/projects", element: <ProjectListPage /> },
-            { path: "/projects/new", element: <ProjectFormPage /> },
-            { path: "/projects/:slug", element: <ProjectDetailPage /> },
-            { path: "/projects/:slug/edit", element: <ProjectFormPage /> },
-            { path: "/reports", element: <ReportListPage /> },
-            { path: "/reports/ai-audit", element: <AiAuditPage /> },
-            { path: "/reports/new", element: <ReportFormPage /> },
-            { path: "/reports/:slug", element: <ReportDetailPage /> },
-            { path: "/reports/:slug/edit", element: <ReportFormPage /> },
-            { path: "/announcements", element: <AnnouncementListPage /> },
-            { path: "/announcements/new", element: <AnnouncementFormPage /> },
             {
-              path: "/announcements/:slug",
-              element: <AnnouncementDetailPage />,
+              path: "/login",
+              lazy: page(() => import("@/pages/auth/LoginPage")),
             },
-            {
-              path: "/announcements/:slug/edit",
-              element: <AnnouncementFormPage />,
-            },
-            { path: "/community", element: <CommunityPage /> },
-            { path: "/channels/:slug", element: <ChannelDetailPage /> },
-            { path: "/boards", element: <BoardsPage /> },
-            { path: "/boards/:slug", element: <BoardDetailPage /> },
-            { path: "/tasks", element: <TasksPage /> },
-            { path: "/notes", element: <NotesPage /> },
-            { path: "/finance", element: <FinancePage /> },
-            { path: "/roadmap", element: <RoadmapPage /> },
-            { path: "/calendar", element: <CalendarPage /> },
-            { path: "/opportunities", element: <OpportunitiesPage /> },
-            { path: "*", element: <NotFoundPage /> },
           ],
         },
         {
-          element: (
-            <ProtectedRoute requiredModule="members" requiredAction="view" />
-          ),
-          children: [{ path: "/officers", element: <OfficersPage /> }],
-        },
-        {
-          element: <ProtectedRoute requireSuperAdmin />,
+          element: <Layout />,
           children: [
-            { path: "/societies/new", element: <SocietyFormPage /> },
-            { path: "/societies/:slug/edit", element: <SocietyFormPage /> },
-            { path: "/admin/users", element: <UserManagementPage /> },
-            { path: "/admin/users/:id", element: <UserDetailPage /> },
-            { path: "/admin/permissions", element: <RolePermissionsPage /> },
-            { path: "/admin/audit", element: <AuditLogPage /> },
+            {
+              element: <ProtectedRoute />,
+              children: [
+                {
+                  path: "/dashboard",
+                  lazy: page(() => import("@/pages/DashboardPage")),
+                },
+                {
+                  path: "/profile",
+                  lazy: page(() => import("@/pages/ProfilePage")),
+                },
+                {
+                  path: "/notifications",
+                  lazy: page(() => import("@/pages/NotificationsPage")),
+                },
+                {
+                  path: "/change-password",
+                  lazy: page(() => import("@/pages/auth/ChangePasswordPage")),
+                },
+                {
+                  path: "/societies",
+                  lazy: page(() => import("@/pages/societies/SocietyListPage")),
+                },
+                {
+                  path: "/societies/:slug",
+                  lazy: page(
+                    () => import("@/pages/societies/SocietyDetailPage"),
+                  ),
+                },
+                {
+                  path: "/events",
+                  lazy: page(() => import("@/pages/events/EventListPage")),
+                },
+                {
+                  path: "/events/new",
+                  lazy: formPage(() => import("@/pages/events/EventFormPage")),
+                },
+                {
+                  path: "/events/:slug",
+                  lazy: page(() => import("@/pages/events/EventDetailPage")),
+                },
+                {
+                  path: "/events/:slug/edit",
+                  lazy: formPage(() => import("@/pages/events/EventFormPage")),
+                },
+                {
+                  path: "/projects",
+                  lazy: page(() => import("@/pages/projects/ProjectListPage")),
+                },
+                {
+                  path: "/projects/new",
+                  lazy: formPage(
+                    () => import("@/pages/projects/ProjectFormPage"),
+                  ),
+                },
+                {
+                  path: "/projects/:slug",
+                  lazy: page(
+                    () => import("@/pages/projects/ProjectDetailPage"),
+                  ),
+                },
+                {
+                  path: "/projects/:slug/edit",
+                  lazy: formPage(
+                    () => import("@/pages/projects/ProjectFormPage"),
+                  ),
+                },
+                {
+                  path: "/reports",
+                  lazy: page(() => import("@/pages/reports/ReportListPage")),
+                },
+                {
+                  path: "/reports/ai-audit",
+                  lazy: page(() => import("@/pages/reports/AiAuditPage")),
+                },
+                {
+                  path: "/reports/new",
+                  lazy: formPage(
+                    () => import("@/pages/reports/ReportFormPage"),
+                  ),
+                },
+                {
+                  path: "/reports/:slug",
+                  lazy: page(() => import("@/pages/reports/ReportDetailPage")),
+                },
+                {
+                  path: "/reports/:slug/edit",
+                  lazy: formPage(
+                    () => import("@/pages/reports/ReportFormPage"),
+                  ),
+                },
+                {
+                  path: "/announcements",
+                  lazy: page(
+                    () => import("@/pages/announcements/AnnouncementListPage"),
+                  ),
+                },
+                {
+                  path: "/announcements/new",
+                  lazy: formPage(
+                    () => import("@/pages/announcements/AnnouncementFormPage"),
+                  ),
+                },
+                {
+                  path: "/announcements/:slug",
+                  lazy: page(
+                    () =>
+                      import("@/pages/announcements/AnnouncementDetailPage"),
+                  ),
+                },
+                {
+                  path: "/announcements/:slug/edit",
+                  lazy: formPage(
+                    () => import("@/pages/announcements/AnnouncementFormPage"),
+                  ),
+                },
+                {
+                  path: "/community",
+                  lazy: page(() => import("@/pages/community/CommunityPage")),
+                },
+                {
+                  path: "/channels/:slug",
+                  lazy: page(
+                    () => import("@/pages/channels/ChannelDetailPage"),
+                  ),
+                },
+                {
+                  path: "/boards",
+                  lazy: page(() => import("@/pages/boards/BoardsPage")),
+                },
+                {
+                  path: "/boards/:slug",
+                  lazy: page(() => import("@/pages/boards/BoardDetailPage")),
+                },
+                {
+                  path: "/tasks",
+                  lazy: page(() => import("@/pages/tasks/TasksPage")),
+                },
+                {
+                  path: "/notes",
+                  lazy: page(() => import("@/pages/notes/NotesPage")),
+                },
+                {
+                  path: "/finance",
+                  lazy: page(() => import("@/pages/finance/FinancePage")),
+                },
+                {
+                  path: "/roadmap",
+                  lazy: page(() => import("@/pages/roadmap/RoadmapPage")),
+                },
+                {
+                  path: "/calendar",
+                  lazy: page(() => import("@/pages/calendar/CalendarPage")),
+                },
+                {
+                  path: "/opportunities",
+                  lazy: page(
+                    () => import("@/pages/opportunities/OpportunitiesPage"),
+                  ),
+                },
+                { path: "*", element: <NotFoundPage /> },
+              ],
+            },
+            {
+              element: (
+                <ProtectedRoute
+                  requiredModule="members"
+                  requiredAction="view"
+                />
+              ),
+              children: [
+                {
+                  path: "/officers",
+                  lazy: page(() => import("@/pages/officers/OfficersPage")),
+                },
+              ],
+            },
+            {
+              element: <ProtectedRoute requireSuperAdmin />,
+              children: [
+                {
+                  path: "/societies/new",
+                  lazy: formPage(
+                    () => import("@/pages/societies/SocietyFormPage"),
+                  ),
+                },
+                {
+                  path: "/societies/:slug/edit",
+                  lazy: formPage(
+                    () => import("@/pages/societies/SocietyFormPage"),
+                  ),
+                },
+                {
+                  path: "/admin/users",
+                  lazy: page(() => import("@/pages/admin/UserManagementPage")),
+                },
+                {
+                  path: "/admin/users/:id",
+                  lazy: page(() => import("@/pages/admin/UserDetailPage")),
+                },
+                {
+                  path: "/admin/permissions",
+                  lazy: page(() => import("@/pages/admin/RolePermissionsPage")),
+                },
+                {
+                  path: "/admin/audit",
+                  lazy: page(() => import("@/pages/admin/AuditLogPage")),
+                },
+              ],
+            },
           ],
         },
       ],

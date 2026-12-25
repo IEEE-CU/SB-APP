@@ -1,16 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  AlertCircle,
-  BarChart2,
-  CornerDownRight,
-  MessageSquare,
-  Send,
-} from "lucide-react";
+import { AlertCircle, BarChart2, MessageSquare, Send } from "lucide-react";
 import { Message } from "@/types/models";
 import { connectSocket, getSocket } from "@/lib/socket";
 import { useAuthStore } from "@/store/authStore";
-import { normalizeMessage, normalizeMessages } from "@/lib/messageContract";
+import { normalizeMessage } from "@/lib/messageContract";
 import { rejoinOnConnect, refreshOnReconnect } from "@/lib/socketRejoin";
 import { channelsService } from "@/services/channels";
 import { useChannelMessages } from "@/queries/channels";
@@ -26,6 +20,8 @@ import { extractServerError } from "@/lib/format";
 import EmojiReactionPicker from "@/components/messaging/EmojiReactionPicker";
 import TypingIndicator from "@/components/messaging/TypingIndicator";
 import toast from "react-hot-toast";
+import { useThreads } from "@/hooks/useThreads";
+import { ReplyList, ReplyToggle } from "@/components/messaging/Thread";
 import PollCard from "@/components/channels/PollCard";
 import CreatePollModal, {
   type NewPoll,
@@ -42,25 +38,23 @@ export default function ChannelChatFeed({
   channelId,
   channelName,
 }: ChannelChatFeedProps) {
-  const [threadReplies, setThreadReplies] = useState<Record<string, Message[]>>(
-    {},
-  );
-  const [expandedThreads, setExpandedThreads] = useState<
-    Record<string, boolean>
-  >({});
-  const [loadingThreads, setLoadingThreads] = useState<Record<string, boolean>>(
-    {},
-  );
+  const {
+    threadReplies,
+    expandedThreads,
+    loadingThreads,
+    resetThreads,
+    addReply,
+    syncThread,
+    refreshThreads,
+    expandThread,
+    toggleThread,
+    openThread,
+  } = useThreads();
   const [inputText, setInputText] = useState("");
   const [activeThreadParent, setActiveThreadParent] =
     useState<MessageWithThread | null>(null);
   const [sending, setSending] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
-  // ids of the threads whose replies are on screen, read by the reconnect refresh below
-  const loadedThreadsRef = useRef<string[]>([]);
-  useEffect(() => {
-    loadedThreadsRef.current = Object.keys(threadReplies);
-  }, [threadReplies]);
   const [showCreatePoll, setShowCreatePoll] = useState(false);
   const userId = useAuthStore((state) => state.user?.id);
   const token = useAuthStore((state) => state.token);
@@ -120,8 +114,7 @@ export default function ChannelChatFeed({
   };
 
   useEffect(() => {
-    setThreadReplies({});
-    setExpandedThreads({});
+    resetThreads();
     setActiveThreadParent(null);
 
     if (!token) return undefined;
@@ -145,18 +138,7 @@ export default function ChannelChatFeed({
           ),
         );
       // threads already open missed their replies too
-      for (const parentId of loadedThreadsRef.current) {
-        channelsService
-          .getMessageReplies(parentId)
-          .then((res) => {
-            if (closed) return;
-            const list = normalizeMessages(res.data?.data);
-            setThreadReplies((prev) => ({ ...prev, [parentId]: list }));
-          })
-          .catch(() => {
-            // the reply count on the parent still shows that replies exist; reopening retries
-          });
-      }
+      refreshThreads(() => closed);
     });
 
     const handleNewMessage = (raw: unknown) => {
@@ -174,17 +156,7 @@ export default function ChannelChatFeed({
       replyCount?: number;
     }) => {
       if (!payload?.parentMessageId) return;
-      const normalizedReply = normalizeMessage(payload.reply);
-      if (normalizedReply) {
-        setThreadReplies((prev) => {
-          const existing = prev[payload.parentMessageId!] || [];
-          if (existing.some((r) => r.id === normalizedReply.id)) return prev;
-          return {
-            ...prev,
-            [payload.parentMessageId!]: [...existing, normalizedReply],
-          };
-        });
-      }
+      addReply(payload.parentMessageId, payload.reply);
       if (typeof payload.replyCount === "number") {
         patchMessages<MessageWithThread>(client, messagesKey, (list) =>
           withReplyCount(list, payload.parentMessageId!, payload.replyCount!),
@@ -211,42 +183,15 @@ export default function ChannelChatFeed({
       socket.off("message:reply", handleReplyEvent);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- messagesKey is derived from channelId and scope
-  }, [channelId, token, scope, client]);
+  }, [channelId, token, scope, client, resetThreads, addReply, refreshThreads]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages.length]);
 
-  const loadThreadReplies = async (messageId: string) => {
-    if (loadingThreads[messageId]) return;
-    setLoadingThreads((prev) => ({ ...prev, [messageId]: true }));
-    try {
-      const res = await channelsService.getMessageReplies(messageId);
-      const list = normalizeMessages(res.data?.data);
-      setThreadReplies((prev) => ({ ...prev, [messageId]: list }));
-    } catch (err) {
-      toast.error(extractServerError(err, "Failed to load thread replies"));
-    } finally {
-      setLoadingThreads((prev) => ({ ...prev, [messageId]: false }));
-    }
-  };
-
-  const toggleThread = async (msg: MessageWithThread) => {
-    const nextOpen = !expandedThreads[msg.id];
-    setExpandedThreads((prev) => ({ ...prev, [msg.id]: nextOpen }));
-    if (nextOpen && !threadReplies[msg.id]) {
-      await loadThreadReplies(msg.id);
-    }
-  };
-
   const startReply = async (msg: MessageWithThread) => {
     setActiveThreadParent(msg);
-    if (!expandedThreads[msg.id]) {
-      setExpandedThreads((prev) => ({ ...prev, [msg.id]: true }));
-      if (!threadReplies[msg.id]) {
-        await loadThreadReplies(msg.id);
-      }
-    }
+    await openThread(msg);
   };
 
   const handleSend = async (e: React.FormEvent) => {
@@ -262,27 +207,10 @@ export default function ChannelChatFeed({
           activeThreadParent.id,
           text,
         );
-        const sentReply = normalizeMessage(res.data?.data);
-        if (sentReply) {
-          setThreadReplies((prev) => {
-            const existing = prev[activeThreadParent.id] || [];
-            if (existing.some((r) => r.id === sentReply.id)) return prev;
-            return {
-              ...prev,
-              [activeThreadParent.id]: [...existing, sentReply],
-            };
-          });
-          setMessages((list) =>
-            list.map((m) =>
-              m.id === activeThreadParent.id
-                ? { ...m, replyCount: (m.replyCount || 0) + 1 }
-                : m,
-            ),
-          );
-          setExpandedThreads((prev) => ({
-            ...prev,
-            [activeThreadParent.id]: true,
-          }));
+        if (normalizeMessage(res.data?.data)) {
+          addReply(activeThreadParent.id, res.data?.data);
+          void syncThread(activeThreadParent.id);
+          expandThread(activeThreadParent.id);
         }
         setActiveThreadParent(null);
       } else {
@@ -386,16 +314,11 @@ export default function ChannelChatFeed({
 
                   <div className="mt-1 flex items-center gap-3">
                     {replyCount > 0 && (
-                      <button
-                        type="button"
+                      <ReplyToggle
+                        count={replyCount}
+                        expanded={isExpanded}
                         onClick={() => toggleThread(msg)}
-                        className="flex items-center gap-1 text-caption text-primary hover:underline font-medium"
-                      >
-                        <CornerDownRight size={12} />
-                        {isExpanded
-                          ? `Hide ${replyCount} ${replyCount === 1 ? "reply" : "replies"}`
-                          : `${replyCount} ${replyCount === 1 ? "reply" : "replies"}`}
-                      </button>
+                      />
                     )}
                     <button
                       type="button"
@@ -408,34 +331,10 @@ export default function ChannelChatFeed({
 
                   {isExpanded && (
                     <div className="mt-2 pl-3 border-l-2 border-hairline space-y-2">
-                      {loadingThreads[msg.id] ? (
-                        <p className="text-caption text-ink-muted">
-                          Loading replies...
-                        </p>
-                      ) : loadedReplies.length === 0 ? (
-                        <p className="text-caption text-ink-muted">
-                          No replies yet.
-                        </p>
-                      ) : (
-                        loadedReplies.map((reply) => (
-                          <div key={reply.id} className="text-body-sm">
-                            <div className="flex items-baseline gap-2">
-                              <span className="text-caption font-medium text-ink">
-                                {reply.sender?.name || "Member"}
-                              </span>
-                              <span className="text-[11px] text-ink-muted">
-                                {new Date(reply.createdAt).toLocaleTimeString(
-                                  [],
-                                  { hour: "2-digit", minute: "2-digit" },
-                                )}
-                              </span>
-                            </div>
-                            <p className="text-body-sm text-ink-secondary whitespace-pre-wrap">
-                              {reply.content}
-                            </p>
-                          </div>
-                        ))
-                      )}
+                      <ReplyList
+                        replies={loadedReplies}
+                        loading={Boolean(loadingThreads[msg.id])}
+                      />
                     </div>
                   )}
                 </div>

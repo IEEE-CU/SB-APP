@@ -15,6 +15,7 @@ const {
   quoted,
   withHubAccess,
 } = require("../services/notifications");
+const { invalidId } = require("../utils/http");
 
 const router = express.Router();
 router.use(authenticate);
@@ -53,8 +54,6 @@ const cardToApi = (row) => ({
   blockedBy: (row.blockedBy || []).map((b) => b.blockerId),
 });
 
-const invalidId = (res) =>
-  res.status(400).json({ success: false, message: "Invalid ID format." });
 const invalid = (res, errors) =>
   res.status(400).json({ success: false, message: "Validation Error", errors });
 

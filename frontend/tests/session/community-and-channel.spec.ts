@@ -161,6 +161,10 @@ test.describe("ChannelDetailPage opened directly", () => {
 
     // leaving the page releases the room and the listener: a later reconnect sends no join for it
     await spaNavigate(page, "/dashboard");
+    // the page is downloaded first: leaving again before it shows would close nothing
+    await expect(
+      page.getByRole("heading", { name: "Dashboard" }),
+    ).toBeVisible();
     await expect
       .poll(
         () =>

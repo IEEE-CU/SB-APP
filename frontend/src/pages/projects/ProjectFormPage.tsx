@@ -14,9 +14,6 @@ import { z } from "zod";
 import toast from "react-hot-toast";
 import { projectService } from "@/services/projects";
 import { useWrite } from "@/queries/useWrite";
-import { loadRecordForEdit } from "@/queries/editLoad";
-import { currentScope } from "@/queries/useScope";
-import { queryClient } from "@/lib/queryClient";
 import {
   CreateLayout,
   DatePicker,
@@ -27,21 +24,18 @@ import {
   PropertyList,
   Section,
 } from "@/components/ui";
-import { classifyLoadError } from "@/components/layout/PageLayouts";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useHeldSocieties } from "@/hooks/useHeldSocieties";
 import { useBreadcrumbLabel } from "@/store/breadcrumbStore";
 import { slugify } from "@/utils/slug";
-import {
-  extractServerError,
-  extractSocietyId,
-  toDateInputValue,
-} from "@/lib/format";
+import { extractSocietyId, toDateInputValue } from "@/lib/format";
 import type {
   CreateProjectPayload,
   ProjectCategory,
   ProjectStatus,
+  Project,
 } from "@/types/models";
+import { useEditRecord } from "@/hooks/useEditRecord";
 
 const PROJECT_CATEGORIES: readonly ProjectCategory[] = [
   "TECHNICAL_PROJECT",
@@ -87,16 +81,19 @@ const projectSchema = z.object({
 type ProjectFormInput = z.input<typeof projectSchema>;
 type ProjectForm = z.output<typeof projectSchema>;
 
+const fetchList = (signal: AbortSignal) =>
+  projectService.getProjects(1, 100, signal).then((r) => r.data);
+const fetchDetail = (id: string, signal: AbortSignal) =>
+  projectService.getProject(id, signal).then((r) => r.data);
+const match = (p: Project, slug: string) =>
+  p.id === slug || slugify(p.title) === slug || p.slug === slug;
+const titleOf = (p: Project) => p.title;
+
 export default function ProjectFormPage() {
   const { slug, id } = useParams<{ slug?: string; id?: string }>();
   const targetIdentifier = slug || id;
   const isEdit = !!targetIdentifier;
 
-  const [loading, setLoading] = useState(isEdit);
-  const [loadStatus, setLoadStatus] = useState<
-    "ready" | "not-found" | "forbidden" | "error"
-  >("ready");
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const createProject = useWrite("projects", (p: CreateProjectPayload) =>
     projectService.createProject(p),
@@ -106,9 +103,6 @@ export default function ProjectFormPage() {
     ({ id, payload }: { id: string; payload: CreateProjectPayload }) =>
       projectService.updateProject(id, payload),
   );
-  const [serverError, setServerError] = useState<string | null>(null);
-  const [projectId, setProjectId] = useState<string | null>(null);
-  const [projectTitle, setProjectTitle] = useState<string | null>(null);
   const navigate = useNavigate();
 
   const { hasAccess } = usePermissions();
@@ -117,12 +111,6 @@ export default function ProjectFormPage() {
   const isAuthorized = isEdit ? canEdit : canCreate;
 
   const { societies, defaultSocietyId, seesAll } = useHeldSocieties();
-
-  useBreadcrumbLabel(
-    targetIdentifier,
-    projectTitle,
-    isEdit ? "Project" : undefined,
-  );
 
   const {
     register,
@@ -156,34 +144,8 @@ export default function ProjectFormPage() {
     }
   }, [isEdit, defaultSocietyId, watchSocietyId, setValue]);
 
-  const loadProject = useCallback(async () => {
-    if (!targetIdentifier || !canEdit) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setLoadError(null);
-    setLoadStatus("ready");
-    try {
-      const { id: resolvedId, record: p } = await loadRecordForEdit({
-        client: queryClient,
-        resource: "projects",
-        scope: currentScope(),
-        slug: targetIdentifier,
-        listLimit: 100,
-        fetchList: (signal) =>
-          projectService.getProjects(1, 100, signal).then((r) => r.data),
-        fetchDetail: (id, signal) =>
-          projectService.getProject(id, signal).then((r) => r.data),
-        match: (p, slug) =>
-          p.id === slug || slugify(p.title) === slug || p.slug === slug,
-      });
-      setProjectId(resolvedId);
-      if (!p) {
-        setLoadStatus("not-found");
-        return;
-      }
-      setProjectTitle(p.title);
+  const fill = useCallback(
+    (p: Project) => {
       const normalizedCategory: ProjectCategory = PROJECT_CATEGORIES.includes(
         p.category as ProjectCategory,
       )
@@ -206,18 +168,34 @@ export default function ProjectFormPage() {
         startDate: toDateInputValue(p.startDate),
         status: normalizedStatus,
       });
-    } catch (err) {
-      const classified = classifyLoadError(err, "Failed to load project.");
-      setLoadStatus(classified.status);
-      setLoadError(classified.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [targetIdentifier, canEdit, defaultSocietyId, reset]);
+    },
+    [defaultSocietyId, reset],
+  );
 
-  useEffect(() => {
-    void loadProject();
-  }, [loadProject]);
+  const {
+    recordId: projectId,
+    recordTitle: projectTitle,
+    serverError,
+    setServerError,
+    saveFailed,
+    gate,
+  } = useEditRecord({
+    slug: targetIdentifier,
+    canEdit: canEdit,
+    resource: "projects",
+    failureMessage: "Failed to load project.",
+    fetchList,
+    fetchDetail,
+    match,
+    titleOf,
+    fill,
+  });
+
+  useBreadcrumbLabel(
+    targetIdentifier,
+    projectTitle,
+    isEdit ? "Project" : undefined,
+  );
 
   const onSubmit = async (data: ProjectForm) => {
     setServerError(null);
@@ -243,9 +221,7 @@ export default function ProjectFormPage() {
       }
       void navigate("/projects");
     } catch (err) {
-      const message = extractServerError(err, "Failed to save project");
-      setServerError(message);
-      toast.error(message);
+      saveFailed(err, "Failed to save project");
     } finally {
       setSubmitting(false);
     }
@@ -284,14 +260,10 @@ export default function ProjectFormPage() {
       submitLabel={isEdit ? "Save changes" : "Create project"}
       submitting={submitting}
       serverError={serverError}
-      loading={loading}
-      forbidden={!isAuthorized || loadStatus === "forbidden"}
+      {...gate(isAuthorized)}
       forbiddenMessage="You do not have permission to create or edit projects."
-      notFound={loadStatus === "not-found"}
       notFoundTitle="Project not found"
       notFoundMessage="The requested project could not be found."
-      error={loadStatus === "error" ? loadError : null}
-      onRetry={loadProject}
       titleInputProps={{
         id: "project-title",
         placeholder: "Project title",

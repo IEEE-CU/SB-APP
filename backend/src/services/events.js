@@ -11,7 +11,7 @@ const {
   canSeeSociety,
   NO_SOCIETY,
 } = require("../utils/societyScope");
-const { ServiceError } = require("./serviceError");
+const { ServiceError, invalidId } = require("./serviceError");
 const { lockEvent } = require("../db/locks");
 const { notify, quoted, withAccess } = require("./notifications");
 
@@ -64,7 +64,6 @@ function eventToApi(row) {
 // Rules and database work. Routes call these and only translate to HTTP.
 // ---------------------------------------------------------------------------
 
-const invalidId = () => new ServiceError(400, "Invalid ID format.");
 const eventNotFound = () => new ServiceError(404, "Event not found");
 
 // Scalar columns a request may set on an event (images and speakers are lists, handled apart).

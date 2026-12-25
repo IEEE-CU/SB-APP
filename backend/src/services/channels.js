@@ -13,7 +13,7 @@ const {
   reactionToApi,
   reactionsByMessage,
 } = require("./messages");
-const { ServiceError } = require("./serviceError");
+const { ServiceError, invalidId } = require("./serviceError");
 const {
   notify,
   notifyDirectMessage,
@@ -33,7 +33,6 @@ const { toPlainPreview } = require("../utils/conversationPreview");
 
 const CHANNEL_TYPES = ["chat", "board"];
 
-const invalidId = () => new ServiceError(400, "Invalid ID format.");
 const channelNotFound = () => new ServiceError(404, "Channel not found");
 const channelDenied = () =>
   new ServiceError(

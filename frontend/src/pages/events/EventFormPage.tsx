@@ -16,9 +16,6 @@ import { z } from "zod";
 import toast from "react-hot-toast";
 import { eventService } from "@/services/events";
 import { useWrite } from "@/queries/useWrite";
-import { loadRecordForEdit } from "@/queries/editLoad";
-import { currentScope } from "@/queries/useScope";
-import { queryClient } from "@/lib/queryClient";
 import {
   Button,
   CreateLayout,
@@ -31,17 +28,13 @@ import {
   Section,
   SelectChip,
 } from "@/components/ui";
-import { classifyLoadError } from "@/components/layout/PageLayouts";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useHeldSocieties } from "@/hooks/useHeldSocieties";
 import { useBreadcrumbLabel } from "@/store/breadcrumbStore";
 import { slugify } from "@/utils/slug";
-import {
-  extractServerError,
-  extractSocietyId,
-  toDateInputValue,
-} from "@/lib/format";
-import type { CreateEventPayload, EventType } from "@/types/models";
+import { extractSocietyId, toDateInputValue } from "@/lib/format";
+import type { CreateEventPayload, EventType, Event } from "@/types/models";
+import { useEditRecord } from "@/hooks/useEditRecord";
 
 const EVENT_TYPES: readonly EventType[] = [
   "Workshop",
@@ -84,16 +77,19 @@ interface SpeakerField {
   presentationTitle: string;
 }
 
+const fetchList = (signal: AbortSignal) =>
+  eventService.getEvents(1, 100, signal).then((r) => r.data);
+const fetchDetail = (id: string, signal: AbortSignal) =>
+  eventService.getEvent(id, signal).then((r) => r.data);
+const match = (e: Event, slug: string) =>
+  e.id === slug || slugify(e.title) === slug || e.slug === slug;
+const titleOf = (e: Event) => e.title;
+
 export default function EventFormPage() {
   const { slug, id } = useParams<{ slug?: string; id?: string }>();
   const targetIdentifier = slug || id;
   const isEdit = !!targetIdentifier;
 
-  const [loading, setLoading] = useState(isEdit);
-  const [loadStatus, setLoadStatus] = useState<
-    "ready" | "not-found" | "forbidden" | "error"
-  >("ready");
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const createEvent = useWrite("events", (p: CreateEventPayload) =>
     eventService.createEvent(p),
@@ -103,10 +99,7 @@ export default function EventFormPage() {
     ({ id, payload }: { id: string; payload: CreateEventPayload }) =>
       eventService.updateEvent(id, payload),
   );
-  const [serverError, setServerError] = useState<string | null>(null);
   const [speakerError, setSpeakerError] = useState<string | null>(null);
-  const [eventId, setEventId] = useState<string | null>(null);
-  const [eventTitle, setEventTitle] = useState<string | null>(null);
   const [speakers, setSpeakers] = useState<SpeakerField[]>([]);
 
   const navigate = useNavigate();
@@ -116,12 +109,6 @@ export default function EventFormPage() {
   const isAuthorized = isEdit ? canEdit : canCreate;
 
   const { societies, defaultSocietyId, seesAll } = useHeldSocieties();
-
-  useBreadcrumbLabel(
-    targetIdentifier,
-    eventTitle,
-    isEdit ? "Event" : undefined,
-  );
 
   const {
     register,
@@ -157,34 +144,8 @@ export default function EventFormPage() {
     }
   }, [isEdit, defaultSocietyId, watchSocietyId, setValue]);
 
-  const loadEvent = useCallback(async () => {
-    if (!targetIdentifier || !canEdit) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setLoadError(null);
-    setLoadStatus("ready");
-    try {
-      const { id: resolvedId, record: e } = await loadRecordForEdit({
-        client: queryClient,
-        resource: "events",
-        scope: currentScope(),
-        slug: targetIdentifier,
-        listLimit: 100,
-        fetchList: (signal) =>
-          eventService.getEvents(1, 100, signal).then((r) => r.data),
-        fetchDetail: (id, signal) =>
-          eventService.getEvent(id, signal).then((r) => r.data),
-        match: (e, slug) =>
-          e.id === slug || slugify(e.title) === slug || e.slug === slug,
-      });
-      setEventId(resolvedId);
-      if (!e) {
-        setLoadStatus("not-found");
-        return;
-      }
-      setEventTitle(e.title);
+  const fill = useCallback(
+    (e: Event) => {
       const rawType = e.eventType || e.type;
       const normalizedType: EventType = EVENT_TYPES.includes(
         rawType as EventType,
@@ -214,18 +175,34 @@ export default function EventFormPage() {
       } else {
         setSpeakers([]);
       }
-    } catch (err) {
-      const classified = classifyLoadError(err, "Failed to load event.");
-      setLoadStatus(classified.status);
-      setLoadError(classified.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [targetIdentifier, canEdit, defaultSocietyId, reset]);
+    },
+    [defaultSocietyId, reset],
+  );
 
-  useEffect(() => {
-    void loadEvent();
-  }, [loadEvent]);
+  const {
+    recordId: eventId,
+    recordTitle: eventTitle,
+    serverError,
+    setServerError,
+    saveFailed,
+    gate,
+  } = useEditRecord({
+    slug: targetIdentifier,
+    canEdit: canEdit,
+    resource: "events",
+    failureMessage: "Failed to load event.",
+    fetchList,
+    fetchDetail,
+    match,
+    titleOf,
+    fill,
+  });
+
+  useBreadcrumbLabel(
+    targetIdentifier,
+    eventTitle,
+    isEdit ? "Event" : undefined,
+  );
 
   const handleAddSpeaker = () => {
     setSpeakerError(null);
@@ -309,9 +286,7 @@ export default function EventFormPage() {
       }
       void navigate(`/events/${generatedSlug}`);
     } catch (err) {
-      const message = extractServerError(err, "Failed to save event");
-      setServerError(message);
-      toast.error(message);
+      saveFailed(err, "Failed to save event");
     } finally {
       setSubmitting(false);
     }
@@ -339,14 +314,10 @@ export default function EventFormPage() {
       submitLabel={isEdit ? "Save changes" : "Create event"}
       submitting={submitting}
       serverError={serverError}
-      loading={loading}
-      forbidden={!isAuthorized || loadStatus === "forbidden"}
+      {...gate(isAuthorized)}
       forbiddenMessage="You do not have permission to create or edit events."
-      notFound={loadStatus === "not-found"}
       notFoundTitle="Event not found"
       notFoundMessage="The requested event could not be found."
-      error={loadStatus === "error" ? loadError : null}
-      onRetry={loadEvent}
       titleInputProps={{
         id: "event-title",
         placeholder: "Event title",

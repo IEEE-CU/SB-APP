@@ -1,10 +1,10 @@
-import { useCallback, useState, useMemo } from "react";
+import { useState, useMemo } from "react";
 import { useReportList } from "@/queries/lists";
 import { reportService } from "@/services/reports";
 import { usePrefetchDetail } from "@/queries/useSeed";
 import { listView } from "@/queries/listView";
 import { useNavigate } from "react-router-dom";
-import { AlertCircle, FileText, Plus, Sparkles } from "lucide-react";
+import { FileText, Plus, Sparkles } from "lucide-react";
 import {
   Badge,
   Button,
@@ -14,6 +14,8 @@ import {
   Pagination,
   SearchInput,
 } from "@/components/ui";
+import { fieldText, useListTable } from "@/hooks/useListTable";
+import ListError from "@/components/ui/ListError";
 import type { Column } from "@/components/ui/DataTable";
 import PermissionGate from "@/components/PermissionGate";
 import { usePagination } from "@/hooks/usePagination";
@@ -33,39 +35,23 @@ const REPORT_TYPES = [
   { value: "general", label: "General" },
 ] as const;
 
+function sortValue(r: Report, key: string): string | number {
+  if (key === "createdAt") return new Date(r.createdAt || 0).getTime();
+  return fieldText(r, key);
+}
+
+const matches = (r: Report, q: string) =>
+  r.title.toLowerCase().includes(q) ||
+  (r.type || "").toLowerCase().includes(q) ||
+  extractSocietyName(r.societyId as PopulatedSocietyRef, r.societyName)
+    .toLowerCase()
+    .includes(q);
+
 export default function ReportListPage() {
   const [selectedType, setSelectedType] = useState<string>("all");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [sortKey, setSortKey] = useState<string>("createdAt");
-  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
 
   const { page, limit, goToPage } = usePagination();
   const navigate = useNavigate();
-
-  const sortData = useCallback(
-    (list: Report[], key: string, dir: "asc" | "desc") => {
-      return [...list].sort((a, b) => {
-        let valA: string | number = "";
-        let valB: string | number = "";
-
-        if (key === "createdAt") {
-          valA = new Date(a.createdAt || 0).getTime();
-          valB = new Date(b.createdAt || 0).getTime();
-        } else {
-          valA = String((a as unknown as Record<string, unknown>)[key] ?? "");
-          valB = String((b as unknown as Record<string, unknown>)[key] ?? "");
-        }
-
-        if (typeof valA === "string" && typeof valB === "string") {
-          return dir === "asc"
-            ? valA.localeCompare(valB)
-            : valB.localeCompare(valA);
-        }
-        return dir === "asc" ? (valA > valB ? 1 : -1) : valA < valB ? 1 : -1;
-      });
-    },
-    [],
-  );
 
   const listQuery = useReportList(page, limit);
   const warm = usePrefetchDetail("reports", (id, signal) =>
@@ -80,33 +66,26 @@ export default function ReportListPage() {
     reload,
   } = listView(listQuery, page, limit, "Failed to load reports.");
 
-  const data = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const filtered = allData.filter((r) => {
-      const matchesType = selectedType === "all" || r.type === selectedType;
-      if (!matchesType) return false;
-      if (!q) return true;
-      const socName = extractSocietyName(
-        r.societyId as PopulatedSocietyRef,
-        r.societyName,
-      );
-      return (
-        r.title.toLowerCase().includes(q) ||
-        (r.type || "").toLowerCase().includes(q) ||
-        socName.toLowerCase().includes(q)
-      );
-    });
-    return sortData(filtered, sortKey, sortDirection);
-  }, [allData, selectedType, searchQuery, sortKey, sortDirection, sortData]);
-
-  const handleSort = (key: string) => {
-    if (sortKey === key) {
-      setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"));
-    } else {
-      setSortKey(key);
-      setSortDirection("asc");
-    }
-  };
+  const typedData = useMemo(
+    () =>
+      selectedType === "all"
+        ? allData
+        : allData.filter((r) => r.type === selectedType),
+    [allData, selectedType],
+  );
+  const {
+    data,
+    searchQuery,
+    setSearchQuery,
+    sortKey,
+    sortDirection,
+    handleSort,
+  } = useListTable(typedData, {
+    initialKey: "createdAt",
+    initialDirection: "desc",
+    sortValue,
+    matches,
+  });
 
   const columns: Column[] = [
     {
@@ -216,15 +195,7 @@ export default function ReportListPage() {
       </div>
 
       {error ? (
-        <div className="border border-hairline rounded-md bg-surface p-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-body-sm text-red-600">
-            <AlertCircle size={15} />
-            <span>{error}</span>
-          </div>
-          <Button variant="secondary" size="sm" onClick={reload}>
-            Retry
-          </Button>
-        </div>
+        <ListError message={error} onRetry={reload} />
       ) : (
         <DataTable
           columns={columns}
