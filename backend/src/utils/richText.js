@@ -26,19 +26,25 @@ const MAX_TAGS = 5000;
 // The parser makes far more elements than there are tags: unclosed formatting is reopened
 // in every following paragraph. So what it creates is counted too.
 const MAX_ELEMENTS = 20_000;
+// A reopened element repeats its attributes, so their total size is bounded as well.
+const MAX_ATTRIBUTE_TEXT = 2 * MAX_LENGTH;
 
 const tooMuch = () =>
   new ValidationError(["that text is too long or has too much formatting"]);
 
 function parseBounded(value) {
   let elements = 0;
+  let attributeText = 0;
   return parseFragment(value, {
     treeAdapter: {
       ...defaultTreeAdapter,
-      createElement(...args) {
+      createElement(tagName, namespace, attrs) {
         elements += 1;
-        if (elements > MAX_ELEMENTS) throw tooMuch();
-        return defaultTreeAdapter.createElement(...args);
+        for (const { name, value: text } of attrs)
+          attributeText += name.length + text.length;
+        if (elements > MAX_ELEMENTS || attributeText > MAX_ATTRIBUTE_TEXT)
+          throw tooMuch();
+        return defaultTreeAdapter.createElement(tagName, namespace, attrs);
       },
     },
   });

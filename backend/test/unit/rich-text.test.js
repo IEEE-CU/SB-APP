@@ -56,6 +56,7 @@ test("reopened formatting and huge attribute lists are refused quickly", () => {
   for (const value of [
     `<p>${unclosed}` + "<p>x".repeat(2000),
     `<p ${"a ".repeat(100_000)}>`,
+    `<p><a href="${"x".repeat(50_000)}">` + "<p>x".repeat(3000),
   ])
     assert.throws(() => cleanRichText(value), { name: "ValidationError" });
   assert.ok(Date.now() - started < 3000);
