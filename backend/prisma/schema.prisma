@@ -1001,7 +1001,7 @@ model Transaction {
   description    String
   date           DateTime        @default(now())
   approvedById   String?         @db.Uuid
-  approvalStatus ApprovalStatus  @default(APPROVED)
+  approvalStatus ApprovalStatus  @default(PENDING)
   attachmentUrl  String?
   notes          String?
   createdById    String?         @db.Uuid
