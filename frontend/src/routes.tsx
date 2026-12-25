@@ -1,5 +1,5 @@
-import type { ComponentType } from "react";
-import { createBrowserRouter } from "react-router-dom";
+import { createElement, type ComponentType } from "react";
+import { createBrowserRouter, useLocation } from "react-router-dom";
 import Layout from "@/components/layout/Layout";
 import AuthLayout from "@/components/layout/AuthLayout";
 import ProtectedRoute from "@/components/auth/ProtectedRoute";
@@ -10,6 +10,18 @@ import { PageLoading, PageLoadError } from "@/components/layout/RouteFallbacks";
 const page = (load: () => Promise<{ default: ComponentType }>) => async () => ({
   Component: (await load()).default,
 });
+
+// A form page serves both "new" and "edit". Keying it by the address starts a fresh
+// form on every move, so one record's values are not carried into another.
+const formPage =
+  (load: () => Promise<{ default: ComponentType }>) => async () => {
+    const Form = (await load()).default;
+    return {
+      Component: function FreshForm() {
+        return createElement(Form, { key: useLocation().pathname });
+      },
+    };
+  };
 
 export const router = createBrowserRouter(
   [
@@ -68,7 +80,7 @@ export const router = createBrowserRouter(
                 },
                 {
                   path: "/events/new",
-                  lazy: page(() => import("@/pages/events/EventFormPage")),
+                  lazy: formPage(() => import("@/pages/events/EventFormPage")),
                 },
                 {
                   path: "/events/:slug",
@@ -76,7 +88,7 @@ export const router = createBrowserRouter(
                 },
                 {
                   path: "/events/:slug/edit",
-                  lazy: page(() => import("@/pages/events/EventFormPage")),
+                  lazy: formPage(() => import("@/pages/events/EventFormPage")),
                 },
                 {
                   path: "/projects",
@@ -84,7 +96,9 @@ export const router = createBrowserRouter(
                 },
                 {
                   path: "/projects/new",
-                  lazy: page(() => import("@/pages/projects/ProjectFormPage")),
+                  lazy: formPage(
+                    () => import("@/pages/projects/ProjectFormPage"),
+                  ),
                 },
                 {
                   path: "/projects/:slug",
@@ -94,7 +108,9 @@ export const router = createBrowserRouter(
                 },
                 {
                   path: "/projects/:slug/edit",
-                  lazy: page(() => import("@/pages/projects/ProjectFormPage")),
+                  lazy: formPage(
+                    () => import("@/pages/projects/ProjectFormPage"),
+                  ),
                 },
                 {
                   path: "/reports",
@@ -106,7 +122,9 @@ export const router = createBrowserRouter(
                 },
                 {
                   path: "/reports/new",
-                  lazy: page(() => import("@/pages/reports/ReportFormPage")),
+                  lazy: formPage(
+                    () => import("@/pages/reports/ReportFormPage"),
+                  ),
                 },
                 {
                   path: "/reports/:slug",
@@ -114,7 +132,9 @@ export const router = createBrowserRouter(
                 },
                 {
                   path: "/reports/:slug/edit",
-                  lazy: page(() => import("@/pages/reports/ReportFormPage")),
+                  lazy: formPage(
+                    () => import("@/pages/reports/ReportFormPage"),
+                  ),
                 },
                 {
                   path: "/announcements",
@@ -124,7 +144,7 @@ export const router = createBrowserRouter(
                 },
                 {
                   path: "/announcements/new",
-                  lazy: page(
+                  lazy: formPage(
                     () => import("@/pages/announcements/AnnouncementFormPage"),
                   ),
                 },
@@ -137,7 +157,7 @@ export const router = createBrowserRouter(
                 },
                 {
                   path: "/announcements/:slug/edit",
-                  lazy: page(
+                  lazy: formPage(
                     () => import("@/pages/announcements/AnnouncementFormPage"),
                   ),
                 },
@@ -207,11 +227,15 @@ export const router = createBrowserRouter(
               children: [
                 {
                   path: "/societies/new",
-                  lazy: page(() => import("@/pages/societies/SocietyFormPage")),
+                  lazy: formPage(
+                    () => import("@/pages/societies/SocietyFormPage"),
+                  ),
                 },
                 {
                   path: "/societies/:slug/edit",
-                  lazy: page(() => import("@/pages/societies/SocietyFormPage")),
+                  lazy: formPage(
+                    () => import("@/pages/societies/SocietyFormPage"),
+                  ),
                 },
                 {
                   path: "/admin/users",
