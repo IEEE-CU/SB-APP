@@ -62,6 +62,25 @@ export function useThreads() {
     }
   }, []);
 
+  /**
+   * After sending a reply: read the whole thread again. The socket event that carries the
+   * parent's new count is lost if the connection is down, and nothing replays it.
+   */
+  const syncThread = useCallback(async (parentId: string) => {
+    try {
+      const list = await fetchReplies(parentId);
+      setThreadReplies((prev) => {
+        // a reply that arrived while the list was on its way is kept
+        const newer = (prev[parentId] || []).filter(
+          (r) => !list.some((l) => l.id === r.id),
+        );
+        return { ...prev, [parentId]: [...list, ...newer] };
+      });
+    } catch {
+      // the reply was sent; reopening the thread reads it again
+    }
+  }, []);
+
   const loadReplies = async (messageId: string) => {
     if (loadingThreads[messageId]) return;
     setLoadingThreads((prev) => ({ ...prev, [messageId]: true }));
@@ -97,6 +116,7 @@ export function useThreads() {
     loadingThreads,
     resetThreads,
     addReply,
+    syncThread,
     refreshThreads,
     expandThread,
     toggleThread,

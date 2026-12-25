@@ -44,6 +44,7 @@ export default function ChannelChatFeed({
     loadingThreads,
     resetThreads,
     addReply,
+    syncThread,
     refreshThreads,
     expandThread,
     toggleThread,
@@ -208,6 +209,7 @@ export default function ChannelChatFeed({
         );
         if (normalizeMessage(res.data?.data)) {
           addReply(activeThreadParent.id, res.data?.data);
+          void syncThread(activeThreadParent.id);
           expandThread(activeThreadParent.id);
         }
         setActiveThreadParent(null);

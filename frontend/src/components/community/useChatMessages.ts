@@ -31,6 +31,7 @@ export function useChatMessages(
     loadingThreads,
     resetThreads,
     addReply,
+    syncThread,
     expandThread,
     toggleThread,
     openThread,
@@ -291,6 +292,7 @@ export function useChatMessages(
         if (normalizeMessage(res.data.data)) {
           addReply(replyTo.id, res.data.data);
           expandThread(replyTo.id);
+          void syncThread(replyTo.id);
         }
       } else if (selectedChannel) {
         const res = await channelsService.sendChannelMessage(

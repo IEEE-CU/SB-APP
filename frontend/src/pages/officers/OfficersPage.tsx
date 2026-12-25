@@ -46,6 +46,7 @@ export default function OfficersPage() {
 
   // Report officer modal state
   const [modalOpen, setModalOpen] = useState(false);
+  const [reporting, setReporting] = useState(false);
 
   const appointmentsQuery = useAppointments(activeSocietyId, {
     enabled: canView,
@@ -217,6 +218,8 @@ export default function OfficersPage() {
           defaultSocietyId={defaultSocietyId}
           seesAll={seesAll}
           isSuperAdmin={isSuperAdmin}
+          submitting={reporting}
+          setSubmitting={setReporting}
           onClose={() => setModalOpen(false)}
         />
       )}

@@ -25,6 +25,9 @@ type Props = Pick<
   "societies" | "activeSocietyId" | "defaultSocietyId" | "seesAll"
 > & {
   isSuperAdmin: boolean;
+  /** Held by the page, so closing and reopening the form cannot send a second report. */
+  submitting: boolean;
+  setSubmitting: (value: boolean) => void;
   onClose: () => void;
 };
 
@@ -35,6 +38,8 @@ export function ReportOfficerModal({
   defaultSocietyId,
   seesAll,
   isSuperAdmin,
+  submitting,
+  setSubmitting,
   onClose,
 }: Props) {
   const [selectedUnitId, setSelectedUnitId] = useState<string>(
@@ -44,7 +49,6 @@ export function ReportOfficerModal({
   const [role, setRole] = useState("");
   const [termStart, setTermStart] = useState("");
   const [termEnd, setTermEnd] = useState("");
-  const [submitting, setSubmitting] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<{
     userId?: string;
     role?: string;

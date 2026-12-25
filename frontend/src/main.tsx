@@ -12,12 +12,15 @@ import "./index.css";
 // A refresh that fails while old data is on screen would otherwise be silent.
 setBackgroundFailureHandler(({ id, message }) => toast.error(message, { id }));
 
-// After a new release the old page files are gone: reload once to pick up the new ones.
-window.addEventListener("vite:preloadError", () => {
-  const last = Number(sessionStorage.getItem("reloadedForNewBuild"));
-  if (Date.now() - last < 30_000) return;
-  sessionStorage.setItem("reloadedForNewBuild", String(Date.now()));
-  window.location.reload();
+// After a new release the old page files are gone. Reload only if the server now serves a
+// different build: a failure on the current one must not loop or throw away what was typed.
+window.addEventListener("vite:preloadError", async () => {
+  const html = await fetch("/index.html", { cache: "no-store" })
+    .then((res) => (res.ok ? res.text() : null))
+    .catch(() => null);
+  if (html && !html.includes(new URL(import.meta.url).pathname)) {
+    window.location.reload();
+  }
 });
 
 // Initialize dark mode before mounting
