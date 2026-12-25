@@ -104,7 +104,6 @@ const RULES = {
   },
   ReportSnapshot: { required: ["title", "academicYear"] },
   Task: { trim: ["title"], required: ["title"] },
-  BoardCard: { trim: ["title"], required: ["title"] },
   Transaction: {
     trim: ["category", "description", "notes"],
     required: ["category", "description"],

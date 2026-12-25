@@ -157,18 +157,22 @@ before(async () => {
     await channelMessage(channelA, users.chairA.id, TAG.chA);
     await channelMessage(channelB, users.chairB.id, TAG.chB);
 
-    const card = (channel, title, assignee) =>
-      prisma.boardCard.create({
+    const card = async ({ societyId }, title, assignee) => {
+      const status = await prisma.taskStatusDef.upsert({
+        where: { societyId_name: { societyId, name: "calendar" } },
+        create: { societyId, name: "calendar" },
+        update: {},
+      });
+      return prisma.task.create({
         data: {
           title,
-          channelId: channel.id,
-          status: "TODO",
-          priority: "LOW",
-          order: 0,
+          societyId,
+          statusId: status.id,
           dueDate: day,
           assignees: { create: [{ userId: assignee }] },
         },
       });
+    };
     await card(channelA, TAG.cardA, users.memberA.id);
     await card(channelB, TAG.cardB, users.chairB.id);
   });
@@ -450,7 +454,7 @@ describe("combined path: a society-less account, then every probe", () => {
     assert.equal(leaksAny(read, write), false);
   });
 
-  test("the stranger cannot read channel messages or board cards of any society", async () => {
+  test("the stranger cannot read channel messages or tasks of any society", async () => {
     const channel = await withDatabase(target, (prisma) =>
       prisma.channel.findFirst({ where: { societyId: A } }),
     );
@@ -459,7 +463,7 @@ describe("combined path: a society-less account, then every probe", () => {
       "GET",
       `/channels/${channel.id}/messages`,
     );
-    const cards = await asStranger("GET", `/boards/${channel.id}/cards`);
+    const cards = await asStranger("GET", `/tasks?societyId=${A}`);
 
     assert.ok([401, 403].includes(messages.status), String(messages.status));
     assert.ok([401, 403].includes(cards.status), String(cards.status));

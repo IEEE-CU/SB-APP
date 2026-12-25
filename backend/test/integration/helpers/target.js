@@ -195,7 +195,6 @@ const MODEL_OF = {
   tasks: "task",
   opportunities: "opportunity",
   reactions: "reaction",
-  boardcards: "boardCard",
   notifications: "notification",
   milestones: "milestone",
   sprints: "sprint",

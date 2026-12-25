@@ -31,7 +31,7 @@ const { toPlainPreview } = require("../utils/conversationPreview");
  * notifications.
  */
 
-const CHANNEL_TYPES = ["chat", "board"];
+const CHANNEL_TYPES = ["chat"];
 
 const channelNotFound = () => new ServiceError(404, "Channel not found");
 const channelDenied = () =>
@@ -153,7 +153,7 @@ async function loadMessageInScope(ctx, id, notFound) {
 const assertChannelType = (type) => {
   if (type !== undefined && type !== null && !CHANNEL_TYPES.includes(type)) {
     const error = new ServiceError(400, "Validation Error");
-    error.errors = ["type must be chat or board"];
+    error.errors = ["type must be chat"];
     throw error;
   }
 };
@@ -173,6 +173,12 @@ async function listChannels(ctx, query) {
     if (!isValidId(query.societyId)) throw invalidId();
     societyId = query.societyId;
   } else {
+    // No unit named and a role that reaches every unit: "All units" lists them all.
+    if (ctx.scopeFilter && !Object.keys(ctx.scopeFilter).length) {
+      return prisma.channel.findMany({
+        orderBy: [{ name: "asc" }, { createdAt: "asc" }],
+      });
+    }
     societyId = ctx.userScope?.societyId || ctx.user.societyId;
 
     // AUD-029: a society chosen on the caller's behalf is held to the same scope
@@ -182,19 +188,7 @@ async function listChannels(ctx, query) {
     if (societyId && !isSocietyInScope(ctx, societyId)) throw deniedList();
   }
 
-  // With no society of their own, callers whose scope covers every society (the
-  // global advisor, branch-wide roles) get the first society, as before. For
-  // anyone else it is out of scope, so there is no default and the list is empty
-  // rather than another society's channels.
-  if (!societyId) {
-    const firstSociety = await prisma.society.findFirst({
-      orderBy: { createdAt: "asc" },
-      select: { id: true },
-    });
-    if (firstSociety && isSocietyInScope(ctx, firstSociety.id)) {
-      societyId = firstSociety.id;
-    }
-  }
+  // Without a society of their own there is nothing in scope to list.
   if (!societyId) return [];
 
   return prisma.channel.findMany({

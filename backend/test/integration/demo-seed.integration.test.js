@@ -64,9 +64,8 @@ describe("development seed", () => {
       ["project_reports", "type", "ReportType"],
       ["transactions", "approvalStatus", "ApprovalStatus"],
       ["transactions", "type", "TransactionType"],
-      ["tasks", "status", "TaskStatus"],
+      ["task_statuses", "category", "TaskCategory"],
       ["tasks", "priority", "Priority"],
-      ["board_cards", "status", "CardStatus"],
       ["sprints", "status", "SprintStatus"],
       ["milestones", "status", "MilestoneStatus"],
       ["channels", "type", "ChannelType"],
@@ -79,8 +78,12 @@ describe("development seed", () => {
       ).catch((error) => assert.fail(`${table}.${column}: ${error.message}`));
       // The three registration states a person can see plus attendance; "cancelled" is a
       // deleted or hidden row in the UI, so it is not seeded.
+      // "board" channels became task lists; the enum value stays behind.
       const expected =
-        table === "event_registrations" ? [{ v: "CANCELLED" }] : [];
+        {
+          event_registrations: [{ v: "CANCELLED" }],
+          channels: [{ v: "board" }],
+        }[table] || [];
       assert.deepEqual(missing, expected, `${table}.${column}`);
     }
     for (const type of [
@@ -153,10 +156,11 @@ describe("development seed", () => {
       "people without a position in the unit they are registered from": `FROM event_registrations r
         JOIN events e ON e.id = r."eventId" WHERE NOT EXISTS (SELECT 1 FROM appointments a
         WHERE a."userId" = r."userId" AND a."societyId" = e."societyId" AND a.status = 'approved')`,
-      "assignees outside the unit": `FROM board_card_assignees x JOIN board_cards c ON c.id = x."cardId"
-        JOIN channels ch ON ch.id = c."channelId" WHERE NOT EXISTS (SELECT 1 FROM appointments a
-        WHERE a."userId" = x."userId" AND a."societyId" = ch."societyId" AND a.status = 'approved')`,
-      "completed flag": `FROM tasks WHERE completed <> (status = 'COMPLETED')`,
+      "assignees outside the unit": `FROM task_assignees x JOIN tasks t ON t.id = x."taskId"
+        WHERE NOT EXISTS (SELECT 1 FROM appointments a
+        WHERE a."userId" = x."userId" AND a."societyId" = t."societyId" AND a.status = 'approved')`,
+      "completed flag": `FROM tasks t JOIN task_statuses s ON s.id = t."statusId"
+        WHERE (t."completedAt" IS NULL) = (s.category = 'done')`,
     };
     for (const [what, sql] of Object.entries(consistent))
       assert.equal(await count(sql), 0, what);

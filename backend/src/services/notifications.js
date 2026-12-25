@@ -30,6 +30,7 @@ const NOTIFICATION_TYPES = [
   "message",
   "reminder",
   "finance",
+  "mention",
 ];
 const MAX_TITLE = 120;
 const MAX_MESSAGE = 300;
@@ -289,12 +290,14 @@ const withFinanceAccess = (tx, userIds, societyId) =>
     ],
   });
 
-/** `withAccess` for channels, boards and their messages, which also need Community Hub. */
+/** `withAccess` for channels, tasks and messages, which also need Community Hub. */
 const withHubAccess = (tx, userIds, societyId) =>
   withAccess(tx, userIds, societyId, "community_hub:view");
 
 module.exports = {
   NOTIFICATION_TYPES,
+  activeNow,
+  GRANTING,
   notify,
   notifyDirectMessage,
   deliver,

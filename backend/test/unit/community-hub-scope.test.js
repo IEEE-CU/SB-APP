@@ -7,7 +7,6 @@ const {
   attachScope,
   isSocietyInScope,
 } = require("../../src/middleware/rbac");
-const boardsRouter = require("../../src/routes/boards");
 const sprintsRouter = require("../../src/routes/sprints");
 
 function mockRes() {
@@ -28,7 +27,7 @@ function mockRes() {
 // --- requirePermission / attachScope: unauthenticated -> 401 -----------------
 // (These are the two middleware every fixed community_hub route now runs
 // before touching any resource, so an unauthenticated caller never reaches
-// controller logic for channels/boards/notes/sprints/community messages.)
+// controller logic for channels/notes/sprints/community messages.)
 
 test("requirePermission rejects unauthenticated requests with 401", async () => {
   const req = {};
@@ -165,31 +164,9 @@ test('seed role catalog: branch-wide leadership roles retain scope "student_bran
 });
 
 // --- Mass-assignment allow-lists ----------------------------------------------
-// boards.js PUT /cards/:id and sprints.js PUT /sprints/:sprintId now assign
+// sprints.js PUT /sprints/:sprintId assigns
 // only whitelisted fields instead of Object.assign(resource, req.body), so a
-// legitimate edit can no longer relocate a card/sprint via channelId/societyId.
-
-test("board card PUT allow-list preserves legitimate editable fields", () => {
-  const fields = boardsRouter.EDITABLE_CARD_FIELDS;
-  for (const f of [
-    "title",
-    "description",
-    "status",
-    "priority",
-    "order",
-    "dueDate",
-    "assignees",
-    "projectId",
-    "parentCardId",
-    "blockedBy",
-  ]) {
-    assert.ok(fields.includes(f), `expected "${f}" to remain editable`);
-  }
-});
-
-test("board card PUT allow-list blocks channelId (the scope-defining field)", () => {
-  assert.ok(!boardsRouter.EDITABLE_CARD_FIELDS.includes("channelId"));
-});
+// legitimate edit can no longer relocate a sprint via societyId.
 
 test("sprint PUT allow-list preserves legitimate editable fields", () => {
   const fields = sprintsRouter.EDITABLE_SPRINT_FIELDS;

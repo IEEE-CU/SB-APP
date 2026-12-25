@@ -1,4 +1,6 @@
 const express = require("express");
+const { randomUUID } = require("node:crypto");
+const { lockUnit, ensureStatuses } = require("../services/tasks/shared");
 const router = express.Router({ mergeParams: true });
 const { authenticate, societyAccessByParam } = require("../middleware/auth");
 const { requirePermission } = require("../middleware/rbac");
@@ -201,24 +203,44 @@ router.post("/todoist", importGuards, async (req, res, next) => {
     }
     // Only strings reach the database: an object here would be read as a write operator.
     const text = (v) => (typeof v === "string" ? v : "");
-    const rows = tasks.map((t) => {
-      const title = text(t.content).trim() || text(t.title).trim();
-      const completed = Boolean(t.is_completed);
-      return {
-        title: title || "Imported Task",
-        description: text(t.description),
-        societyId: societyId.toLowerCase(),
-        userId: req.user.id,
-        status: completed ? "COMPLETED" : "NOT_STARTED",
-        completed,
-        priority:
-          t.priority === 4 ? "HIGH" : t.priority === 3 ? "MEDIUM" : "LOW",
-      };
-    });
-
-    // One statement: all tasks are imported or none.
-    const { count: importedTasks } = await prisma.task.createMany({
-      data: rows,
+    // Imported tasks are the importer's own private tasks. All of them or none.
+    const unit = societyId.toLowerCase();
+    const userId = req.user.id;
+    const importedTasks = await prisma.$transaction(async (tx) => {
+      await lockUnit(tx, unit);
+      await ensureStatuses(tx, unit);
+      const statuses = await tx.taskStatusDef.findMany({
+        where: { societyId: unit },
+        orderBy: [{ position: "asc" }, { id: "asc" }],
+      });
+      const open = statuses.find((s) => s.category === "open");
+      const done = statuses.find((s) => s.category === "done");
+      const { _max } = await tx.task.aggregate({
+        where: { societyId: unit },
+        _max: { position: true },
+      });
+      const rows = tasks.map((t, i) => {
+        const title = text(t.content).trim() || text(t.title).trim();
+        const completed = Boolean(t.is_completed);
+        return {
+          id: randomUUID(),
+          title: title.slice(0, 200) || "Imported Task",
+          description: text(t.description).slice(0, 20000),
+          societyId: unit,
+          isPrivate: true,
+          createdById: userId,
+          statusId: completed ? done.id : open.id,
+          completedAt: completed ? new Date() : null,
+          position: (_max.position ?? -1) + 1 + i,
+          priority:
+            t.priority === 4 ? "HIGH" : t.priority === 3 ? "MEDIUM" : "LOW",
+        };
+      });
+      const { count } = await tx.task.createMany({ data: rows });
+      await tx.taskAssignee.createMany({
+        data: rows.map((row) => ({ taskId: row.id, userId })),
+      });
+      return count;
     });
 
     res.json({

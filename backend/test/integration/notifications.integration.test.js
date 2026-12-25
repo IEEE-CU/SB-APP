@@ -74,6 +74,17 @@ async function call(key, method, route, body) {
   return { status: res.status, body: await res.json().catch(() => null) };
 }
 
+const reminderStatus = (prisma, name) =>
+  prisma.taskStatusDef.upsert({
+    where: { societyId_name: { societyId: A, name } },
+    create: {
+      societyId: A,
+      name,
+      category: name === "rem-done" ? "done" : "open",
+    },
+    update: {},
+  });
+
 async function ok(key, method, route, body) {
   const res = await call(key, method, route, body);
   assert.ok(
@@ -322,20 +333,17 @@ describe("someone whose position has ended", () => {
   test("hears nothing about events or cards they were on", async () => {
     const event = await ok("chairA", "POST", "/events", eventBody("gone", 1));
     await ok("memberA", "POST", `/events/${event.id}/register`);
-    const board = await ok("chairA", "POST", "/channels", {
-      name: `left-${RUN}`,
-      type: "board",
-      societyId: A,
-    });
     await setEnd(new Date(Date.now() - 1000));
     try {
       await ok("chairA", "PATCH", `/events/${event.id}`, { venue: "Hall 9" });
       await db((prisma) => sendReminders({ db: prisma }));
       await ok("chairA", "DELETE", `/events/${event.id}`);
-      await ok("chairA", "POST", `/boards/${board.id}/cards`, {
+      const task = await call("chairA", "POST", "/tasks", {
         title: "Card",
+        societyId: A,
         assignees: [ids.memberA],
       });
+      assert.equal(task.status, 400);
       assert.equal((await saved()).memberA, undefined);
     } finally {
       await setEnd(null);
@@ -431,13 +439,8 @@ describe("what is read, and what a bulk action covers", () => {
     assert.deepEqual(left, ["not shown"]);
   });
 
-  test("a role without Community Hub hears nothing about boards", async () => {
+  test("a role without Community Hub hears nothing about tasks", async () => {
     const where = { userId: ids.memberA, status: "approved" };
-    const board = await ok("chairA", "POST", "/channels", {
-      name: `nohub-${RUN}`,
-      type: "board",
-      societyId: A,
-    });
     const roles = await db(async (prisma) =>
       (await prisma.appointment.findMany({ where })).map((a) => a.roleId),
     );
@@ -450,10 +453,12 @@ describe("what is read, and what a bulk action covers", () => {
     );
     await db((prisma) => prisma.rolePermission.deleteMany({ where: view }));
     try {
-      await ok("chairA", "POST", `/boards/${board.id}/cards`, {
+      const task = await call("chairA", "POST", "/tasks", {
         title: "Card",
+        societyId: A,
         assignees: [ids.memberA],
       });
+      assert.equal(task.status, 400);
       assert.equal((await saved()).memberA, undefined);
     } finally {
       await db((prisma) => prisma.rolePermission.createMany({ data: grants }));
@@ -597,27 +602,33 @@ describe("appointments", () => {
 });
 
 describe("boards, replies and finance", () => {
-  test("only newly assigned people hear about a card", async () => {
-    const board = await ok("chairA", "POST", "/channels", {
-      name: `board-${RUN}`,
-      type: "board",
-      societyId: A,
-    });
-    const card = await ok("chairA", "POST", `/boards/${board.id}/cards`, {
+  test("only newly assigned people hear about an assignment", async () => {
+    const task = await ok("chairA", "POST", "/tasks", {
       title: "Card",
+      societyId: A,
       assignees: [ids.memberA, ids.chairA],
     });
     let map = await saved();
     assert.deepEqual(toldKeys(map), ["memberA"]);
-    assert.equal(map.memberA[0].link, `/boards/${board.id}`);
-    await ok("chairA", "PUT", `/boards/cards/${card.id}`, {
+    assert.equal(map.memberA[0].link, `/tasks?task=${task.id}`);
+    await ok("chairA", "PATCH", `/tasks/${task.id}`, {
       title: "Renamed",
       assignees: [ids.memberA, ids.advisorA],
     });
-    await ok("chairA", "PUT", `/boards/cards/${card.id}`, { status: "DONE" });
     map = await saved();
     assert.deepEqual(toldKeys(map), ["advisorA", "memberA"]);
     assert.equal(map.memberA.length, 1);
+
+    const meta = await ok("chairA", "GET", `/tasks/meta?societyId=${A}`);
+    await ok("chairA", "PATCH", `/tasks/${task.id}`, {
+      statusId: meta.statuses.find((x) => x.category === "done").id,
+    });
+    map = await saved();
+    assert.deepEqual(toldKeys(map), ["advisorA", "memberA"]);
+    assert.deepEqual(map.memberA.map((n) => n.title).sort(), [
+      "Task assigned to you",
+      "Task completed",
+    ]);
   });
 
   test("a reply tells the parent's author, by either route, but not about their own", async () => {
@@ -777,36 +788,22 @@ describe("reminders", () => {
           registrations: { create: [{ userId: ids.memberA }] },
         },
       });
-      const task = (title, dueDate, completed = false) => ({
-        title,
-        dueDate,
-        completed,
-        status: completed ? "COMPLETED" : "NOT_STARTED",
-        userId: ids.chairA,
-        societyId: A,
-      });
-      await prisma.task.createMany({
-        data: [
-          task("due", tomorrow),
-          task("done", tomorrow, true),
-          task("later", new Date("2031-03-13T00:00:00.000Z")),
-          task("past", new Date("2031-03-09T00:00:00.000Z")),
-        ],
-      });
-      const board = await prisma.channel.create({
-        data: { name: `remind-${RUN}`, societyId: A, type: "board" },
-      });
-      card = await prisma.boardCard.create({
-        data: {
-          title: "Poster",
-          channelId: board.id,
-          dueDate: tomorrow,
-          // chairB holds no position in society A, so the board is closed to them.
-          assignees: {
-            create: [{ userId: ids.advisorA }, { userId: ids.chairB }],
+      const create = async (title, dueDate, assignees, status = "rem-open") =>
+        prisma.task.create({
+          data: {
+            title,
+            dueDate,
+            societyId: A,
+            statusId: (await reminderStatus(prisma, status)).id,
+            assignees: { create: assignees.map((userId) => ({ userId })) },
           },
-        },
-      });
+        });
+      await create("due", tomorrow, [ids.chairA]);
+      await create("done", tomorrow, [ids.chairA], "rem-done");
+      await create("later", new Date("2031-03-13T00:00:00.000Z"), [ids.chairA]);
+      await create("past", new Date("2031-03-09T00:00:00.000Z"), [ids.chairA]);
+      // chairB holds no position in society A, so its tasks are closed to them.
+      card = await create("Poster", tomorrow, [ids.advisorA, ids.chairB]);
     }),
   );
 
@@ -837,9 +834,12 @@ describe("reminders", () => {
         where: { id: event.id },
         data: { date: later },
       });
-      await prisma.boardCard.update({
+      await prisma.task.update({
         where: { id: card.id },
-        data: { dueDate: later, status: "DONE" },
+        data: {
+          dueDate: later,
+          statusId: (await reminderStatus(prisma, "rem-done")).id,
+        },
       });
     });
     const dayBefore = new Date("2031-03-19T12:00:00.000Z");
@@ -860,14 +860,17 @@ describe("reminders", () => {
   test("what is created on its own day is still reminded, by the Indian calendar", async () => {
     const day = (d) => new Date(`2032-05-${d}T00:00:00.000Z`);
     await db(async (prisma) => {
-      await prisma.task.createMany({
-        data: ["09", "10", "11", "12"].map((d) => ({
-          title: `day ${d}`,
-          dueDate: day(d),
-          userId: ids.chairA,
-          societyId: A,
-        })),
-      });
+      const { id: statusId } = await reminderStatus(prisma, "rem-open");
+      for (const d of ["09", "10", "11", "12"])
+        await prisma.task.create({
+          data: {
+            title: `day ${d}`,
+            dueDate: day(d),
+            societyId: A,
+            statusId,
+            assignees: { create: [{ userId: ids.chairA }] },
+          },
+        });
       for (const [title, time] of [
         ["begun", "09:00"],
         ["tonight", "18:00"],
