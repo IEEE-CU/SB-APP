@@ -3,7 +3,7 @@
 // The server's copy of the allowlist in frontend/src/components/ui/RichTextEditor.tsx:
 // what is stored is safe to show, whoever called the API.
 
-const { parseFragment, serialize } = require("parse5");
+const { parseFragment, serialize, defaultTreeAdapter } = require("parse5");
 const { ValidationError } = require("../db/validation");
 
 const ALLOWED = new Set(
@@ -19,8 +19,30 @@ const DROPPED = new Set(
 );
 const LINK = /^(https?:|mailto:|tel:)/i;
 const HAS_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
-// Parsing deeply nested markup gets slow; no real document comes near this.
+// No real document comes near these. The length also bounds the parser's cost per tag,
+// which grows with the square of the number of attributes.
+const MAX_LENGTH = 100_000;
 const MAX_TAGS = 5000;
+// The parser makes far more elements than there are tags: unclosed formatting is reopened
+// in every following paragraph. So what it creates is counted too.
+const MAX_ELEMENTS = 20_000;
+
+const tooMuch = () =>
+  new ValidationError(["that text is too long or has too much formatting"]);
+
+function parseBounded(value) {
+  let elements = 0;
+  return parseFragment(value, {
+    treeAdapter: {
+      ...defaultTreeAdapter,
+      createElement(...args) {
+        elements += 1;
+        if (elements > MAX_ELEMENTS) throw tooMuch();
+        return defaultTreeAdapter.createElement(...args);
+      },
+    },
+  });
+}
 const MAX_DEPTH = 50;
 
 function safeLink(value) {
@@ -73,9 +95,9 @@ function cleanRichText(value) {
   if (typeof value !== "string")
     throw new ValidationError(["that text must be a string"]);
   if (!/<[a-z!/?]/i.test(value)) return value;
-  if (value.split("<").length > MAX_TAGS)
-    throw new ValidationError(["that text has too much formatting"]);
-  const fragment = parseFragment(value);
+  if (value.length > MAX_LENGTH || value.split("<").length > MAX_TAGS)
+    throw tooMuch();
+  const fragment = parseBounded(value);
   fragment.childNodes = cleanChildren(fragment, 0);
   return serialize(fragment);
 }

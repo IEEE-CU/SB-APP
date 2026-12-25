@@ -49,3 +49,14 @@ test("deep or enormous markup cannot stall the server", () => {
     name: "ValidationError",
   });
 });
+
+test("reopened formatting and huge attribute lists are refused quickly", () => {
+  const unclosed = Array.from({ length: 2000 }, (_, i) => `<b a${i}>`).join("");
+  const started = Date.now();
+  for (const value of [
+    `<p>${unclosed}` + "<p>x".repeat(2000),
+    `<p ${"a ".repeat(100_000)}>`,
+  ])
+    assert.throws(() => cleanRichText(value), { name: "ValidationError" });
+  assert.ok(Date.now() - started < 3000);
+});
