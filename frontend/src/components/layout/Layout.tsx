@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { Outlet, useLocation } from "react-router-dom";
+import { Outlet, useLocation, useNavigation } from "react-router-dom";
 import { useSocietyStore } from "@/store/societyStore";
 import Header from "./Header";
 import Sidebar from "./Sidebar";
@@ -8,6 +8,7 @@ import { usePresence } from "@/hooks/usePresence";
 export default function Layout() {
   usePresence();
   const location = useLocation();
+  const loadingPage = useNavigation().state === "loading";
   const activeSocietyId = useSocietyStore((s) => s.activeSocietyId);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -40,6 +41,14 @@ export default function Layout() {
 
       <div className="flex flex-1 flex-col min-w-0 overflow-hidden bg-canvas">
         <Header onMenuClick={() => setSidebarOpen(true)} />
+        {/* The old page stays up while the next one downloads; this says it is coming. */}
+        {loadingPage && (
+          <div
+            role="progressbar"
+            aria-label="Loading page"
+            className="h-0.5 w-full bg-primary animate-pulse"
+          />
+        )}
         <main
           ref={mainRef}
           className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6"

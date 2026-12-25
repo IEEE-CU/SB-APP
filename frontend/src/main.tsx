@@ -12,6 +12,14 @@ import "./index.css";
 // A refresh that fails while old data is on screen would otherwise be silent.
 setBackgroundFailureHandler(({ id, message }) => toast.error(message, { id }));
 
+// After a new release the old page files are gone: reload once to pick up the new ones.
+window.addEventListener("vite:preloadError", () => {
+  const last = Number(sessionStorage.getItem("reloadedForNewBuild"));
+  if (Date.now() - last < 30_000) return;
+  sessionStorage.setItem("reloadedForNewBuild", String(Date.now()));
+  window.location.reload();
+});
+
 // Initialize dark mode before mounting
 useThemeStore.getState().initTheme();
 

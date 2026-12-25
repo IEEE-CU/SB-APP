@@ -45,6 +45,10 @@ test.describe("channels and messages through the cache", () => {
     await expect.poll(loads).toBe(1);
 
     await spaNavigate(page, "/dashboard");
+    // the page is downloaded first: leaving again before it shows would close nothing
+    await expect(
+      page.getByRole("heading", { name: "Dashboard" }),
+    ).toBeVisible();
     const before = loads();
     await spaNavigate(page, "/channels/general");
     // the cached list is on screen straight away, not behind a loading state
@@ -73,6 +77,10 @@ test.describe("channels and messages through the cache", () => {
 
     // coming back later still shows it exactly once (cache + refresh never double it)
     await spaNavigate(page, "/dashboard");
+    // the page is downloaded first: leaving again before it shows would close nothing
+    await expect(
+      page.getByRole("heading", { name: "Dashboard" }),
+    ).toBeVisible();
     await spaNavigate(page, "/channels/general");
     await expect(page.getByText(text)).toHaveCount(1, { timeout: 20_000 });
     await page.waitForTimeout(1_000);

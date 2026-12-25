@@ -13,6 +13,19 @@ export default defineConfig({
       "@": path.resolve(__dirname, "./src"),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // Changes less often than the app, so browsers keep it across releases.
+        manualChunks: (id) =>
+          /node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/.test(
+            id,
+          )
+            ? "react"
+            : undefined,
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: {
