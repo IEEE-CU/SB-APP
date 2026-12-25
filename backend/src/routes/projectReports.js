@@ -21,6 +21,7 @@ const {
   quoted,
   approversOf,
 } = require("../services/notifications");
+const { cleanRichText } = require("../utils/richText");
 
 const router = express.Router();
 
@@ -282,7 +283,7 @@ router.post(
           const row = await tx.projectReport.create({
             data: {
               ...data,
-              description: description || content || "",
+              description: cleanRichText(description || content || ""),
               type: data.type || "general",
               societyId: finalSocietyId,
               projectId: projectId || null,
@@ -348,8 +349,9 @@ router.patch(
       }
 
       const data = reportData(body);
-      if (description !== undefined) data.description = description;
-      else if (content !== undefined) data.description = content;
+      if (description !== undefined)
+        data.description = cleanRichText(description);
+      else if (content !== undefined) data.description = cleanRichText(content);
       if (status !== undefined) {
         if (status !== "DRAFT" && status !== "SUBMITTED") {
           throw new ValidationError(["status must be DRAFT or SUBMITTED"]);

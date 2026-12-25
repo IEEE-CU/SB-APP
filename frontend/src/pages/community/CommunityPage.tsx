@@ -1,6 +1,5 @@
 import { Link } from "react-router-dom";
 import { useCallback, useEffect, useRef, useState } from "react";
-import DOMPurify from "dompurify";
 import { useSearchParams } from "react-router-dom";
 import { useMarkReadWhileOpen } from "@/queries/notifications";
 import { UserPresenceBadge } from "@/components/ui/UserPresenceBadge";
@@ -1001,11 +1000,9 @@ export default function CommunityPage() {
                                 : "bg-canvas-soft text-ink border-hairline"
                             }`}
                           >
-                            <div
-                              dangerouslySetInnerHTML={{
-                                __html: DOMPurify.sanitize(msg.content),
-                              }}
-                            />
+                            <div className="whitespace-pre-wrap break-words">
+                              {msg.content}
+                            </div>
 
                             {msg.poll && (
                               <PollCard

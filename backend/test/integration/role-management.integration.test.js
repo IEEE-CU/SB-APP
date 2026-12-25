@@ -479,6 +479,16 @@ describe("role-permission matrix: authorization is unchanged", () => {
       ...extra,
     });
 
+  test("only the super admin can read the matrix", async () => {
+    assert.equal((await call(null, "GET", "/role-permissions")).status, 401);
+    const other = await call("chairA", "GET", "/role-permissions");
+    assert.equal(other.status, 403);
+    assert.equal(other.body.error.code, "PERMISSION_DENIED");
+    const admin = await call("admin", "GET", "/role-permissions");
+    assert.equal(admin.status, 200);
+    assert.ok(admin.body.data.length > 0);
+  });
+
   test("anonymous requests are 401", async () => {
     assert.equal((await update(null)).status, 401);
   });

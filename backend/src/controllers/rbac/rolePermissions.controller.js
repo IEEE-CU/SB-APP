@@ -13,6 +13,17 @@ const populated = ({ roleId, permissionId, ...row }) => row;
  */
 const getRolePermissions = async (req, res, next) => {
   try {
+    // The matrix describes every position in every society: same audience as changing it.
+    if (!req.user.isSuperAdmin) {
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: "PERMISSION_DENIED",
+          message: "Only Super Admin can view role permissions",
+        },
+      });
+    }
+
     const { role: roleFilter, module: moduleFilter } = req.query;
     const filter = {};
 

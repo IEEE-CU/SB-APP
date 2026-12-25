@@ -1,4 +1,6 @@
 const express = require("express");
+const { cleanRichText } = require("../utils/richText");
+
 const router = express.Router({ mergeParams: true });
 const { authenticate } = require("../middleware/auth");
 const {
@@ -144,7 +146,7 @@ router.post(
       };
       // Omitted fields take the column defaults ("Untitled Note", "").
       if (title !== undefined) data.title = title;
-      if (content !== undefined) data.content = content;
+      if (content !== undefined) data.content = cleanRichText(content);
 
       let note;
       try {
@@ -223,7 +225,7 @@ router.put(
 
       const data = {};
       if (title !== undefined) data.title = title;
-      if (content !== undefined) data.content = content;
+      if (content !== undefined) data.content = cleanRichText(content);
       // Unchanged visibility is left out so a stale request cannot undo the author's change.
       if (isPublic !== undefined && isPublic !== note.isPublic)
         data.isPublic = isPublic;

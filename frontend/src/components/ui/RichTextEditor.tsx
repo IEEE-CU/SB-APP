@@ -25,6 +25,8 @@ const SANITIZE_CONFIG = {
   ALLOWED_TAGS: [
     "p",
     "br",
+    // what Chrome makes on Enter; without it the lines run together
+    "div",
     "strong",
     "b",
     "em",
