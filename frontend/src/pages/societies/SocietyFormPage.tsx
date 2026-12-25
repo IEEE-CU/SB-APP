@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Tag } from "lucide-react";
 import { useForm } from "react-hook-form";
@@ -7,16 +7,12 @@ import { z } from "zod";
 import toast from "react-hot-toast";
 import { societyService, type SaveSocietyPayload } from "@/services/societies";
 import { useWrite } from "@/queries/useWrite";
-import { loadRecordForEdit } from "@/queries/editLoad";
-import { currentScope } from "@/queries/useScope";
-import { queryClient } from "@/lib/queryClient";
 import { CreateLayout, Input, SelectChip, Textarea } from "@/components/ui";
-import { classifyLoadError } from "@/components/layout/PageLayouts";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useBreadcrumbLabel } from "@/store/breadcrumbStore";
 import { slugify } from "@/utils/slug";
-import { extractServerError } from "@/lib/format";
-import type { SocietyType } from "@/types/models";
+import type { SocietyType, Society } from "@/types/models";
+import { useEditRecord } from "@/hooks/useEditRecord";
 
 const SOCIETY_TYPES: { value: SocietyType; label: string }[] = [
   { value: "SOCIETY", label: "Society" },
@@ -37,16 +33,22 @@ const schema = z.object({
 type FormInput = z.input<typeof schema>;
 type Form = z.output<typeof schema>;
 
+const fetchList = (signal: AbortSignal) =>
+  societyService.getSocieties(1, 100, true, signal).then((r) => r.data);
+const fetchDetail = (id: string, signal: AbortSignal) =>
+  societyService.getSociety(id, signal).then((r) => r.data);
+const match = (s: Society, slug: string) =>
+  s.id === slug ||
+  slugify(s.shortName || s.name) === slug ||
+  slugify(s.name) === slug;
+const titleOf = (s: Society) => s.name;
+const LIST_EXTRA = [true];
+
 export default function SocietyFormPage() {
   const { slug, id } = useParams<{ slug?: string; id?: string }>();
   const targetIdentifier = slug || id;
   const isEdit = !!targetIdentifier;
 
-  const [loading, setLoading] = useState(isEdit);
-  const [loadStatus, setLoadStatus] = useState<
-    "ready" | "not-found" | "forbidden" | "error"
-  >("ready");
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const saveSociety = useWrite(
     "societies",
@@ -55,18 +57,9 @@ export default function SocietyFormPage() {
       return societyService.createSociety(v.body);
     },
   );
-  const [serverError, setServerError] = useState<string | null>(null);
-  const [societyId, setSocietyId] = useState<string | null>(null);
-  const [societyName, setSocietyName] = useState<string | null>(null);
   const navigate = useNavigate();
 
   const { isSuperAdmin } = usePermissions();
-
-  useBreadcrumbLabel(
-    targetIdentifier,
-    societyName,
-    isEdit ? "Society" : undefined,
-  );
 
   const {
     register,
@@ -89,37 +82,8 @@ export default function SocietyFormPage() {
   const watchedType = watch("type");
   const watchedBudget = watch("budget");
 
-  const loadSociety = useCallback(async () => {
-    if (!targetIdentifier || !isSuperAdmin) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setLoadError(null);
-    setLoadStatus("ready");
-    try {
-      const { id: resolvedId, record: s } = await loadRecordForEdit({
-        client: queryClient,
-        resource: "societies",
-        scope: currentScope(),
-        slug: targetIdentifier,
-        listLimit: 100,
-        listExtra: [true],
-        fetchList: (signal) =>
-          societyService.getSocieties(1, 100, true, signal).then((r) => r.data),
-        fetchDetail: (id, signal) =>
-          societyService.getSociety(id, signal).then((r) => r.data),
-        match: (s, slug) =>
-          s.id === slug ||
-          slugify(s.shortName || s.name) === slug ||
-          slugify(s.name) === slug,
-      });
-      setSocietyId(resolvedId);
-      if (!s) {
-        setLoadStatus("not-found");
-        return;
-      }
-      setSocietyName(s.name);
+  const fill = useCallback(
+    (s: Society) => {
       reset({
         name: s.name,
         shortName: s.shortName || "",
@@ -127,18 +91,35 @@ export default function SocietyFormPage() {
         budget: s.budget ?? 0,
         description: s.description || "",
       });
-    } catch (err) {
-      const classified = classifyLoadError(err, "Failed to load society.");
-      setLoadStatus(classified.status);
-      setLoadError(classified.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [targetIdentifier, isSuperAdmin, reset]);
+    },
+    [reset],
+  );
 
-  useEffect(() => {
-    void loadSociety();
-  }, [loadSociety]);
+  const {
+    recordId: societyId,
+    recordTitle: societyName,
+    serverError,
+    setServerError,
+    saveFailed,
+    gate,
+  } = useEditRecord({
+    slug: targetIdentifier,
+    canEdit: isSuperAdmin,
+    resource: "societies",
+    failureMessage: "Failed to load society.",
+    listExtra: LIST_EXTRA,
+    fetchList,
+    fetchDetail,
+    match,
+    titleOf,
+    fill,
+  });
+
+  useBreadcrumbLabel(
+    targetIdentifier,
+    societyName,
+    isEdit ? "Society" : undefined,
+  );
 
   const onSubmit = async (data: Form) => {
     setServerError(null);
@@ -170,9 +151,7 @@ export default function SocietyFormPage() {
       window.dispatchEvent(new Event("societies-updated"));
       void navigate("/societies");
     } catch (err) {
-      const msg = extractServerError(err, "Failed to save society");
-      setServerError(msg);
-      toast.error(msg);
+      saveFailed(err, "Failed to save society");
     } finally {
       setSubmitting(false);
     }
@@ -189,14 +168,10 @@ export default function SocietyFormPage() {
       submitLabel={isEdit ? "Save changes" : "Create society"}
       submitting={submitting}
       serverError={serverError}
-      loading={loading}
-      forbidden={!isSuperAdmin || loadStatus === "forbidden"}
+      {...gate(isSuperAdmin)}
       forbiddenMessage="Only administrators can create or edit societies."
-      notFound={loadStatus === "not-found"}
       notFoundTitle="Society not found"
       notFoundMessage="The requested society could not be found."
-      error={loadStatus === "error" ? loadError : null}
-      onRetry={loadSociety}
       titleInputProps={{
         id: "society-name",
         placeholder: "Society name",

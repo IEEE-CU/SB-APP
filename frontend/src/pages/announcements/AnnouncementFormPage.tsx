@@ -10,17 +10,15 @@ import {
   type AnnouncementPayload,
 } from "@/services/announcements";
 import { useWrite } from "@/queries/useWrite";
-import { loadRecordForEdit } from "@/queries/editLoad";
-import { currentScope } from "@/queries/useScope";
-import { queryClient } from "@/lib/queryClient";
 import { CreateLayout, RichTextEditor, SelectChip } from "@/components/ui";
-import { classifyLoadError } from "@/components/layout/PageLayouts";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useHeldSocieties } from "@/hooks/useHeldSocieties";
 import { useAuthStore } from "@/store/authStore";
 import { useBreadcrumbLabel } from "@/store/breadcrumbStore";
 import { slugify } from "@/utils/slug";
-import { extractServerError, extractSocietyId } from "@/lib/format";
+import { extractSocietyId } from "@/lib/format";
+import { useEditRecord } from "@/hooks/useEditRecord";
+import type { Announcement } from "@/types/models";
 
 const schema = z
   .object({
@@ -36,16 +34,19 @@ const schema = z
 
 type Form = z.infer<typeof schema>;
 
+const fetchList = (signal: AbortSignal) =>
+  announcementService.getAnnouncements(1, 100, signal).then((r) => r.data);
+const fetchDetail = (id: string, signal: AbortSignal) =>
+  announcementService.getAnnouncement(id, signal).then((r) => r.data);
+const match = (a: Announcement, slug: string) =>
+  a.id === slug || slugify(a.title) === slug;
+const titleOf = (a: Announcement) => a.title;
+
 export default function AnnouncementFormPage() {
   const { slug, id } = useParams<{ slug?: string; id?: string }>();
   const targetIdentifier = slug || id;
   const isEdit = !!targetIdentifier;
 
-  const [loading, setLoading] = useState(isEdit);
-  const [loadStatus, setLoadStatus] = useState<
-    "ready" | "not-found" | "forbidden" | "error"
-  >("ready");
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const createAnnouncement = useWrite(
     "announcements",
@@ -55,11 +56,6 @@ export default function AnnouncementFormPage() {
     "announcements",
     ({ id, payload }: { id: string; payload: AnnouncementPayload }) =>
       announcementService.updateAnnouncement(id, payload),
-  );
-  const [serverError, setServerError] = useState<string | null>(null);
-  const [announcementId, setAnnouncementId] = useState<string | null>(null);
-  const [announcementTitle, setAnnouncementTitle] = useState<string | null>(
-    null,
   );
   const navigate = useNavigate();
 
@@ -75,12 +71,6 @@ export default function AnnouncementFormPage() {
   const isAuthorized = isEdit ? canEdit : canCreate;
 
   const { societies, defaultSocietyId, seesAll } = useHeldSocieties();
-
-  useBreadcrumbLabel(
-    targetIdentifier,
-    announcementTitle,
-    isEdit ? "Announcement" : undefined,
-  );
 
   const {
     register,
@@ -109,35 +99,8 @@ export default function AnnouncementFormPage() {
     }
   }, [isEdit, defaultSocietyId, watchSocietyId, setValue]);
 
-  const loadAnnouncement = useCallback(async () => {
-    if (!targetIdentifier || !canEdit) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setLoadError(null);
-    setLoadStatus("ready");
-    try {
-      const { id: resolvedId, record: a } = await loadRecordForEdit({
-        client: queryClient,
-        resource: "announcements",
-        scope: currentScope(),
-        slug: targetIdentifier,
-        listLimit: 100,
-        fetchList: (signal) =>
-          announcementService
-            .getAnnouncements(1, 100, signal)
-            .then((r) => r.data),
-        fetchDetail: (id, signal) =>
-          announcementService.getAnnouncement(id, signal).then((r) => r.data),
-        match: (a, slug) => a.id === slug || slugify(a.title) === slug,
-      });
-      setAnnouncementId(resolvedId);
-      if (!a) {
-        setLoadStatus("not-found");
-        return;
-      }
-      setAnnouncementTitle(a.title);
+  const fill = useCallback(
+    (a: Announcement) => {
       reset({
         title: a.title,
         content:
@@ -145,18 +108,34 @@ export default function AnnouncementFormPage() {
         targetAudience: a.targetAudience ?? "SOCIETY",
         societyId: extractSocietyId(a.societyId) || defaultSocietyId,
       });
-    } catch (err) {
-      const classified = classifyLoadError(err, "Failed to load announcement.");
-      setLoadStatus(classified.status);
-      setLoadError(classified.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [targetIdentifier, canEdit, defaultSocietyId, reset]);
+    },
+    [defaultSocietyId, reset],
+  );
 
-  useEffect(() => {
-    void loadAnnouncement();
-  }, [loadAnnouncement]);
+  const {
+    recordId: announcementId,
+    recordTitle: announcementTitle,
+    serverError,
+    setServerError,
+    saveFailed,
+    gate,
+  } = useEditRecord({
+    slug: targetIdentifier,
+    canEdit: canEdit,
+    resource: "announcements",
+    failureMessage: "Failed to load announcement.",
+    fetchList,
+    fetchDetail,
+    match,
+    titleOf,
+    fill,
+  });
+
+  useBreadcrumbLabel(
+    targetIdentifier,
+    announcementTitle,
+    isEdit ? "Announcement" : undefined,
+  );
 
   const onSubmit = async (data: Form) => {
     setServerError(null);
@@ -179,9 +158,7 @@ export default function AnnouncementFormPage() {
       }
       void navigate("/announcements");
     } catch (err) {
-      const msg = extractServerError(err, "Failed to save announcement");
-      setServerError(msg);
-      toast.error(msg);
+      saveFailed(err, "Failed to save announcement");
     } finally {
       setSubmitting(false);
     }
@@ -213,14 +190,10 @@ export default function AnnouncementFormPage() {
       submitLabel={isEdit ? "Save changes" : "Publish"}
       submitting={submitting}
       serverError={serverError}
-      loading={loading}
-      forbidden={!isAuthorized || loadStatus === "forbidden"}
+      {...gate(isAuthorized)}
       forbiddenMessage="You do not have permission to create or edit announcements."
-      notFound={loadStatus === "not-found"}
       notFoundTitle="Announcement not found"
       notFoundMessage="The requested announcement could not be found."
-      error={loadStatus === "error" ? loadError : null}
-      onRetry={loadAnnouncement}
       titleInputProps={{
         id: "announcement-title",
         placeholder: "Announcement title",

@@ -7,18 +7,15 @@ import { z } from "zod";
 import toast from "react-hot-toast";
 import { reportService, type SaveReportPayload } from "@/services/reports";
 import { useWrite } from "@/queries/useWrite";
-import { loadRecordForEdit } from "@/queries/editLoad";
-import { currentScope } from "@/queries/useScope";
-import { queryClient } from "@/lib/queryClient";
 import { CreateLayout, RichTextEditor, SelectChip } from "@/components/ui";
 import { Property, PropertyList, Section } from "@/components/ui";
-import { classifyLoadError } from "@/components/layout/PageLayouts";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useHeldSocieties } from "@/hooks/useHeldSocieties";
 import { useBreadcrumbLabel } from "@/store/breadcrumbStore";
 import { slugify } from "@/utils/slug";
-import { extractServerError, extractSocietyId } from "@/lib/format";
-import type { PopulatedSocietyRef } from "@/types/models";
+import { extractSocietyId } from "@/lib/format";
+import type { PopulatedSocietyRef, Report } from "@/types/models";
+import { useEditRecord } from "@/hooks/useEditRecord";
 
 const reportSchema = z.object({
   title: z.string().trim().min(1, "Title is required"),
@@ -31,16 +28,19 @@ const reportSchema = z.object({
 
 type ReportForm = z.infer<typeof reportSchema>;
 
+const fetchList = (signal: AbortSignal) =>
+  reportService.getReports(1, 100, signal).then((r) => r.data);
+const fetchDetail = (id: string, signal: AbortSignal) =>
+  reportService.getReport(id, signal).then((r) => r.data);
+const match = (r: Report, slug: string) =>
+  r.id === slug || slugify(r.title) === slug || r.slug === slug;
+const titleOf = (r: Report) => r.title;
+
 export default function ReportFormPage() {
   const { slug, id } = useParams<{ slug?: string; id?: string }>();
   const targetIdentifier = slug || id;
   const isEdit = !!targetIdentifier;
 
-  const [loading, setLoading] = useState(isEdit);
-  const [loadStatus, setLoadStatus] = useState<
-    "ready" | "not-found" | "forbidden" | "error"
-  >("ready");
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
   // One write for the whole save, so cached reports refresh once, after the final request.
@@ -60,9 +60,6 @@ export default function ReportFormPage() {
       return res;
     },
   );
-  const [serverError, setServerError] = useState<string | null>(null);
-  const [reportId, setReportId] = useState<string | null>(null);
-  const [reportTitle, setReportTitle] = useState<string | null>(null);
   const [reportStatus, setReportStatus] = useState<"DRAFT" | "SUBMITTED">(
     "SUBMITTED",
   );
@@ -74,12 +71,6 @@ export default function ReportFormPage() {
   const isAuthorized = isEdit ? canEdit : canCreate;
 
   const { societies, defaultSocietyId, seesAll } = useHeldSocieties();
-
-  useBreadcrumbLabel(
-    targetIdentifier,
-    reportTitle,
-    isEdit ? "Report" : undefined,
-  );
 
   const {
     register,
@@ -108,34 +99,8 @@ export default function ReportFormPage() {
     }
   }, [isEdit, defaultSocietyId, watchSocietyId, setValue]);
 
-  const loadReport = useCallback(async () => {
-    if (!targetIdentifier || !canEdit) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setLoadError(null);
-    setLoadStatus("ready");
-    try {
-      const { id: resolvedId, record: r } = await loadRecordForEdit({
-        client: queryClient,
-        resource: "reports",
-        scope: currentScope(),
-        slug: targetIdentifier,
-        listLimit: 100,
-        fetchList: (signal) =>
-          reportService.getReports(1, 100, signal).then((r) => r.data),
-        fetchDetail: (id, signal) =>
-          reportService.getReport(id, signal).then((r) => r.data),
-        match: (r, slug) =>
-          r.id === slug || slugify(r.title) === slug || r.slug === slug,
-      });
-      setReportId(resolvedId);
-      if (!r) {
-        setLoadStatus("not-found");
-        return;
-      }
-      setReportTitle(r.title);
+  const fill = useCallback(
+    (r: Report) => {
       const upperStatus = String(r.status || "").toUpperCase();
       setReportStatus(upperStatus === "DRAFT" ? "DRAFT" : "SUBMITTED");
       reset({
@@ -149,18 +114,34 @@ export default function ReportFormPage() {
           extractSocietyId(r.societyId as PopulatedSocietyRef) ||
           defaultSocietyId,
       });
-    } catch (err) {
-      const classified = classifyLoadError(err, "Failed to load report.");
-      setLoadStatus(classified.status);
-      setLoadError(classified.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [targetIdentifier, canEdit, defaultSocietyId, reset]);
+    },
+    [defaultSocietyId, reset],
+  );
 
-  useEffect(() => {
-    void loadReport();
-  }, [loadReport]);
+  const {
+    recordId: reportId,
+    recordTitle: reportTitle,
+    serverError,
+    setServerError,
+    saveFailed,
+    gate,
+  } = useEditRecord({
+    slug: targetIdentifier,
+    canEdit: canEdit,
+    resource: "reports",
+    failureMessage: "Failed to load report.",
+    fetchList,
+    fetchDetail,
+    match,
+    titleOf,
+    fill,
+  });
+
+  useBreadcrumbLabel(
+    targetIdentifier,
+    reportTitle,
+    isEdit ? "Report" : undefined,
+  );
 
   const saveWithStatus = async (
     data: ReportForm,
@@ -193,9 +174,7 @@ export default function ReportFormPage() {
       }
       void navigate("/reports");
     } catch (err) {
-      const msg = extractServerError(err, "Failed to save report");
-      setServerError(msg);
-      toast.error(msg);
+      saveFailed(err, "Failed to save report");
     } finally {
       setSubmitting(false);
       setSavingDraft(false);
@@ -234,14 +213,10 @@ export default function ReportFormPage() {
       submitting={submitting}
       savingDraft={savingDraft}
       serverError={serverError}
-      loading={loading}
-      forbidden={!isAuthorized || loadStatus === "forbidden"}
+      {...gate(isAuthorized)}
       forbiddenMessage="You do not have permission to create or edit reports."
-      notFound={loadStatus === "not-found"}
       notFoundTitle="Report not found"
       notFoundMessage="The requested report could not be found."
-      error={loadStatus === "error" ? loadError : null}
-      onRetry={loadReport}
       titleInputProps={{
         id: "report-title",
         placeholder: "Report title",
