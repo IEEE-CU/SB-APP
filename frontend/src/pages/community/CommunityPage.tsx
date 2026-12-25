@@ -346,7 +346,6 @@ export default function CommunityPage() {
       {/* Create Channel Modal */}
       <CreateChannelModal
         isOpen={showCreateChannel}
-        defaultType="chat"
         onClose={() => setShowCreateChannel(false)}
         onSuccess={(created) => {
           if (created) {

@@ -41,7 +41,7 @@ const ROUTES = [
   "/opportunities",
   "/officers",
   "/admin/users",
-  "/boards",
+  "/my-work",
   "/community",
   "/events/new",
   "/projects/new",

@@ -108,6 +108,7 @@ const authenticate = async (req, res, next) => {
     if (header && !isValidId(header)) {
       return res.status(403).json({
         success: false,
+        code: "UNIT_NOT_ALLOWED",
         message: "You hold no current position in that unit.",
       });
     }
@@ -115,6 +116,7 @@ const authenticate = async (req, res, next) => {
     if (!(await applyUnit(user, unitId))) {
       return res.status(403).json({
         success: false,
+        code: "UNIT_NOT_ALLOWED",
         message: "You hold no current position in that unit.",
       });
     }

@@ -1,6 +1,7 @@
 import { UserPresenceBadge } from "@/components/ui/UserPresenceBadge";
 import { Hash, Lock, Plus } from "lucide-react";
 import { Button, EmptyState } from "@/components/ui";
+import { useSocietyStore } from "@/store/societyStore";
 import { type Channel, type Conversation } from "@/types/models";
 
 interface Props {
@@ -32,6 +33,13 @@ export function ChatSidebar({
   setMobileShowChat,
   onNewDm,
 }: Props) {
+  const { activeSocietyId, societies } = useSocietyStore();
+  // Looking at all units, two of them can each have a "general": say which is which.
+  const unitOf = (societyId?: string) =>
+    activeSocietyId
+      ? undefined
+      : societies.find((s) => s.id === societyId)?.shortName;
+
   return (
     <div
       className={`w-full md:w-64 border-r border-hairline bg-canvas-soft flex flex-col h-full ${
@@ -110,6 +118,11 @@ export function ChatSidebar({
                         <Hash size={14} className="flex-shrink-0" />
                       )}
                       <span className="truncate">{chan.name}</span>
+                      {unitOf(chan.societyId) && (
+                        <span className="ml-auto text-caption text-ink-muted flex-shrink-0">
+                          {unitOf(chan.societyId)}
+                        </span>
+                      )}
                     </button>
                   ))}
                 </div>

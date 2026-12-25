@@ -1,11 +1,10 @@
-// Pages that the route walk only rendered: officers, users & roles, profile, opportunities, boards.
+// Pages that the route walk only rendered: officers, users & roles, profile, opportunities.
 // Each test drives the real write through the UI and checks the result against the server.
 import { test, expect } from "@playwright/test";
 import {
   api,
   disposableAdmin,
   disposableMember,
-  fixtureToken,
   withDatabase,
   OLD_PASSWORD,
   signIn,
@@ -265,58 +264,5 @@ test.describe("opportunities (the external listings are stubbed)", () => {
     await expect(page.getByText("Computer Society Scholarship")).toBeVisible({
       timeout: 20_000,
     });
-  });
-});
-
-test.describe("boards", () => {
-  test("a card is added to a column, moved to another, and is still there after a reload", async ({
-    page,
-  }) => {
-    const user = await disposableAdmin("kanban");
-    const admin = await fixtureToken("admin");
-    const name = `kanban-${Date.now() % 100000}`;
-    const created = await api("POST", "/channels", admin, {
-      name,
-      type: "board",
-      societyId: target.ready.fixtures.societies.A.id,
-    });
-    expect(created.status, created.text).toBe(201);
-
-    await signIn(page, user.email, OLD_PASSWORD);
-    await page.goto(`/boards/${name}`);
-    await page.getByRole("button", { name: "Add card to To Do" }).click();
-    await page.getByLabel("Title *").fill("Write the agenda");
-    await page.getByRole("button", { name: "Create card" }).click();
-    await expect(page.getByText("Card created")).toBeVisible({
-      timeout: 20_000,
-    });
-    const card = page.locator("h4", { hasText: "Write the agenda" });
-    await expect(card).toBeVisible();
-
-    const moved = page.waitForResponse(
-      (r) =>
-        r.request().method() === "PUT" &&
-        /\/api\/v1\/boards\/cards\//.test(new URL(r.url()).pathname) &&
-        r.ok(),
-    );
-    await page.getByTitle("Move to In Progress").click();
-    await moved; // the reload below must not cancel the save
-    await page.reload();
-    const columns = page.locator("h4", { hasText: "Write the agenda" });
-    await expect(columns).toHaveCount(1, { timeout: 20_000 });
-    // the server agrees about where it is
-    const list = await api(
-      "GET",
-      `/boards/${created.json.data.id}/cards`,
-      admin,
-    );
-    expect(list.status, list.text).toBe(200);
-    const cards = (list.json.data ?? list.json) as {
-      title: string;
-      status: string;
-    }[];
-    expect(cards.find((c) => c.title === "Write the agenda")?.status).toBe(
-      "IN_PROGRESS",
-    );
   });
 });

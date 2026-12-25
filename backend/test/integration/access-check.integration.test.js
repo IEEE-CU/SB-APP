@@ -222,6 +222,8 @@ describe("x-unit-id header", () => {
       });
       assert.equal(res.status, 403, value);
       assert.equal(res.body.success, false);
+      // the screen drops the chosen unit only on this code
+      assert.equal(res.body.code, "UNIT_NOT_ALLOWED");
     }
   });
 });

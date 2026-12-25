@@ -44,6 +44,7 @@ export default function Modal({
         <div
           role="dialog"
           aria-modal="true"
+          aria-label={title || undefined}
           className={`bg-surface border border-hairline rounded-md shadow-modal w-full ${widthClass} max-h-[90vh] overflow-y-auto p-4 sm:p-5`}
         >
           <div className="flex items-center justify-between gap-3 mb-4">

@@ -19,7 +19,6 @@ export const SOURCE_META: Record<
 > = {
   CalendarEvent: { label: "Calendar", badgeVariant: "success" },
   Event: { label: "Events", badgeVariant: "primary" },
-  BoardCard: { label: "Board cards", badgeVariant: "warning" },
   Task: { label: "Tasks", badgeVariant: "neutral" },
   Message: { label: "Sessions", badgeVariant: "neutral" },
 };

@@ -35,8 +35,6 @@ Placeholders that exist in the code on purpose, plus follow-ups from the audits.
 | Landing page: translucent sticky header                  | Scrolling lets section text and blue buttons show through the nav bar behind the links. Give the header an opaque or blurred background (about 30 minutes).                                                                                                                                                                                                                                                                        |
 | Notification follow-ups                                  | Mentions are not covered. No email or push: people see notifications only in the app.                                                                                                                                                                                                                                                                                                                                              |
 | Remove `any` types in the frontend                       | 46 uses of `any` weaken `npm run typecheck`. Replace with real types, starting with API payloads (about 3 hours).                                                                                                                                                                                                                                                                                                                  |
-| Channel list "All units" view                            | For branch-wide roles the channel list with no unit selected shows only the first society's channels (old behaviour, kept). Channels in other units appear after picking that unit. Decide whether to list all (about 30 minutes).                                                                                                                                                                                                 |
-| Forbidden project shows generic error                    | Opening another unit's project as a scoped office-bearer shows "Something went wrong" instead of a not-allowed message. Access is correctly blocked (about 20 minutes).                                                                                                                                                                                                                                                            |
 | Real Postgres plus Garage run                            | Manually exercised on Postgres: S3 service layer on Garage (upload/list/download/delete OK), finance API (create, self-approve denied, approve, double-approve and edit-after-approval rejected, reversal, balance, scoping), change-password (old 401, new 200). Not covered: S3 over HTTP (storage router is unmounted, AUD-001) and finance UI (none exists). Admin can approve their own reversal; chairs cannot self-approve. |
 | Logout in another tab can clear a newer session cookie   | Logout deletes the `sb_session` cookie by name, so a slow logout response from one tab can remove the cookie a login in another tab just set. The tab that logs out now waits for the server, which removes the same-tab case; the cross-tab case would need a session id the server can compare (about 2 hours).                                                                                                                  |
 | Dialogs: keyboard focus and saving state                 | The shared `Modal` does not move or restore focus. While saving, forms are `inert`, so screen readers lose the status, and a request with no timeout leaves the dialog open (reload to leave).                                                                                                                                                                                                                                     |
@@ -101,18 +99,18 @@ Done: the frontend reads through TanStack Query (`frontend/src/queries`, `lib/qu
 
 `backend/src/services/notifications.js` holds the rules. A producer calls `notify(tx, ...)` inside the transaction that makes the change and `deliver(io, rows)` after it commits, so a notification exists exactly when the change was saved. The person who acted is never told.
 
-| Type           | When                                                    | Who is told                                           |
-| -------------- | ------------------------------------------------------- | ----------------------------------------------------- |
-| `announcement` | Published                                               | Its audience (everyone, leadership, or the society)   |
-| `event`        | Date, time or venue changed, or event cancelled         | People registered, for events that are not over       |
-| `report`       | Submitted / approved                                    | The society's approvers / the author                  |
-| `appointment`  | Proposed / approved / turned down / ended               | Approvers / officer and proposer / proposer / officer |
-| `appointment`  | Role reassigned by an administrator                     | That user                                             |
-| `assignment`   | Added to a board card                                   | The people newly assigned                             |
-| `reply`        | Someone replied to a message                            | The message's author, if still in the society         |
-| `message`      | New direct message (one per conversation until read)    | The other person                                      |
-| `reminder`     | Today or tomorrow: event, unfinished task or board card | People registered / owner / assignees                 |
-| `finance`      | Transaction approved or rejected                        | Its creator                                           |
+| Type           | When                                                 | Who is told                                           |
+| -------------- | ---------------------------------------------------- | ----------------------------------------------------- |
+| `announcement` | Published                                            | Its audience (everyone, leadership, or the society)   |
+| `event`        | Date, time or venue changed, or event cancelled      | People registered, for events that are not over       |
+| `report`       | Submitted / approved                                 | The society's approvers / the author                  |
+| `appointment`  | Proposed / approved / turned down / ended            | Approvers / officer and proposer / proposer / officer |
+| `appointment`  | Role reassigned by an administrator                  | That user                                             |
+| `assignment`   | Added to a task                                      | The people newly assigned                             |
+| `reply`        | Someone replied to a message                         | The message's author, if still in the society         |
+| `message`      | New direct message (one per conversation until read) | The other person                                      |
+| `reminder`     | Today or tomorrow: event, or unfinished task         | People registered / owner / assignees                 |
+| `finance`      | Transaction approved or rejected                     | Its creator                                           |
 
 Where nobody in the society can approve, the super admins are told. The bell (`components/layout/NotificationDrawer.tsx`) reads through `queries/notifications.ts`. Live events go to the room `user:<id>`, which also works across instances with the Redis adapter.
 

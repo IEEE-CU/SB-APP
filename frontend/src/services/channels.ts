@@ -20,7 +20,6 @@ export const channelsService = {
   createChannel: (data: {
     name: string;
     icon?: string;
-    type?: "chat" | "board";
     categoryName?: string;
     societyId?: string;
   }) => api.post<ApiResponse<Channel>>("/channels", data),
@@ -30,7 +29,6 @@ export const channelsService = {
     data: {
       name?: string;
       icon?: string;
-      type?: "chat" | "board";
       categoryName?: string;
     },
   ) => api.put<ApiResponse<Channel>>(`/channels/${channelId}`, data),

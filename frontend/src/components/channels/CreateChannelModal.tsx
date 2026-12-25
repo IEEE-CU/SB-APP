@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Building2, LayoutGrid, MessageSquare, Smile } from "lucide-react";
+import { Building2, Smile } from "lucide-react";
 import { channelsService } from "@/services/channels";
 import { invalidateAfterWrite, queryClient } from "@/lib/queryClient";
 import { useSocietyStore } from "@/store/societyStore";
@@ -16,7 +16,6 @@ import type { Channel } from "@/types/models";
 
 interface CreateChannelModalProps {
   isOpen: boolean;
-  defaultType?: "chat" | "board";
   onClose: () => void;
   onSuccess?: (channel?: Channel) => void;
 }
@@ -25,7 +24,6 @@ const PRESET_ICONS = ["💬", "📢", "📋", "🚀", "🛠️", "📅", "💡",
 
 export default function CreateChannelModal({
   isOpen,
-  defaultType = "chat",
   onClose,
   onSuccess,
 }: CreateChannelModalProps) {
@@ -33,8 +31,7 @@ export default function CreateChannelModal({
   const { societies, defaultSocietyId, seesAll } = useHeldSocieties();
 
   const [name, setName] = useState("");
-  const [icon, setIcon] = useState(defaultType === "board" ? "📋" : "💬");
-  const [type, setType] = useState<"chat" | "board">(defaultType);
+  const [icon, setIcon] = useState("💬");
   const [categoryName, setCategoryName] = useState("");
   const [societyId, setSocietyId] = useState(
     activeSocietyId || defaultSocietyId || "",
@@ -45,14 +42,13 @@ export default function CreateChannelModal({
 
   useEffect(() => {
     if (isOpen) {
-      setType(defaultType);
-      setIcon(defaultType === "board" ? "📋" : "💬");
+      setIcon("💬");
       setSocietyId(activeSocietyId || defaultSocietyId || "");
       setCategoryName("");
       setError("");
       setNameError("");
     }
-  }, [isOpen, defaultType, activeSocietyId, defaultSocietyId]);
+  }, [isOpen, activeSocietyId, defaultSocietyId]);
 
   const kebabName = name
     .toLowerCase()
@@ -66,11 +62,7 @@ export default function CreateChannelModal({
     setNameError("");
 
     if (!name.trim()) {
-      setNameError(
-        type === "board"
-          ? "Board name is required"
-          : "Channel name is required",
-      );
+      setNameError("Channel name is required");
       return;
     }
     if (!kebabName) {
@@ -83,29 +75,20 @@ export default function CreateChannelModal({
       const res = await channelsService.createChannel({
         name: kebabName,
         icon: icon.trim() || "💬",
-        type,
         categoryName: categoryName.trim() || undefined,
         societyId: societyId || activeSocietyId || undefined,
       });
 
       const created = res.data?.data;
-      // The sidebar, Boards and chat pages read channels through the query cache.
+      // The sidebar and chat pages read channels through the query cache.
       void invalidateAfterWrite(queryClient, "channels");
       setName("");
-      setIcon(defaultType === "board" ? "📋" : "💬");
-      setType(defaultType);
+      setIcon("💬");
       setCategoryName("");
       onSuccess?.(created);
       onClose();
     } catch (err) {
-      setError(
-        extractServerError(
-          err,
-          type === "board"
-            ? "Failed to create board"
-            : "Failed to create channel",
-        ),
-      );
+      setError(extractServerError(err, "Failed to create channel"));
     } finally {
       setLoading(false);
     }
@@ -117,34 +100,20 @@ export default function CreateChannelModal({
     description: s.name,
   }));
 
-  const typeOptions = [
-    { value: "chat", label: "Chat", description: "Text messaging feed" },
-    { value: "board", label: "Board", description: "Kanban cards & columns" },
-  ];
-
-  const isBoard = type === "board";
-
   return (
-    <Modal
-      isOpen={isOpen}
-      onClose={onClose}
-      title={isBoard ? "New board" : "New channel"}
-      size="lg"
-    >
+    <Modal isOpen={isOpen} onClose={onClose} title="New channel" size="lg">
       <CreateLayout
         variant="dialog"
         formId="create-channel-form"
         onSubmit={handleSubmit}
         onCancel={onClose}
-        submitLabel={isBoard ? "Create board" : "Create channel"}
+        submitLabel="Create channel"
         submitting={loading}
         serverError={error || null}
         titleInputProps={{
           id: "channel-name",
-          placeholder: isBoard
-            ? "Board name (e.g. sprint-planning)"
-            : "Channel name (e.g. general)",
-          "aria-label": isBoard ? "Board name" : "Channel name",
+          placeholder: "Channel name (e.g. general)",
+          "aria-label": "Channel name",
           value: name,
           onChange: (e) => {
             setName(e.target.value);
@@ -172,15 +141,6 @@ export default function CreateChannelModal({
                 onChange={setSocietyId}
               />
             )}
-            <SelectChip
-              label="Type"
-              icon={
-                isBoard ? <LayoutGrid size={13} /> : <MessageSquare size={13} />
-              }
-              value={type}
-              options={typeOptions}
-              onChange={(val) => setType(val === "board" ? "board" : "chat")}
-            />
             <PropertyChip
               label="Icon"
               value={icon || "💬"}
@@ -224,7 +184,7 @@ export default function CreateChannelModal({
           id="channel-category"
           label="Category"
           type="text"
-          placeholder={isBoard ? "e.g. boards" : "e.g. text channels"}
+          placeholder="e.g. text channels"
           value={categoryName}
           onChange={(e) => setCategoryName(e.target.value)}
         />

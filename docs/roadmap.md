@@ -8,14 +8,14 @@ Effort: S = hours, M = about a day, L = several days. "Have" means some code exi
 
 | Feature                                       | In this app                               | Today                               | Effort |
 | --------------------------------------------- | ----------------------------------------- | ----------------------------------- | ------ |
-| Hierarchy: Space > Folder > List              | Unit > Event or project > Task list       | Tasks are flat                      | M      |
-| Assignees, due dates, priority                | Job assignment to officers                | Partial                             | M      |
-| Notification inbox                            | Mentions are missing                      | Inbox, live bell and reminders work | M      |
-| My Work                                       | Everything due for me, across my units    | My Tasks page                       | S      |
-| List, board, calendar views of the same tasks | One task model, three views               | Separate boards and tasks           | M      |
-| Custom statuses per list                      | Planned > Approval > Running > Report due | Fixed                               | S      |
-| Task comments, attachments, activity          | On every task                             | No                                  | M      |
-| Subtasks and checklists                       | Event checklists                          | No                                  | S      |
+| Hierarchy: Space > Folder > List              | Unit > Event or project > Task list       | Built                               | M      |
+| Assignees, due dates, priority                | Job assignment to officers                | Built                               | M      |
+| Notification inbox                            | Mentions on tasks only                    | Inbox, live bell and reminders work | M      |
+| My Work                                       | Everything due for me, across my units    | Built                               | S      |
+| List, board, calendar views of the same tasks | One task model, three views               | Built                               | M      |
+| Custom statuses per list                      | Planned > Approval > Running > Report due | Built                               | S      |
+| Task comments, attachments, activity          | On every task                             | Built                               | M      |
+| Subtasks and checklists                       | Event checklists                          | Built                               | S      |
 
 ### Do next (saves the most officer time)
 

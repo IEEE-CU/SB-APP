@@ -49,6 +49,7 @@ api.interceptors.response.use(
       }
     } else if (
       err.response?.status === 403 &&
+      err.response?.data?.code === "UNIT_NOT_ALLOWED" &&
       err.config?.headers?.["x-unit-id"] &&
       useSocietyStore.getState().activeSocietyId
     ) {

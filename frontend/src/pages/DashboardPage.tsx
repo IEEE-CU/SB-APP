@@ -19,26 +19,15 @@ import {
 import type { BadgeVariant } from "@/components/ui/Badge";
 import type { Column } from "@/components/ui/DataTable";
 import { usePermissions } from "@/hooks/usePermissions";
-import { useSocietyStore } from "@/store/societyStore";
-import { useAuthStore } from "@/store/authStore";
-import { resolveTaskSociety } from "@/lib/taskSociety";
 import {
   useEventList,
   useProjectList,
   useReportList,
   useUpcomingEvents,
 } from "@/queries/lists";
-import { useTasks } from "@/queries/work";
+import { useMyTasks } from "@/queries/work";
+import type { TaskCard } from "@/services/tasks";
 import type { Project } from "@/types/models";
-
-interface TaskRow {
-  id: string;
-  title: string;
-  completed?: boolean;
-  status: string;
-  dueDate?: string;
-  priority?: string;
-}
 
 interface SectionState<T> {
   items: T[];
@@ -113,43 +102,24 @@ function formatDate(value?: string): string {
 
 export default function DashboardPage() {
   const navigate = useNavigate();
-  const { hasAccess, isSuperAdmin } = usePermissions();
-  const { activeSocietyId, societies } = useSocietyStore();
-  const user = useAuthStore((state) => state.user);
+  const { hasAccess } = usePermissions();
 
   const canReadEvents = hasAccess("events", "read");
   const canReadProjects = hasAccess("projects", "read");
   const canReadReports = hasAccess("reports", "read");
   const canCreateEvent = hasAccess("events", "create");
 
-  const taskSociety = resolveTaskSociety({
-    user,
-    isSuperAdmin,
-    activeSocietyId,
-    societies,
-  });
-  const taskSocietyId =
-    taskSociety.status === "ready" ? taskSociety.societyId : null;
-
-  const tasksQuery = useTasks<TaskRow>(taskSocietyId);
+  const tasksQuery = useMyTasks();
   const eventsQuery = useUpcomingEvents(6, { enabled: canReadEvents });
   const eventCountQuery = useEventList(1, 1, { enabled: canReadEvents });
   const projectsQuery = useProjectList(1, 5, { enabled: canReadProjects });
   const reportsQuery = useReportList(1, 1, { enabled: canReadReports });
 
-  const openTasks = (tasksQuery.data ?? []).filter(
-    (t) => !t.completed && t.status !== "COMPLETED",
-  );
-  const tasksState: SectionState<TaskRow> = {
-    items: taskSocietyId ? openTasks.slice(0, 6) : [],
-    total: taskSocietyId ? openTasks.length : 0,
-    loading: taskSocietyId
-      ? tasksQuery.isLoading
-      : taskSociety.status === "loading",
-    error:
-      taskSocietyId && showsLoadError(tasksQuery)
-        ? "Failed to load tasks."
-        : null,
+  const tasksState: SectionState<TaskCard> = {
+    items: (tasksQuery.data?.data ?? []).slice(0, 6),
+    total: tasksQuery.data?.total ?? 0,
+    loading: tasksQuery.isLoading,
+    error: showsLoadError(tasksQuery) ? "Failed to load tasks." : null,
   };
   const eventsState = sectionFrom(
     eventsQuery,
@@ -222,10 +192,10 @@ export default function DashboardPage() {
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => navigate("/tasks")}
+              onClick={() => navigate("/my-work")}
             >
               <CheckSquare size={14} />
-              <span>My tasks</span>
+              <span>My work</span>
             </Button>
             {canCreateEvent && (
               <Button
@@ -248,7 +218,7 @@ export default function DashboardPage() {
           label="Open tasks"
           value={tasksState.loading ? "—" : tasksState.total}
           icon={<CheckSquare size={16} />}
-          onClick={() => navigate("/tasks")}
+          onClick={() => navigate("/my-work")}
         />
         <StatTile
           className="h-[74px] px-3.5 py-2.5"
@@ -278,10 +248,10 @@ export default function DashboardPage() {
         {/* My tasks */}
         <section className="flex flex-col gap-2 min-w-0">
           <div className="flex items-center justify-between">
-            <h2 className="text-section text-ink">My tasks</h2>
+            <h2 className="text-section text-ink">My work</h2>
             <button
               type="button"
-              onClick={() => navigate("/tasks")}
+              onClick={() => navigate("/my-work")}
               className="text-caption font-medium text-primary hover:underline"
             >
               View all
@@ -307,21 +277,15 @@ export default function DashboardPage() {
               className="py-6"
               icon={<CheckSquare size={20} />}
               title="No open tasks"
-              description={
-                taskSociety.status === "missing"
-                  ? "Select a society workspace in the sidebar to view tasks."
-                  : "You have no open tasks right now."
-              }
+              description="You have no open tasks right now."
               action={
-                taskSociety.status !== "missing" ? (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => navigate("/tasks")}
-                  >
-                    Open tasks
-                  </Button>
-                ) : undefined
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => navigate("/tasks")}
+                >
+                  Open tasks
+                </Button>
               }
             />
           ) : (
@@ -330,7 +294,7 @@ export default function DashboardPage() {
                 <button
                   key={task.id}
                   type="button"
-                  onClick={() => navigate("/tasks")}
+                  onClick={() => navigate(`/my-work?task=${task.id}`)}
                   className="w-full flex items-center justify-between gap-3 px-3 py-2.5 text-left hover:bg-surface-hover"
                 >
                   <div className="min-w-0 flex-1">
@@ -343,11 +307,7 @@ export default function DashboardPage() {
                       </p>
                     )}
                   </div>
-                  <Badge variant={statusBadgeVariant(task.status)}>
-                    <span className="capitalize">
-                      {formatStatus(task.status)}
-                    </span>
-                  </Badge>
+                  <Badge variant="neutral">{task.status.name}</Badge>
                 </button>
               ))}
             </div>

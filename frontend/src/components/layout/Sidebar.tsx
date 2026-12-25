@@ -5,7 +5,7 @@ import {
   Building2,
   Calendar,
   FolderKanban,
-  LayoutGrid,
+  ListTodo,
   FileText,
   Megaphone,
   NotebookPen,
@@ -40,7 +40,8 @@ interface NavItem {
 
 const homeItems: NavItem[] = [
   { to: "/dashboard", icon: LayoutDashboard, label: "Dashboard", module: null },
-  { to: "/tasks", icon: CheckSquare, label: "My Tasks", module: null },
+  { to: "/my-work", icon: ListTodo, label: "My Work", module: null },
+  { to: "/tasks", icon: CheckSquare, label: "Tasks", module: null },
   { to: "/calendar", icon: Calendar, label: "Calendar", module: null },
 ];
 
@@ -51,12 +52,6 @@ const workspaceItems: NavItem[] = [
     icon: FolderKanban,
     label: "Projects",
     module: "projects",
-  },
-  {
-    to: "/boards",
-    icon: LayoutGrid,
-    label: "Boards",
-    module: "community_hub",
   },
   { to: "/reports", icon: FileText, label: "Reports", module: "reports" },
   { to: "/finance", icon: Wallet, label: "Finance", module: "finance" },

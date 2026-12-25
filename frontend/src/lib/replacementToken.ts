@@ -11,6 +11,7 @@ export function acceptReplacementToken(data: unknown): string | null {
   const token = (data as { token?: unknown }).token;
   if (typeof token !== "string") return null;
   const parts = token.split(".");
-  if (parts.length !== 3 || !parts.every((part) => SEGMENT.test(part))) return null;
+  if (parts.length !== 3 || !parts.every((part) => SEGMENT.test(part)))
+    return null;
   return token;
 }
