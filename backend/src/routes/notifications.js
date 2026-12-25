@@ -10,6 +10,7 @@ const {
   deliverRead,
   deliverChanged,
 } = require("../services/notifications");
+const { notFound } = require("../utils/http");
 
 const MAX_LIMIT = 100;
 // As many as "select all" can hold; their ids fit well inside the body limit.
@@ -194,11 +195,8 @@ router.patch("/read-all", authenticate, async (req, res, next) => {
 // PATCH /api/v1/notifications/:id/read
 router.patch("/:id/read", authenticate, async (req, res, next) => {
   try {
-    const notFound = () =>
-      res
-        .status(404)
-        .json({ success: false, message: "Notification not found" });
-    if (!isValidId(req.params.id)) return notFound();
+    if (!isValidId(req.params.id))
+      return notFound(res, "Notification not found");
     const id = req.params.id.toLowerCase();
 
     // Own notifications only: the user id is part of the match.
@@ -206,12 +204,12 @@ router.patch("/:id/read", authenticate, async (req, res, next) => {
       where: { id, userId: req.user.id },
       data: { isRead: true },
     });
-    if (count === 0) return notFound();
+    if (count === 0) return notFound(res, "Notification not found");
 
     const notification = await prisma.notification.findUnique({
       where: { id },
     });
-    if (!notification) return notFound();
+    if (!notification) return notFound(res, "Notification not found");
     deliverRead(req.app.get("io"), req.user.id, id);
     res.json({ success: true, data: toApi(notification) });
   } catch (err) {

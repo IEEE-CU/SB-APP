@@ -4,6 +4,7 @@ const { isGrantingLevel } = require("../../middleware/rbac");
 const { selectAppointment } = require("../../services/appointments");
 const { prisma } = require("../../config/prisma");
 const { isValidId } = require("../../db/ids");
+const { invalidId } = require("../../utils/http");
 
 const PERMISSION_DENIED_BODY = {
   success: false,
@@ -39,9 +40,7 @@ const getUserPermissions = async (req, res, next) => {
       }
       // A malformed id is a client error, not "a user with no permissions".
       if (!isValidId(userId)) {
-        return res
-          .status(400)
-          .json({ success: false, message: "Invalid ID format." });
+        return invalidId(res);
       }
       targetUserId = userId.toLowerCase();
     }

@@ -13,6 +13,8 @@ class ServiceError extends Error {
   }
 }
 
+const invalidId = () => new ServiceError(400, "Invalid ID format.");
+
 /** Express catch helper: answer a ServiceError, pass everything else on. */
 function respondOrNext(res, next, error) {
   if (error instanceof ServiceError) {
@@ -23,4 +25,8 @@ function respondOrNext(res, next, error) {
   return next(error);
 }
 
-module.exports = { ServiceError, respondOrNext };
+module.exports = {
+  invalidId,
+  ServiceError,
+  respondOrNext,
+};

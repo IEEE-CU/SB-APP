@@ -22,6 +22,7 @@ const {
 } = require("../services/finance");
 const { EVENT_INCLUDE, eventToApi } = require("../services/events");
 const { PROJECT_INCLUDE, projectToApi } = require("../services/projects");
+const { invalidId } = require("../utils/http");
 
 const router = express.Router();
 
@@ -133,9 +134,7 @@ router.get("/society/:societyId", societyAccess, async (req, res, next) => {
   try {
     const { societyId } = req.params;
     if (!isValidId(societyId)) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Invalid ID format." });
+      return invalidId(res);
     }
     const id = societyId.toLowerCase();
 

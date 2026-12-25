@@ -9,6 +9,7 @@ const {
 const { prisma } = require("../config/prisma");
 const { isValidId } = require("../db/ids");
 const { toDate, toInt } = require("../db/coerce");
+const { invalidId } = require("../utils/http");
 
 // Fields a caller may update via PUT /sprints/:sprintId. Deliberately
 // excludes `societyId` so an edit cannot be used to relocate a sprint past
@@ -31,8 +32,6 @@ const outOfScope = (res, what = "society") =>
     success: false,
     message: `Access denied. You do not have access to this ${what}.`,
   });
-const invalidId = (res) =>
-  res.status(400).json({ success: false, message: "Invalid ID format." });
 const invalid = (res, errors) =>
   res.status(400).json({ success: false, message: "Validation Error", errors });
 

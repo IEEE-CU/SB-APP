@@ -10,7 +10,7 @@ const {
   transactionToApi,
   requireAmount,
 } = require("./finance");
-const { ServiceError } = require("./serviceError");
+const { ServiceError, invalidId } = require("./serviceError");
 const { parseLimit } = require("../utils/pagination");
 
 /*
@@ -42,7 +42,6 @@ const inCallerScope = (user, societyId) => {
   return Boolean(own) && own === (societyId ? String(societyId) : null);
 };
 
-const invalidId = () => new ServiceError(400, "Invalid ID format.");
 const outOfScope = () =>
   new ServiceError(403, "Access restricted to your own society");
 const conflict = (message) => new ServiceError(409, message);

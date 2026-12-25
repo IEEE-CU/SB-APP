@@ -3,6 +3,7 @@ const { prisma } = require("../config/prisma");
 const { authenticate } = require("../middleware/auth");
 const { isValidId } = require("../db/ids");
 const { toDate } = require("../db/coerce");
+const { invalidId, notFound } = require("../utils/http");
 
 const router = express.Router();
 router.use(authenticate);
@@ -107,9 +108,7 @@ router.get("/", async (req, res, next) => {
 
     if (societyId !== undefined && societyId !== "") {
       if (typeof societyId !== "string" || !isValidId(societyId))
-        return res
-          .status(400)
-          .json({ success: false, message: "Invalid ID format." });
+        return invalidId(res);
       where.societyId = societyId.toLowerCase();
     }
     if (categoryName) {
@@ -178,9 +177,7 @@ router.post("/", async (req, res, next) => {
     let targetSocietyId;
     if (societyId) {
       if (typeof societyId !== "string" || !isValidId(societyId)) {
-        return res
-          .status(400)
-          .json({ success: false, message: "Invalid ID format." });
+        return invalidId(res);
       }
       const wanted = societyId.toLowerCase();
       const exists = await prisma.society.findUnique({
@@ -245,18 +242,13 @@ router.post("/", async (req, res, next) => {
  */
 const updateTask = async (req, res, next) => {
   try {
-    const notFound = () =>
-      res.status(404).json({ success: false, message: "Task not found" });
-    if (!isValidId(req.params.id))
-      return res
-        .status(400)
-        .json({ success: false, message: "Invalid ID format." });
+    if (!isValidId(req.params.id)) return invalidId(res);
     const id = req.params.id.toLowerCase();
 
     const task = await prisma.task.findFirst({
       where: { id, userId: req.user.id },
     });
-    if (!task) return notFound();
+    if (!task) return notFound(res, "Task not found");
 
     const body = req.body && typeof req.body === "object" ? req.body : {};
     const has = (k) => Object.prototype.hasOwnProperty.call(body, k);
@@ -313,16 +305,11 @@ router.patch("/:id", updateTask);
  */
 router.delete("/:id", async (req, res, next) => {
   try {
-    const notFound = () =>
-      res.status(404).json({ success: false, message: "Task not found" });
-    if (!isValidId(req.params.id))
-      return res
-        .status(400)
-        .json({ success: false, message: "Invalid ID format." });
+    if (!isValidId(req.params.id)) return invalidId(res);
     const { count } = await prisma.task.deleteMany({
       where: { id: req.params.id.toLowerCase(), userId: req.user.id },
     });
-    if (!count) return notFound();
+    if (!count) return notFound(res, "Task not found");
     res.json({ success: true, message: "Task deleted" });
   } catch (error) {
     next(error);

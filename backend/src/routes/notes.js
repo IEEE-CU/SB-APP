@@ -11,6 +11,7 @@ const {
 const { prisma } = require("../config/prisma");
 const { isValidId } = require("../db/ids");
 const { ValidationError } = require("../db/validation");
+const { invalidId, notFound } = require("../utils/http");
 
 // AUD-032: Note.isPublic controls who may READ a note; it never widens what a caller may
 // edit or delete (community_hub permissions and society scope still apply).
@@ -41,10 +42,6 @@ const invalidIsPublic = (res) =>
   res
     .status(400)
     .json({ success: false, message: "isPublic must be true or false" });
-const notFound = (res) =>
-  res.status(404).json({ success: false, message: "Note not found" });
-const invalidId = (res) =>
-  res.status(400).json({ success: false, message: "Invalid ID format." });
 const outOfScope = (res, what = "society") =>
   res.status(403).json({
     success: false,
@@ -181,7 +178,7 @@ router.get(
       if (!isValidId(req.params.noteId) || !isValidId(req.params.societyId))
         return invalidId(res);
       const note = await findVisible(req, true);
-      if (!note) return notFound(res);
+      if (!note) return notFound(res, "Note not found");
       if (!isSocietyInScope(req, note.societyId))
         return outOfScope(res, "note");
       res.json({ success: true, data: noteToApi(note) });
@@ -207,7 +204,7 @@ router.put(
       if (!isValidId(req.params.noteId) || !isValidId(req.params.societyId))
         return invalidId(res);
       const note = await findVisible(req);
-      if (!note) return notFound(res);
+      if (!note) return notFound(res, "Note not found");
       if (!isSocietyInScope(req, note.societyId))
         return outOfScope(res, "note");
       // Only the creator or an administrator may change who can see a note.
@@ -253,7 +250,7 @@ router.delete(
       if (!isValidId(req.params.noteId) || !isValidId(req.params.societyId))
         return invalidId(res);
       const note = await findVisible(req);
-      if (!note) return notFound(res);
+      if (!note) return notFound(res, "Note not found");
       if (!isSocietyInScope(req, note.societyId))
         return outOfScope(res, "note");
 

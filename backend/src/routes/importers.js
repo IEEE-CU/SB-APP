@@ -5,6 +5,7 @@ const { requirePermission } = require("../middleware/rbac");
 const { prisma } = require("../config/prisma");
 const { isValidId } = require("../db/ids");
 const { normalizeWrite, ValidationError } = require("../db/validation");
+const { invalidId } = require("../utils/http");
 
 // AUD-019: the target society comes only from the URL. Before any write the
 // caller must hold community_hub:create, belong to that society (ADMIN is
@@ -13,9 +14,7 @@ const requireExistingSociety = async (req, res, next) => {
   try {
     const { societyId } = req.params;
     if (!isValidId(societyId)) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Invalid ID format." });
+      return invalidId(res);
     }
     if (
       !(await prisma.society.findUnique({

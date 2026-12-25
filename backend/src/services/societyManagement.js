@@ -18,7 +18,7 @@ const {
   approvedTotals,
   calculateBalance,
 } = require("./societies");
-const { ServiceError } = require("./serviceError");
+const { ServiceError, invalidId } = require("./serviceError");
 
 /*
  * Society rules: listing and detail with PII/budget redaction, the shared
@@ -27,7 +27,6 @@ const { ServiceError } = require("./serviceError");
  * authenticated request user (req.user).
  */
 
-const invalidId = () => new ServiceError(400, "Invalid ID format.");
 const societyNotFound = () => new ServiceError(404, "Society not found");
 const duplicateMember = () =>
   new ServiceError(400, "Member with this IEEE ID already exists");

@@ -22,6 +22,7 @@ const {
 const { notifyDirectMessage, deliver } = require("../services/notifications");
 const { isValidId } = require("../db/ids");
 const { toDate } = require("../db/coerce");
+const { invalidId } = require("../utils/http");
 
 const router = express.Router();
 
@@ -43,7 +44,7 @@ const isParticipant = (conversation, userId) =>
  */
 async function loadOwnConversation(req, res) {
   if (!isValidId(req.params.id)) {
-    res.status(400).json({ success: false, message: "Invalid ID format." });
+    invalidId(res);
     return null;
   }
   const conversation = await prisma.conversation.findUnique({
@@ -134,9 +135,7 @@ router.get("/", async (req, res, next) => {
     let societyId = req.query.societyId || req.user.societyId;
     if (societyId !== undefined && societyId !== null) {
       if (typeof societyId !== "string" || !isValidId(societyId)) {
-        return res
-          .status(400)
-          .json({ success: false, message: "Invalid ID format." });
+        return invalidId(res);
       }
     }
     if (!societyId) {
@@ -204,9 +203,7 @@ router.post("/", async (req, res, next) => {
       !isValidId(recipientId) ||
       (body.societyId !== undefined && !isValidId(body.societyId))
     ) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Invalid ID format." });
+      return invalidId(res);
     }
     recipientId = recipientId.toLowerCase();
     if (recipientId === callerId) {
