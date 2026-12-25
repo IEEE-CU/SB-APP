@@ -1,5 +1,6 @@
 const { prisma } = require("../../config/prisma");
 const { isValidId } = require("../../db/ids");
+const { logDenied } = require("../../services/auditLogger");
 
 /**
  * Flat API entry from a stored row. The logger saves the actor as userId and
@@ -33,6 +34,7 @@ const getAuditLogs = async (req, res, next) => {
     const isAuthorized = Boolean(req.user.isSuperAdmin);
 
     if (!isAuthorized) {
+      await logDenied(req, "roles_access", "Audit logs are super admin only");
       return res.status(403).json({
         success: false,
         error: {

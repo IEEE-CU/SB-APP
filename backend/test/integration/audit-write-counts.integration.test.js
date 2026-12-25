@@ -187,6 +187,19 @@ describe("actions that log their own event", () => {
   });
 });
 
+describe("refusals made inside a handler", () => {
+  test("a chair refused the audit log or the matrix leaves a denied row", async () => {
+    for (const route of ["/audit-logs", "/role-permissions"]) {
+      const { res, rows: written1 } = await written("chairA", "GET", route);
+      assert.equal(res.status, 403, route);
+      assert.ok(
+        summary(written1).includes("access_check/roles_access/denied"),
+        route,
+      );
+    }
+  });
+});
+
 describe("event registration", () => {
   let eventId;
   before(async () => {

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { sanitizeHtml } from "@/components/ui/RichTextEditor";
+import DOMPurify from "dompurify";
 import { Calendar, Users } from "lucide-react";
 import toast from "react-hot-toast";
 import { announcementService } from "@/services/announcements";
@@ -193,7 +193,7 @@ export default function AnnouncementDetailPage() {
               <div
                 className="text-body-sm text-ink leading-relaxed prose prose-sm max-w-none dark:prose-invert"
                 dangerouslySetInnerHTML={{
-                  __html: sanitizeHtml(
+                  __html: DOMPurify.sanitize(
                     bodyContent || "<p>No content provided.</p>",
                   ),
                 }}

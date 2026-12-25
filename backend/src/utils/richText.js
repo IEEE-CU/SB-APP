@@ -70,6 +70,8 @@ function attributesOf(node) {
 
 /** The node's children with everything outside the allowlist removed or unwrapped. */
 function cleanChildren(node, depth) {
+  // refused rather than cut off, so nothing is saved with words silently missing
+  if (depth > MAX_DEPTH) throw tooMuch();
   const out = [];
   for (const child of node.childNodes ?? []) {
     if (child.nodeName === "#text") {
@@ -77,8 +79,7 @@ function cleanChildren(node, depth) {
       continue;
     }
     if (!child.tagName || DROPPED.has(child.tagName)) continue;
-    // past any sensible depth the markup is cut off rather than followed
-    const inner = depth < MAX_DEPTH ? cleanChildren(child, depth + 1) : [];
+    const inner = cleanChildren(child, depth + 1);
     if (!ALLOWED.has(child.tagName)) {
       out.push(...inner);
       continue;

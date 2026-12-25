@@ -1,6 +1,6 @@
 const { prisma } = require("../../config/prisma");
 const { isValidId } = require("../../db/ids");
-const { logAudit } = require("../../services/auditLogger");
+const { logAudit, logDenied } = require("../../services/auditLogger");
 const { reauthorizeLiveSockets } = require("../../services/presenceService");
 const { invalidateCacheForRole } = require("../../services/resolvePermissions");
 
@@ -15,6 +15,11 @@ const getRolePermissions = async (req, res, next) => {
   try {
     // The matrix describes every position in every society: same audience as changing it.
     if (!req.user.isSuperAdmin) {
+      await logDenied(
+        req,
+        "roles_access",
+        "Permission matrix is super admin only",
+      );
       return res.status(403).json({
         success: false,
         error: {

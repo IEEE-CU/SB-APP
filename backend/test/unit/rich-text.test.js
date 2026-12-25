@@ -44,7 +44,13 @@ test("text with no tags, and missing values, are left alone", () => {
 });
 
 test("deep or enormous markup cannot stall the server", () => {
-  assert.doesNotThrow(() => cleanRichText(`${"<b>".repeat(400)}x`));
+  assert.equal(
+    cleanRichText(`${"<b>".repeat(40)}x`),
+    `${"<b>".repeat(40)}x${"</b>".repeat(40)}`,
+  );
+  assert.throws(() => cleanRichText(`${"<b>".repeat(400)}x`), {
+    name: "ValidationError",
+  });
   assert.throws(() => cleanRichText("<b>".repeat(20000)), {
     name: "ValidationError",
   });
