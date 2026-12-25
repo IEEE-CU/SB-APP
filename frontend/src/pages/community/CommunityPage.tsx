@@ -1,26 +1,10 @@
-import { Link } from "react-router-dom";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMarkReadWhileOpen } from "@/queries/notifications";
-import { UserPresenceBadge } from "@/components/ui/UserPresenceBadge";
 import ImportModal from "@/components/ui/ImportModal";
-import PollCard from "@/components/channels/PollCard";
-import CreatePollModal, {
-  type NewPoll,
-} from "@/components/channels/CreatePollModal";
+import CreatePollModal from "@/components/channels/CreatePollModal";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
-import {
-  AlertCircle,
-  ArrowLeft,
-  BarChart2,
-  CornerDownRight,
-  Hash,
-  Lock,
-  MessageSquare,
-  Plus,
-  Reply,
-  Send,
-} from "lucide-react";
+import { AlertCircle, MessageSquare, Plus } from "lucide-react";
 import { channelsService } from "@/services/channels";
 import {
   fetchQueryRetryingCancelled,
@@ -35,57 +19,26 @@ import { userService } from "@/services/users";
 import { useAuthStore } from "@/store/authStore";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useSocietyStore } from "@/store/societyStore";
-import { getSocket, connectSocket } from "@/lib/socket";
-import { rejoinOnConnect } from "@/lib/socketRejoin";
-import {
-  groupReactions,
-  normalizeMessage,
-  normalizeMessages,
-} from "@/lib/messageContract";
 import {
   Button,
   EmptyState,
   LoadingSpinner,
-  Modal,
   PageHeader,
 } from "@/components/ui";
 import { extractServerError } from "@/lib/format";
-import type { Channel, Conversation, Message, User } from "@/types/models";
+import { type Channel, type Conversation, type User } from "@/types/models";
 import toast from "react-hot-toast";
 import CreateChannelModal from "@/components/channels/CreateChannelModal";
-
-type MessageWithThread = Message & {
-  replyCount?: number;
-};
-
-const withParticipants = (c: any): Conversation => {
-  if (c.participants) return c;
-  const participants = [];
-  if (c.userOneId) {
-    participants.push(
-      typeof c.userOneId === "object"
-        ? {
-            id: c.userOneId._id || c.userOneId.id,
-            name: c.userOneId.name || "User",
-          }
-        : { id: c.userOneId, name: "User" },
-    );
-  }
-  if (c.userTwoId) {
-    participants.push(
-      typeof c.userTwoId === "object"
-        ? {
-            id: c.userTwoId._id || c.userTwoId.id,
-            name: c.userTwoId.name || "User",
-          }
-        : { id: c.userTwoId, name: "User" },
-    );
-  }
-  return { ...c, participants };
-};
+import { withParticipants } from "@/components/community/types";
+import { ChatSidebar } from "@/components/community/ChatSidebar";
+import { ChatHeader } from "@/components/community/ChatHeader";
+import { MessageList } from "@/components/community/MessageList";
+import { MessageComposer } from "@/components/community/MessageComposer";
+import { NewDmModal } from "@/components/community/NewDmModal";
+import { useChatMessages } from "@/components/community/useChatMessages";
 
 export default function CommunityPage() {
-  const { token, user } = useAuthStore();
+  const { user } = useAuthStore();
   const { isSuperAdmin, hasAccess } = usePermissions();
   const { activeSocietyId } = useSocietyStore();
   const [loading, setLoading] = useState(true);
@@ -105,41 +58,9 @@ export default function CommunityPage() {
   }, [selectedConversation]);
   const [mobileShowChat, setMobileShowChat] = useState(false);
 
-  const [messages, setMessages] = useState<MessageWithThread[]>([]);
-  const [threadReplies, setThreadReplies] = useState<Record<string, Message[]>>(
-    {},
-  );
-  const [expandedThreads, setExpandedThreads] = useState<
-    Record<string, boolean>
-  >({});
-  const [loadingThreads, setLoadingThreads] = useState<Record<string, boolean>>(
-    {},
-  );
-
-  const [newMessage, setNewMessage] = useState("");
-  const [sending, setSending] = useState(false);
-  const [replyTo, setReplyTo] = useState<MessageWithThread | null>(null);
-  const [typingUsers, setTypingUsers] = useState<Record<string, string>>({});
-  const typingTimeoutRef = useRef<
-    Record<string, ReturnType<typeof setTimeout>>
-  >({});
-  const isTypingRef = useRef(false);
-  const lastTypingTimeRef = useRef<number>(0);
-  const localTypingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
-    null,
-  );
-
   // Create channel modal
   const [showCreateChannel, setShowCreateChannel] = useState(false);
-
-  // Create DM modal
   const [showCreateDm, setShowCreateDm] = useState(false);
-  const [recipients, setRecipients] = useState<
-    Array<{ id: string; name: string }>
-  >([]);
-  const [recipientsStatus, setRecipientsStatus] = useState<
-    "idle" | "loading" | "ready" | "error"
-  >("idle");
   const isAdmin = isSuperAdmin;
 
   // Create Poll modal
@@ -147,7 +68,8 @@ export default function CommunityPage() {
   const [importing, setImporting] = useState(false);
   const [imports, setImports] = useState(0); // re-reads the open channel
 
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const chat = useChatMessages(selectedChannel, selectedConversation, imports);
+  const { messages } = chat;
 
   const initData = useCallback(async () => {
     setLoading(true);
@@ -267,410 +189,6 @@ export default function CommunityPage() {
     shownUpTo,
   );
 
-  // Socket setup
-  useEffect(() => {
-    if (!token) return;
-    connectSocket();
-    const socket = getSocket();
-
-    const stopRejoin = rejoinOnConnect(socket, () => {
-      if (selectedChannel) {
-        socket.emit("channel:join", selectedChannel.id);
-      }
-      if (selectedConversation) {
-        socket.emit("conversation:join", selectedConversation.id);
-      }
-    });
-
-    const handleNewMessage = (raw: unknown) => {
-      const msg = normalizeMessage(raw) as MessageWithThread | null;
-      if (!msg || msg.parentId) return;
-      if (selectedChannel && msg.channelId === selectedChannel.id) {
-        setMessages((prev) =>
-          prev.some((m) => m.id === msg.id) ? prev : [...prev, msg],
-        );
-      } else if (
-        selectedConversation &&
-        msg.conversationId === selectedConversation.id
-      ) {
-        setMessages((prev) =>
-          prev.some((m) => m.id === msg.id) ? prev : [...prev, msg],
-        );
-      }
-    };
-
-    const handleReplyEvent = (payload: {
-      parentMessageId?: string;
-      reply?: unknown;
-      replyCount?: number;
-    }) => {
-      if (!payload?.parentMessageId) return;
-      const normalizedReply = normalizeMessage(payload.reply);
-      if (normalizedReply) {
-        setThreadReplies((prev) => {
-          const existing = prev[payload.parentMessageId!] || [];
-          if (existing.some((r) => r.id === normalizedReply.id)) return prev;
-          return {
-            ...prev,
-            [payload.parentMessageId!]: [...existing, normalizedReply],
-          };
-        });
-      }
-      if (typeof payload.replyCount === "number") {
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === payload.parentMessageId
-              ? {
-                  ...m,
-                  replyCount: payload.replyCount,
-                }
-              : m,
-          ),
-        );
-      }
-    };
-
-    const handleReactionUpdate = ({
-      messageId,
-      reactions,
-    }: {
-      messageId: string;
-      reactions: any[];
-    }) => {
-      setMessages((prev) =>
-        prev.map((msg) =>
-          msg.id === messageId
-            ? { ...msg, reactions: groupReactions(reactions) }
-            : msg,
-        ),
-      );
-    };
-
-    const handleTypingStart = ({
-      userId,
-      userName,
-      channelId,
-      conversationId,
-    }: any) => {
-      if (userId === user?.id) return;
-      if (
-        (selectedChannel && channelId === selectedChannel.id) ||
-        (selectedConversation && conversationId === selectedConversation.id)
-      ) {
-        setTypingUsers((prev) => ({ ...prev, [userId]: userName }));
-        if (typingTimeoutRef.current[userId]) {
-          clearTimeout(typingTimeoutRef.current[userId]);
-        }
-        typingTimeoutRef.current[userId] = setTimeout(() => {
-          setTypingUsers((prev) => {
-            const next = { ...prev };
-            delete next[userId];
-            return next;
-          });
-        }, 3000);
-      }
-    };
-
-    const handleTypingStop = ({ userId }: any) => {
-      setTypingUsers((prev) => {
-        const next = { ...prev };
-        delete next[userId];
-        return next;
-      });
-    };
-
-    const handlePollUpdate = (raw: unknown) => {
-      const updatedMsg = normalizeMessage(raw) as MessageWithThread | null;
-      if (!updatedMsg) return;
-      setMessages((prev) =>
-        prev.map((msg) => (msg.id === updatedMsg.id ? updatedMsg : msg)),
-      );
-    };
-
-    socket.on("message:new", handleNewMessage);
-    socket.on("message:reply", handleReplyEvent);
-    socket.on("message:reactions", handleReactionUpdate);
-    socket.on("message:poll:update", handlePollUpdate);
-    socket.on("typing:start", handleTypingStart);
-    socket.on("typing:stop", handleTypingStop);
-
-    return () => {
-      stopRejoin();
-      if (selectedChannel) {
-        socket.emit("channel:leave", selectedChannel.id);
-      }
-      if (selectedConversation) {
-        socket.emit("conversation:leave", selectedConversation.id);
-      }
-      socket.off("message:new", handleNewMessage);
-      socket.off("message:reply", handleReplyEvent);
-      socket.off("message:reactions", handleReactionUpdate);
-      socket.off("message:poll:update", handlePollUpdate);
-      socket.off("typing:start", handleTypingStart);
-      socket.off("typing:stop", handleTypingStop);
-    };
-  }, [token, selectedChannel, selectedConversation, user?.id]);
-
-  // Load message history
-  useEffect(() => {
-    // Something else was opened meanwhile: a late answer must not replace its messages.
-    let left = false;
-    const loadMessages = async () => {
-      setMessages([]);
-      setThreadReplies({});
-      setExpandedThreads({});
-      setReplyTo(null);
-      setTypingUsers({});
-      if (selectedChannel) {
-        try {
-          const res = await channelsService.getChannelMessages(
-            selectedChannel.id,
-          );
-          if (left) return;
-          setMessages(normalizeMessages(res.data.data) as MessageWithThread[]);
-        } catch {
-          if (!left) toast.error("Failed to load messages");
-        }
-      } else if (selectedConversation) {
-        try {
-          const res = await conversationsService.getConversationMessages(
-            selectedConversation.id,
-          );
-          if (left) return;
-          setMessages(normalizeMessages(res.data.data) as MessageWithThread[]);
-        } catch {
-          if (!left) toast.error("Failed to load messages");
-        }
-      }
-    };
-    void loadMessages();
-    return () => {
-      left = true;
-    };
-  }, [selectedChannel, selectedConversation, imports]);
-
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length]);
-
-  useEffect(() => {
-    return () => {
-      Object.values(typingTimeoutRef.current).forEach(clearTimeout);
-      if (localTypingTimeoutRef.current) {
-        clearTimeout(localTypingTimeoutRef.current);
-      }
-    };
-  }, []);
-
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setNewMessage(e.target.value);
-    if (!token) return;
-    const socket = getSocket();
-
-    if (!isTypingRef.current) {
-      isTypingRef.current = true;
-      socket.emit("typing:start", {
-        channelId: selectedChannel?.id,
-        conversationId: selectedConversation?.id,
-      });
-      lastTypingTimeRef.current = Date.now();
-    } else {
-      lastTypingTimeRef.current = Date.now();
-    }
-
-    if (localTypingTimeoutRef.current) {
-      clearTimeout(localTypingTimeoutRef.current);
-    }
-
-    localTypingTimeoutRef.current = setTimeout(() => {
-      const timeDiff = Date.now() - lastTypingTimeRef.current;
-      if (timeDiff >= 2000 && isTypingRef.current) {
-        socket.emit("typing:stop", {
-          channelId: selectedChannel?.id,
-          conversationId: selectedConversation?.id,
-        });
-        isTypingRef.current = false;
-      }
-    }, 2000);
-  };
-
-  const loadThreadReplies = async (messageId: string) => {
-    if (loadingThreads[messageId]) return;
-    setLoadingThreads((prev) => ({ ...prev, [messageId]: true }));
-    try {
-      const res = await channelsService.getMessageReplies(messageId);
-      setThreadReplies((prev) => ({
-        ...prev,
-        [messageId]: normalizeMessages(res.data?.data),
-      }));
-    } catch (err) {
-      toast.error(extractServerError(err, "Failed to load replies"));
-    } finally {
-      setLoadingThreads((prev) => ({ ...prev, [messageId]: false }));
-    }
-  };
-
-  const toggleThread = async (msg: MessageWithThread) => {
-    const nextOpen = !expandedThreads[msg.id];
-    setExpandedThreads((prev) => ({ ...prev, [msg.id]: nextOpen }));
-    if (nextOpen && !threadReplies[msg.id]) {
-      await loadThreadReplies(msg.id);
-    }
-  };
-
-  const startReply = async (msg: MessageWithThread) => {
-    setReplyTo(msg);
-    if (selectedChannel && !expandedThreads[msg.id]) {
-      setExpandedThreads((prev) => ({ ...prev, [msg.id]: true }));
-      if (!threadReplies[msg.id]) {
-        await loadThreadReplies(msg.id);
-      }
-    }
-  };
-
-  const handleSend = async () => {
-    if (!newMessage.trim() || sending) return;
-    const text = newMessage.trim();
-    setSending(true);
-
-    if (isTypingRef.current) {
-      getSocket().emit("typing:stop", {
-        channelId: selectedChannel?.id,
-        conversationId: selectedConversation?.id,
-      });
-      isTypingRef.current = false;
-    }
-
-    try {
-      if (selectedChannel && replyTo) {
-        // Persist thread reply via dedicated replies endpoint
-        const res = await channelsService.sendMessageReply(replyTo.id, text);
-        const sentReply = normalizeMessage(res.data.data);
-        if (sentReply) {
-          setThreadReplies((prev) => {
-            const existing = prev[replyTo.id] || [];
-            if (existing.some((r) => r.id === sentReply.id)) return prev;
-            return { ...prev, [replyTo.id]: [...existing, sentReply] };
-          });
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === replyTo.id
-                ? { ...m, replyCount: (m.replyCount || 0) + 1 }
-                : m,
-            ),
-          );
-          setExpandedThreads((prev) => ({ ...prev, [replyTo.id]: true }));
-        }
-      } else if (selectedChannel) {
-        const res = await channelsService.sendChannelMessage(
-          selectedChannel.id,
-          text,
-        );
-        const sent = normalizeMessage(
-          res.data.data,
-        ) as MessageWithThread | null;
-        if (sent) {
-          setMessages((prev) =>
-            prev.some((m) => m.id === sent.id) ? prev : [...prev, sent],
-          );
-        }
-      } else if (selectedConversation) {
-        const res = await conversationsService.sendConversationMessage(
-          selectedConversation.id,
-          text,
-          replyTo?.id || undefined,
-        );
-        const sent = normalizeMessage(
-          res.data.data,
-        ) as MessageWithThread | null;
-        if (sent) {
-          setMessages((prev) =>
-            prev.some((m) => m.id === sent.id) ? prev : [...prev, sent],
-          );
-        }
-      }
-
-      setNewMessage("");
-      setReplyTo(null);
-    } catch (err) {
-      toast.error(extractServerError(err, "Failed to send message"));
-    } finally {
-      setSending(false);
-    }
-  };
-
-  const handleAddReaction = async (messageId: string, emoji: string) => {
-    try {
-      await channelsService.toggleReaction(messageId, emoji);
-    } catch {
-      toast.error("Failed to update reaction");
-    }
-  };
-
-  const handleCastVote = async (messageId: string, optionIndex: number) => {
-    try {
-      const res = await channelsService.castVote(messageId, optionIndex);
-      const updated = normalizeMessage(
-        res.data.data,
-      ) as MessageWithThread | null;
-      if (updated) {
-        setMessages((prev) =>
-          prev.map((msg) => (msg.id === messageId ? updated : msg)),
-        );
-      }
-    } catch {
-      toast.error("Failed to cast vote");
-    }
-  };
-
-  const handleCreatePoll = async (poll: NewPoll) => {
-    if (!selectedChannel) return;
-    try {
-      const res = await channelsService.sendChannelMessage(
-        selectedChannel.id,
-        `Poll: ${poll.question}`,
-        undefined,
-        undefined,
-        poll,
-      );
-      const created = normalizeMessage(
-        res.data.data,
-      ) as MessageWithThread | null;
-      if (created) {
-        setMessages((prev) =>
-          prev.some((m) => m.id === created.id) ? prev : [...prev, created],
-        );
-      }
-      toast.success("Poll created");
-    } catch (err) {
-      toast.error("Failed to create poll");
-      throw err;
-    }
-  };
-
-  useEffect(() => {
-    if (!showCreateDm || isAdmin) return;
-    let cancelled = false;
-    setRecipients([]);
-    setRecipientsStatus("loading");
-    conversationsService
-      .getRecipients()
-      .then((res) => {
-        if (cancelled) return;
-        const data = res.data?.data;
-        setRecipients(Array.isArray(data) ? data : []);
-        setRecipientsStatus("ready");
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setRecipients([]);
-        setRecipientsStatus("error");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [showCreateDm, isAdmin, user?.id]);
-
   const handleStartDm = async (targetUser: { id: string }) => {
     try {
       const targetSociety = (targetUser as { societyId?: unknown }).societyId;
@@ -749,143 +267,20 @@ export default function CommunityPage() {
       />
 
       <div className="flex-1 min-h-0 flex bg-surface border border-hairline rounded-md overflow-hidden">
-        {/* Left list */}
-        <div
-          className={`w-full md:w-64 border-r border-hairline bg-canvas-soft flex flex-col h-full ${
-            mobileShowChat ? "hidden md:flex" : "flex"
-          }`}
-        >
-          <div className="flex p-2 border-b border-hairline gap-1 bg-surface">
-            <button
-              type="button"
-              onClick={() => setActiveTab("channels")}
-              className={`flex-1 py-1.5 px-2.5 rounded-md text-caption font-medium ${
-                activeTab === "channels"
-                  ? "bg-primary-soft text-primary"
-                  : "text-ink-secondary hover:bg-surface-hover"
-              }`}
-            >
-              Channels
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("dms")}
-              className={`flex-1 py-1.5 px-2.5 rounded-md text-caption font-medium ${
-                activeTab === "dms"
-                  ? "bg-primary-soft text-primary"
-                  : "text-ink-secondary hover:bg-surface-hover"
-              }`}
-            >
-              Direct messages
-            </button>
-          </div>
-
-          <div className="flex-1 overflow-y-auto p-2.5 space-y-3">
-            {activeTab === "channels" ? (
-              channels.length === 0 ? (
-                <EmptyState
-                  className="border-0 bg-transparent py-6"
-                  icon={<Hash size={18} />}
-                  title="No channels yet"
-                  description="Use New channel above to create one."
-                />
-              ) : (
-                Object.entries(
-                  channels.reduce(
-                    (acc, chan) => {
-                      const cat = chan.categoryName || "text channels";
-                      if (!acc[cat]) acc[cat] = [];
-                      acc[cat].push(chan);
-                      return acc;
-                    },
-                    {} as Record<string, Channel[]>,
-                  ),
-                ).map(([category, chans]) => (
-                  <div key={category} className="space-y-1">
-                    <p className="text-caption font-medium text-ink-muted px-2 capitalize">
-                      {category}
-                    </p>
-                    <div className="space-y-0.5">
-                      {chans.map((chan) => (
-                        <button
-                          type="button"
-                          key={chan.id}
-                          onClick={() => {
-                            setSelectedChannel(chan);
-                            setSelectedConversation(null);
-                            setMobileShowChat(true);
-                          }}
-                          className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-body-sm ${
-                            selectedChannel?.id === chan.id
-                              ? "bg-primary-soft text-primary font-medium"
-                              : "text-ink-secondary hover:bg-surface-hover hover:text-ink"
-                          }`}
-                        >
-                          {chan.isPrivate ? (
-                            <Lock size={14} className="flex-shrink-0" />
-                          ) : (
-                            <Hash size={14} className="flex-shrink-0" />
-                          )}
-                          <span className="truncate">{chan.name}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ))
-              )
-            ) : conversations.length === 0 ? (
-              <div className="py-6 px-2 text-center space-y-2">
-                <p className="text-caption text-ink-muted">
-                  No direct messages yet.
-                </p>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => setShowCreateDm(true)}
-                >
-                  <Plus size={13} />
-                  Start a DM
-                </Button>
-              </div>
-            ) : (
-              <div className="space-y-0.5">
-                {conversations.map((conv) => {
-                  const participants = conv.participants || [];
-                  const partner =
-                    participants.find((p) => p.id !== user?.id) ||
-                    participants[0];
-                  return (
-                    <button
-                      type="button"
-                      key={conv.id}
-                      onClick={() => {
-                        setSelectedConversation(conv);
-                        setSelectedChannel(null);
-                        setMobileShowChat(true);
-                      }}
-                      className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-body-sm ${
-                        selectedConversation?.id === conv.id
-                          ? "bg-primary-soft text-primary font-medium"
-                          : "text-ink-secondary hover:bg-surface-hover hover:text-ink"
-                      }`}
-                    >
-                      <div className="relative w-6 h-6 rounded-md bg-primary-soft text-primary flex items-center justify-center font-semibold text-caption uppercase flex-shrink-0">
-                        {partner?.name?.[0] || "U"}
-                        <UserPresenceBadge
-                          userId={partner?.id}
-                          className="absolute -bottom-0.5 -right-0.5"
-                        />
-                      </div>
-                      <span className="truncate font-medium">
-                        {partner?.name || "User"}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
+        <ChatSidebar
+          channels={channels}
+          conversations={conversations}
+          userId={user?.id}
+          activeTab={activeTab}
+          setActiveTab={setActiveTab}
+          selectedChannel={selectedChannel}
+          selectedConversation={selectedConversation}
+          setSelectedChannel={setSelectedChannel}
+          setSelectedConversation={setSelectedConversation}
+          mobileShowChat={mobileShowChat}
+          setMobileShowChat={setMobileShowChat}
+          onNewDm={() => setShowCreateDm(true)}
+        />
 
         {/* Right chat pane */}
         <div
@@ -895,288 +290,25 @@ export default function CommunityPage() {
         >
           {selectedChannel || selectedConversation ? (
             <>
-              <div className="px-4 py-3 border-b border-hairline flex items-center justify-between gap-2 bg-surface">
-                <div className="flex items-center gap-2 min-w-0 flex-1">
-                  <button
-                    type="button"
-                    onClick={() => setMobileShowChat(false)}
-                    className="md:hidden p-1 rounded-md hover:bg-surface-hover text-ink-muted"
-                    aria-label="Back to list"
-                  >
-                    <ArrowLeft size={16} />
-                  </button>
-                  {selectedChannel ? (
-                    <>
-                      {selectedChannel.isPrivate ? (
-                        <Lock
-                          size={16}
-                          className="text-ink-muted flex-shrink-0"
-                        />
-                      ) : (
-                        <Hash
-                          size={16}
-                          className="text-ink-muted flex-shrink-0"
-                        />
-                      )}
-                      <div className="min-w-0">
-                        <h2 className="text-section text-ink truncate">
-                          {selectedChannel.name}
-                        </h2>
-                        {selectedChannel.description && (
-                          <p className="text-caption text-ink-muted truncate">
-                            {selectedChannel.description}
-                          </p>
-                        )}
-                      </div>
-                      <Link
-                        to={`/channels/${selectedChannel.name}?view=board`}
-                        className="ml-auto text-caption font-medium text-primary hover:underline flex-shrink-0"
-                      >
-                        Whiteboard
-                      </Link>
-                    </>
-                  ) : (
-                    <>
-                      <MessageSquare
-                        size={16}
-                        className="text-ink-muted flex-shrink-0"
-                      />
-                      <h2 className="text-section text-ink truncate">
-                        {selectedConversation?.participants.find(
-                          (p) => p.id !== user?.id,
-                        )?.name || "Direct Message"}
-                      </h2>
-                      <UserPresenceBadge
-                        userId={
-                          selectedConversation?.participants.find(
-                            (p) => p.id !== user?.id,
-                          )?.id
-                        }
-                      />
-                    </>
-                  )}
-                </div>
-              </div>
+              <ChatHeader
+                selectedChannel={selectedChannel}
+                selectedConversation={selectedConversation}
+                userId={user?.id}
+                onBack={() => setMobileShowChat(false)}
+              />
 
-              <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
-                {messages.length === 0 ? (
-                  <EmptyState
-                    icon={<MessageSquare size={20} />}
-                    title="No messages yet"
-                    description="Start the conversation by sending a message below."
-                  />
-                ) : (
-                  messages.map((msg) => {
-                    const isMe = msg.sender.id === user?.id;
-                    const loadedReplies = threadReplies[msg.id] || [];
-                    const replyCount = Math.max(
-                      msg.replyCount || 0,
-                      loadedReplies.length,
-                    );
-                    const isExpanded = Boolean(expandedThreads[msg.id]);
+              <MessageList
+                {...chat}
+                userId={user?.id}
+                inChannel={Boolean(selectedChannel)}
+              />
 
-                    return (
-                      <div
-                        key={msg.id}
-                        className={`flex flex-col ${isMe ? "items-end" : "items-start"} group/msg`}
-                      >
-                        <div className="flex items-center gap-2 mb-0.5">
-                          <span className="text-caption font-medium text-ink-secondary">
-                            {msg.sender.name}
-                          </span>
-                          <span className="text-[11px] text-ink-faint">
-                            {new Date(msg.createdAt).toLocaleTimeString([], {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
-                          </span>
-                        </div>
-
-                        <div className="relative max-w-[85%] sm:max-w-[70%]">
-                          <div
-                            className={`rounded-md px-3 py-2 text-body-sm border ${
-                              isMe
-                                ? "bg-primary text-on-primary border-primary"
-                                : "bg-canvas-soft text-ink border-hairline"
-                            }`}
-                          >
-                            <div className="whitespace-pre-wrap break-words">
-                              {msg.content}
-                            </div>
-
-                            {msg.poll && (
-                              <PollCard
-                                messageId={msg.id}
-                                poll={msg.poll}
-                                currentUserId={user?.id}
-                                onVote={handleCastVote}
-                              />
-                            )}
-                          </div>
-
-                          {/* Hover actions */}
-                          <div className="absolute -top-3 right-1 flex items-center bg-surface border border-hairline rounded-md shadow-popover px-1 py-0.5 opacity-0 group-hover/msg:opacity-100 gap-0.5">
-                            <button
-                              type="button"
-                              onClick={() => handleAddReaction(msg.id, "👍")}
-                              className="hover:bg-surface-hover p-1 rounded-sm text-caption"
-                            >
-                              👍
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleAddReaction(msg.id, "❤️")}
-                              className="hover:bg-surface-hover p-1 rounded-sm text-caption"
-                            >
-                              ❤️
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => startReply(msg)}
-                              className="hover:bg-surface-hover p-1 rounded-sm text-ink-secondary hover:text-ink"
-                              title="Reply"
-                            >
-                              <Reply size={13} />
-                            </button>
-                          </div>
-                        </div>
-
-                        {msg.reactions && msg.reactions.length > 0 && (
-                          <div className="flex flex-wrap gap-1 mt-1">
-                            {msg.reactions.map((react, idx) => (
-                              <button
-                                type="button"
-                                key={idx}
-                                onClick={() =>
-                                  handleAddReaction(msg.id, react.emoji)
-                                }
-                                className={`flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-sm border ${
-                                  react.users.includes(user?.id || "")
-                                    ? "bg-primary-soft border-primary/30 text-primary font-medium"
-                                    : "bg-surface border-hairline text-ink-secondary"
-                                }`}
-                              >
-                                <span>{react.emoji}</span>
-                                <span>{react.users.length}</span>
-                              </button>
-                            ))}
-                          </div>
-                        )}
-
-                        {selectedChannel && (
-                          <div className="mt-1 flex items-center gap-3">
-                            {replyCount > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => toggleThread(msg)}
-                                className="flex items-center gap-1 text-caption text-primary hover:underline font-medium"
-                              >
-                                <CornerDownRight size={12} />
-                                {isExpanded
-                                  ? `Hide ${replyCount} ${replyCount === 1 ? "reply" : "replies"}`
-                                  : `${replyCount} ${replyCount === 1 ? "reply" : "replies"}`}
-                              </button>
-                            )}
-                          </div>
-                        )}
-
-                        {selectedChannel && isExpanded && (
-                          <div className="mt-1.5 pl-3 border-l-2 border-hairline space-y-1.5 max-w-[85%] sm:max-w-[70%]">
-                            {loadingThreads[msg.id] ? (
-                              <p className="text-caption text-ink-muted">
-                                Loading replies...
-                              </p>
-                            ) : (
-                              loadedReplies.map((reply) => (
-                                <div key={reply.id} className="text-body-sm">
-                                  <div className="flex items-baseline gap-2">
-                                    <span className="text-caption font-medium text-ink">
-                                      {reply.sender.name}
-                                    </span>
-                                    <span className="text-[11px] text-ink-faint">
-                                      {new Date(
-                                        reply.createdAt,
-                                      ).toLocaleTimeString([], {
-                                        hour: "2-digit",
-                                        minute: "2-digit",
-                                      })}
-                                    </span>
-                                  </div>
-                                  <p className="text-body-sm text-ink-secondary whitespace-pre-wrap">
-                                    {reply.content}
-                                  </p>
-                                </div>
-                              ))
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })
-                )}
-                <div ref={messagesEndRef} />
-              </div>
-
-              {Object.keys(typingUsers).length > 0 && (
-                <div className="px-4 py-1 text-caption text-ink-muted">
-                  {Object.values(typingUsers).join(", ")}{" "}
-                  {Object.keys(typingUsers).length === 1 ? "is" : "are"}{" "}
-                  typing...
-                </div>
-              )}
-
-              {replyTo && (
-                <div className="mx-4 mb-1 px-3 py-1.5 bg-primary-soft border-l-2 border-primary rounded-r-md flex items-center justify-between text-caption text-ink-secondary">
-                  <span className="truncate">
-                    Replying to <strong>{replyTo.sender.name}</strong>:{" "}
-                    {replyTo.content}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setReplyTo(null)}
-                    className="text-primary font-medium ml-2"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              )}
-
-              <div className="p-3 border-t border-hairline bg-canvas-soft">
-                <div className="flex gap-2 items-center">
-                  {selectedChannel && (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => setShowCreatePoll(true)}
-                      title="Create Poll"
-                    >
-                      <BarChart2 size={14} />
-                    </Button>
-                  )}
-                  <input
-                    type="text"
-                    value={newMessage}
-                    onChange={handleInputChange}
-                    onKeyDown={(e) => e.key === "Enter" && handleSend()}
-                    placeholder={
-                      replyTo
-                        ? `Reply to ${replyTo.sender.name}...`
-                        : "Type your message..."
-                    }
-                    className="flex-1 h-9 px-3 bg-surface border border-hairline rounded-md text-body-sm text-ink placeholder:text-ink-faint focus:outline-none focus:border-primary"
-                  />
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={handleSend}
-                    loading={sending}
-                    disabled={!newMessage.trim()}
-                  >
-                    <Send size={14} />
-                  </Button>
-                </div>
-              </div>
+              <MessageComposer
+                {...chat}
+                onCreatePoll={
+                  selectedChannel ? () => setShowCreatePoll(true) : undefined
+                }
+              />
             </>
           ) : (
             <div className="flex-1 flex items-center justify-center p-6">
@@ -1230,67 +362,17 @@ export default function CommunityPage() {
       <CreatePollModal
         isOpen={showCreatePoll}
         onClose={() => setShowCreatePoll(false)}
-        onCreate={handleCreatePoll}
+        onCreate={chat.handleCreatePoll}
       />
 
-      {/* New DM Modal */}
-      <Modal
+      <NewDmModal
         isOpen={showCreateDm}
         onClose={() => setShowCreateDm(false)}
-        title="New direct message"
-      >
-        <div className="space-y-3">
-          <p className="text-caption text-ink-muted">
-            Select a member to start chatting with:
-          </p>
-          <div className="max-h-60 overflow-y-auto border border-hairline rounded-md divide-y divide-hairline">
-            {!isAdmin && recipientsStatus === "loading" && (
-              <p className="px-3 py-2 text-caption text-ink-muted">
-                Loading members...
-              </p>
-            )}
-            {!isAdmin && recipientsStatus === "error" && (
-              <p className="px-3 py-2 text-caption text-red-600">
-                Could not load members. Close and try again.
-              </p>
-            )}
-            {!isAdmin &&
-              recipientsStatus === "ready" &&
-              recipients.length === 0 && (
-                <p className="px-3 py-2 text-caption text-ink-muted">
-                  No other members are available to message.
-                </p>
-              )}
-            {(isAdmin ? allUsers : recipients)
-              .filter((u) => u.id !== user?.id)
-              .map((target) => (
-                <button
-                  type="button"
-                  key={target.id}
-                  onClick={() => handleStartDm(target)}
-                  className="w-full text-left px-3 py-2 hover:bg-surface-hover flex items-center gap-2.5"
-                >
-                  <div className="w-6 h-6 rounded-md bg-primary-soft text-primary flex items-center justify-center font-semibold text-caption uppercase flex-shrink-0">
-                    {target.name[0]}
-                  </div>
-                  <span className="text-body-sm font-medium text-ink">
-                    {target.name}
-                  </span>
-                </button>
-              ))}
-          </div>
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => setShowCreateDm(false)}
-            >
-              Close
-            </Button>
-          </div>
-        </div>
-      </Modal>
+        isAdmin={isAdmin}
+        allUsers={allUsers}
+        userId={user?.id}
+        onSelect={handleStartDm}
+      />
     </div>
   );
 }
