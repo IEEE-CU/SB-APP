@@ -75,6 +75,20 @@ async function logAudit({
   }
 }
 
+/** A refusal made by a handler itself, after or instead of requirePermission. */
+const logDenied = (req, module, reason) =>
+  logAudit({
+    user: req.user.id,
+    action: "access_check",
+    module,
+    route: req.originalUrl,
+    method: req.method,
+    result: "denied",
+    reason,
+    ipAddress: req.ip,
+  });
+
 module.exports = {
   logAudit,
+  logDenied,
 };

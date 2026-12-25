@@ -100,17 +100,19 @@ const requirePermission = (module, action) => {
       req.userRole = resolved.role;
       req.userScope = resolved.scope;
 
-      // Log access allowed
-      await logAudit({
-        user: userId,
-        action: "access_check",
-        module,
-        route,
-        method: req.method,
-        result: "allowed",
-        reason: `Access granted for key ${permKey} with level ${accessLevel}`,
-        ipAddress,
-      });
+      // Allowed changes are logged. Allowed reads are not: they bury everything else.
+      if (req.method !== "GET" && req.method !== "HEAD") {
+        await logAudit({
+          user: userId,
+          action: "access_check",
+          module,
+          route,
+          method: req.method,
+          result: "allowed",
+          reason: `Access granted for key ${permKey} with level ${accessLevel}`,
+          ipAddress,
+        });
+      }
 
       next();
     } catch (error) {

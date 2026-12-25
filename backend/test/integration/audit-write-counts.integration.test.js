@@ -58,7 +58,21 @@ before(async () => {
 });
 
 describe("permission checks write one row per request", () => {
-  test("an allowed request writes exactly one access_check row, attributed to the caller", async () => {
+  test("an allowed change writes exactly one access_check row, attributed to the caller", async () => {
+    const { res, rows: written1 } = await written(
+      "chairA",
+      "POST",
+      `/societies/${A}/notes`,
+      { title: "audited" },
+    );
+
+    assert.equal(res.status, 201, res.text.slice(0, 160));
+    assert.deepEqual(summary(written1), ["access_check/community_hub/allowed"]);
+    assert.equal(String(written1[0].userId), users.chairA.id);
+    assert.equal(written1[0].details.method, "POST");
+  });
+
+  test("an allowed read writes nothing", async () => {
     const { res, rows: written1 } = await written(
       "chairA",
       "GET",
@@ -66,9 +80,7 @@ describe("permission checks write one row per request", () => {
     );
 
     assert.equal(res.status, 200);
-    assert.deepEqual(summary(written1), ["access_check/community_hub/allowed"]);
-    assert.equal(String(written1[0].userId), users.chairA.id);
-    assert.equal(written1[0].details.method, "GET");
+    assert.deepEqual(written1, []);
   });
 
   test("a denied request writes exactly one denied row", async () => {
@@ -103,8 +115,10 @@ describe("permission checks write one row per request", () => {
   });
 
   test("repeating a request writes one new row each time, not more", async () => {
-    const first = await written("chairA", "GET", `/societies/${A}/notes`);
-    const second = await written("chairA", "GET", `/societies/${A}/notes`);
+    const post = () =>
+      written("chairA", "POST", `/societies/${A}/notes`, { title: "again" });
+    const first = await post();
+    const second = await post();
 
     assert.equal(first.rows.length, 1);
     assert.equal(second.rows.length, 1);
@@ -161,7 +175,7 @@ describe("actions that log their own event", () => {
     assert.equal(written1[0].details.metadata.targetUserId, users.chairA.id);
   });
 
-  test("reading the audit log through the API writes one row for that read", async () => {
+  test("reading the audit log through the API writes nothing", async () => {
     const { res, rows: written1 } = await written(
       "admin",
       "GET",
@@ -169,7 +183,20 @@ describe("actions that log their own event", () => {
     );
 
     assert.equal(res.status, 200);
-    assert.deepEqual(summary(written1), ["access_check/roles_access/allowed"]);
+    assert.deepEqual(written1, []);
+  });
+});
+
+describe("refusals made inside a handler", () => {
+  test("a chair refused the audit log or the matrix leaves a denied row", async () => {
+    for (const route of ["/audit-logs", "/role-permissions"]) {
+      const { res, rows: written1 } = await written("chairA", "GET", route);
+      assert.equal(res.status, 403, route);
+      assert.ok(
+        summary(written1).includes("access_check/roles_access/denied"),
+        route,
+      );
+    }
   });
 });
 

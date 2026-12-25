@@ -492,8 +492,9 @@ describe("audit attribution (persisted rows)", () => {
 
 describe("other logAudit callers keep working over HTTP", () => {
   test("requirePermission audits the authenticated caller on a protected route", async () => {
-    const res = await session.request("admin", "GET", "/roles");
-    assert.equal(res.status, 200, res.text.slice(0, 160));
+    // an empty body: the permission check passes and is logged, then validation refuses
+    const res = await session.request("admin", "POST", "/roles", { body: {} });
+    assert.equal(res.status, 400, res.text.slice(0, 160));
 
     const rows = await withDatabase(target, (prisma) =>
       prisma.auditLog.findMany({
@@ -508,9 +509,9 @@ describe("other logAudit callers keep working over HTTP", () => {
     );
     assert.equal(rows.length, 1);
     assert.equal(rows[0].details.result, "allowed");
-    assert.equal(rows[0].details.method, "GET");
+    assert.equal(rows[0].details.method, "POST");
     assert.match(rows[0].details.route, /\/roles$/);
-    assert.match(rows[0].details.reason, /roles_access:view/);
+    assert.match(rows[0].details.reason, /roles_access:create/);
   });
 
   test("POST /roles still works and its controller audit entry names the creator", async () => {

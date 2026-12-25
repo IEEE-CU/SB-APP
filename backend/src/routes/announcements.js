@@ -16,6 +16,7 @@ const {
   announcementAudience,
   leadershipUnits,
 } = require("../services/notifications");
+const { cleanRichText } = require("../utils/richText");
 
 const router = express.Router();
 
@@ -196,7 +197,7 @@ router.post(
           const row = await tx.announcement.create({
             data: {
               title,
-              message,
+              message: cleanRichText(message),
               date: date ? toDate(date) : new Date(),
               senderName:
                 isAdmin(req.user) && senderName ? senderName : req.user.name,
@@ -297,7 +298,7 @@ router.patch(
 
       // Update fields if provided
       if (title !== undefined) data.title = title;
-      if (message !== undefined) data.message = message;
+      if (message !== undefined) data.message = cleanRichText(message);
       if (date !== undefined) data.date = toDate(date);
       // The display name can be set by administrators only; it never changes ownership.
       if (senderName !== undefined && isAdmin(req.user)) {

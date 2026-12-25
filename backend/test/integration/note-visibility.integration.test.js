@@ -207,6 +207,23 @@ describe("who can read which note", () => {
   });
 });
 
+describe("rich text sent straight to the API", () => {
+  test("is stored without anything that could run", async () => {
+    const created = await call("chairA", "POST", `/societies/${A}/notes`, {
+      title: "raw html",
+      content: '<p onclick="x()">safe<script>alert(1)</script></p>',
+    });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.data.content, "<p>safe</p>");
+
+    const id = created.body.data.id;
+    const updated = await call("chairA", "PUT", `/societies/${A}/notes/${id}`, {
+      content: '<a href="javascript:alert(1)">link</a>',
+    });
+    assert.equal(updated.body.data.content, "<a>link</a>");
+  });
+});
+
 describe("mutations", () => {
   test("a user who may not see a private note cannot update or delete it, and nothing changes", async () => {
     const before = await rawNote("privateByMember");
