@@ -45,7 +45,7 @@ export function ChatHeader({
               )}
             </div>
             <Link
-              to={`/channels/${selectedChannel.name}?view=board`}
+              to={`/channels/${selectedChannel.id}?view=board`}
               className="ml-auto text-caption font-medium text-primary hover:underline flex-shrink-0"
             >
               Whiteboard

@@ -22,7 +22,6 @@ const rbacRoutes = require("./rbac");
 const channelRoutes = require("./channels");
 const aiRoutes = require("./ai");
 const conversationRoutes = require("./conversations");
-const boardsRouter = require("./boards");
 const tasksRouter = require("./tasks");
 const notesRouter = require("./notes");
 const sprintsRouter = require("./sprints");
@@ -59,7 +58,6 @@ router.use("/community", communityRoutes);
 router.use("/channels", channelRoutes);
 router.use("/ai", aiRoutes);
 router.use("/conversations", conversationRoutes);
-router.use("/boards", boardsRouter);
 router.use("/tasks", tasksRouter);
 router.use("/opportunities", opportunitiesRouter);
 

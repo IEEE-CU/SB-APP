@@ -241,8 +241,7 @@ export interface Channel {
   name: string;
   description?: string;
   societyId?: string; // Optional links to societies
-  /** Discriminates chat channels from kanban board channels. Backend defaults to "chat". */
-  type?: "chat" | "board";
+  type?: "chat";
   icon?: string;
   categoryName?: string;
   isPrivate: boolean;
@@ -271,7 +270,7 @@ export interface UnifiedCalendarEvent {
   date: string; // ISO string format
   time?: string;
   venue?: string;
-  source?: "CalendarEvent" | "Event" | "Message" | "BoardCard" | "Task";
+  source?: "CalendarEvent" | "Event" | "Message" | "Task";
   sourceType?: string;
   status?: string;
   priority?: string;

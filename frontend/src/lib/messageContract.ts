@@ -20,15 +20,20 @@
 //
 // Only a type is imported (erased at build time), so this runs under Node's test runner.
 
-import type { Message, Reaction } from '@/types/models';
+import type { Message, Reaction } from "@/types/models";
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const text = (value: unknown): string | null =>
+  typeof value === "string" ? value : null;
 
-function normalizeSender(authorId: unknown): Message['sender'] | null {
-  if (authorId === null) return { id: '', name: 'Unknown member' };
-  if (isObject(authorId) && typeof authorId.id === 'string' && typeof authorId.name === 'string') {
+function normalizeSender(authorId: unknown): Message["sender"] | null {
+  if (authorId === null) return { id: "", name: "Unknown member" };
+  if (
+    isObject(authorId) &&
+    typeof authorId.id === "string" &&
+    typeof authorId.name === "string"
+  ) {
     return { id: authorId.id, name: authorId.name };
   }
   return null;
@@ -41,7 +46,9 @@ export function groupReactions(raw: unknown): Reaction[] {
   for (const entry of raw) {
     if (!isObject(entry)) continue;
     const emoji = text(entry.value);
-    const user = isObject(entry.userId) ? text(entry.userId.id) : text(entry.userId);
+    const user = isObject(entry.userId)
+      ? text(entry.userId.id)
+      : text(entry.userId);
     if (!emoji || !user) continue;
     const users = byEmoji.get(emoji) ?? [];
     if (!users.includes(user)) users.push(user);
@@ -77,5 +84,7 @@ export function normalizeMessage(raw: unknown): Message | null {
 /** A list of server messages; entries that do not match the contract are left out. */
 export function normalizeMessages(raw: unknown): Message[] {
   if (!Array.isArray(raw)) return [];
-  return raw.map(normalizeMessage).filter((message): message is Message => message !== null);
+  return raw
+    .map(normalizeMessage)
+    .filter((message): message is Message => message !== null);
 }

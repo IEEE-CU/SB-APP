@@ -12,7 +12,8 @@ interface HeaderProps {
 
 const ROUTE_LABELS: Record<string, string> = {
   dashboard: "Dashboard",
-  tasks: "My Tasks",
+  tasks: "Tasks",
+  "my-work": "My Work",
   calendar: "Calendar",
   events: "Events",
   projects: "Projects",
@@ -20,7 +21,6 @@ const ROUTE_LABELS: Record<string, string> = {
   "ai-audit": "AI Audit",
   community: "Chat",
   channels: "Channels",
-  boards: "Boards",
   announcements: "Announcements",
   societies: "Societies",
   opportunities: "Opportunities",
@@ -42,7 +42,6 @@ const PARENT_FALLBACK_LABELS: Record<string, string> = {
   announcements: "Announcement",
   users: "User",
   channels: "Channel",
-  boards: "Board",
 };
 
 const OBJECT_ID_PATTERN = /^[0-9a-fA-F]{24}$/;

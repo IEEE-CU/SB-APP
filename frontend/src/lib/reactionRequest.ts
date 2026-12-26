@@ -14,7 +14,10 @@ export interface ReactionRequest {
   body: { value: string };
 }
 
-export function reactionRequest(messageId: string, emoji: string): ReactionRequest {
+export function reactionRequest(
+  messageId: string,
+  emoji: string,
+): ReactionRequest {
   return {
     url: `/channels/messages/${encodeURIComponent(messageId)}/reactions`,
     body: { value: emoji },

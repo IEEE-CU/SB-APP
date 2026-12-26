@@ -2,6 +2,7 @@
 
 const { randomUUID } = require("node:crypto");
 const { notify, notifyDirectMessage } = require("../services/notifications");
+const { ensureStatuses } = require("../services/tasks/shared");
 const { startOfToday } = require("../utils/branchDay");
 
 /*
@@ -101,20 +102,22 @@ const EVENT_PLAN = [
   ["CANCELLED", 5, "Social Event", "Student Lounge"],
 ];
 
-const CARDS = [
-  ["Design the poster", "TODO", "HIGH", 1],
-  ["Book the auditorium", "IN_PROGRESS", "URGENT", -1],
-  ["Collect sponsor quotes", "IN_REVIEW", "MEDIUM", 6],
-  ["Set up the registration form", "DONE", "HIGH", -4],
-  ["Write the volunteer brief", "TODO", "LOW", null],
+// [title, status, priority, due in days]: the unit's shared tasks.
+const SHARED_TASKS = [
+  ["Design the poster", "To do", "HIGH", 1],
+  ["Book the auditorium", "In progress", "URGENT", -1],
+  ["Collect sponsor quotes", "In review", "MEDIUM", 6],
+  ["Set up the registration form", "Done", "HIGH", -4],
+  ["Write the volunteer brief", "To do", "LOW", null],
+  ["Order name badges", "Cancelled", "LOW", 4],
 ];
 
-const TASKS = [
-  ["Send the attendance sheet", "NOT_STARTED", "HIGH", 1],
-  ["Confirm the guest speaker", "IN_PROGRESS", "URGENT", -2],
-  ["Prepare the monthly update", "ON_HOLD", "MEDIUM", 12],
-  ["Renew IEEE membership", "COMPLETED", "MEDIUM", -10],
-  ["Order name badges", "CANCELLED", "LOW", 4],
+// Each person's private list.
+const PRIVATE_TASKS = [
+  ["Send the attendance sheet", "To do", "HIGH", 1],
+  ["Confirm the guest speaker", "In progress", "URGENT", -2],
+  ["Prepare the monthly update", "On hold", "MEDIUM", 12],
+  ["Renew IEEE membership", "Done", "MEDIUM", -10],
 ];
 
 const REPORTS = [
@@ -552,48 +555,108 @@ async function seedUnit(tx, unit, { index, date, ago }) {
     societyId,
   });
 
-  // ---- board ----
-  const board = await tx.channel.create({
+  // ---- tasks ----
+  await ensureStatuses(tx, societyId);
+  const statuses = await tx.taskStatusDef.findMany({ where: { societyId } });
+  const statusNamed = (name) => statuses.find((s) => s.name === name);
+
+  const eventList = await tx.taskList.create({
+    data: { societyId, name: unit.events[2], position: 0 },
+  });
+  await tx.taskList.create({
     data: {
-      name: `${slug(unit.events[2])}-board`,
       societyId,
-      type: "board",
-      icon: "📋",
-      categoryName: "boards",
+      name: project.title,
+      projectId: project.id,
+      position: 1,
     },
   });
-  const cards = CARDS.map(([title, status, priority, days], order) => ({
-    id: randomUUID(),
-    channelId: board.id,
-    projectId: order === 2 ? project.id : null,
-    title,
-    description: `For ${unit.events[2]}.`,
-    status,
-    priority,
-    order,
-    dueDate: days === null ? null : date(days),
-  }));
-  await tx.boardCard.createMany({ data: cards });
-  await tx.boardCardAssignee.createMany({
+
+  const row = ([title, status, priority, days], position, extra) => {
+    const { id: statusId, category } = statusNamed(status);
+    return {
+      id: randomUUID(),
+      societyId,
+      title,
+      statusId,
+      priority,
+      position,
+      dueDate: days === null ? null : date(days),
+      completedAt: category === "done" ? ago(60 * 24) : null,
+      ...extra,
+    };
+  };
+  const shared = SHARED_TASKS.map((task, i) =>
+    row(task, i, {
+      listId: eventList.id,
+      description: `For ${unit.events[2]}.`,
+      createdById: chair.id,
+    }),
+  );
+  const [poster, hall, quotes, form] = shared;
+  const sizes = row(["Pick the poster sizes", "Done", "LOW", null], 6, {
+    listId: eventList.id,
+    parentId: poster.id,
+    createdById: webmaster.id,
+  });
+  const mine = [chair, secretary, members[0]].flatMap((user, u) =>
+    PRIVATE_TASKS.map((task, i) =>
+      row(task, 7 + u * PRIVATE_TASKS.length + i, {
+        isPrivate: true,
+        createdById: user.id,
+      }),
+    ),
+  );
+  await tx.task.createMany({ data: [...shared, sizes, ...mine] });
+  await tx.taskAssignee.createMany({
     data: [
-      { cardId: cards[0].id, userId: webmaster.id },
-      { cardId: cards[0].id, userId: members[0].id },
-      { cardId: cards[1].id, userId: secretary.id },
-      { cardId: cards[2].id, userId: treasurer.id },
-      { cardId: cards[3].id, userId: webmaster.id },
-    ],
+      [poster, webmaster],
+      [poster, members[0]],
+      [hall, secretary],
+      [quotes, treasurer],
+      [form, webmaster],
+      [sizes, webmaster],
+    ]
+      .map(([task, user]) => ({ taskId: task.id, userId: user.id }))
+      .concat(
+        mine.map((task) => ({ taskId: task.id, userId: task.createdById })),
+      ),
   });
   // The poster waits for the room.
-  await tx.boardCardBlocker.create({
-    data: { cardId: cards[0].id, blockerId: cards[1].id },
+  await tx.taskBlocker.create({
+    data: { taskId: poster.id, blockerId: hall.id },
+  });
+  await tx.taskChecklistItem.createMany({
+    data: ["Draft the layout", "Add sponsor logos", "Send to print"].map(
+      (text, position) => ({
+        taskId: poster.id,
+        text,
+        position,
+        done: position === 0,
+      }),
+    ),
+  });
+  await tx.taskComment.create({
+    data: {
+      taskId: poster.id,
+      authorId: chair.id,
+      body: "Please keep last year's colours.",
+    },
+  });
+  await tx.taskActivity.createMany({
+    data: shared.map((task) => ({
+      taskId: task.id,
+      actorId: chair.id,
+      text: "created the task",
+    })),
   });
   await notify(tx, {
     recipients: [webmaster.id, members[0].id],
     actorId: chair.id,
     type: "assignment",
-    title: "Card assigned to you",
-    message: `"${cards[0].title}" on #${board.name}`,
-    link: `/boards/${board.id}`,
+    title: "Task assigned to you",
+    message: `${chair.name} assigned you "${poster.title}"`,
+    link: `/tasks?task=${poster.id}`,
     societyId,
   });
   await tx.sprint.createMany({
@@ -623,22 +686,6 @@ async function seedUnit(tx, unit, { index, date, ago }) {
       societyId,
       dueDate: date(days),
     })),
-  });
-
-  // ---- tasks: the chair, the secretary and one member each have the full range ----
-  await tx.task.createMany({
-    data: [chair, secretary, members[0]].flatMap((user) =>
-      TASKS.map(([title, status, priority, days]) => ({
-        title,
-        status,
-        priority,
-        completed: status === "COMPLETED",
-        dueDate: date(days),
-        categoryName: "Operations",
-        userId: user.id,
-        societyId,
-      })),
-    ),
   });
 
   // ---- chat ----

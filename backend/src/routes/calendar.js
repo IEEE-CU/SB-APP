@@ -1,4 +1,5 @@
 const express = require("express");
+const { contextFor, visibleWhere } = require("../services/tasks/access");
 const { prisma } = require("../config/prisma");
 const { authenticate, societyAccess } = require("../middleware/auth");
 const {
@@ -53,7 +54,7 @@ const validDate = (value) => {
 
 /**
  * @route   GET /api/calendar/unified
- * @desc    Aggregate CalendarEvent, Message (with a calendar entry), Event, BoardCard and Task rows for a date range
+ * @desc    Aggregate CalendarEvent, Message (with a calendar entry), Event, Task and Task rows for a date range
  * @access  All authenticated users
  */
 router.get("/unified", attachScope("societyId"), async (req, res, next) => {
@@ -90,13 +91,14 @@ router.get("/unified", attachScope("societyId"), async (req, res, next) => {
     const dateFilter = { gte: startDate, lte: endDate };
     const scoped = await societyFilter(req.user, societyId);
 
-    // AUD (SEC-CLOSE-01): chat messages and board cards are private to their conversation
+    // AUD (SEC-CLOSE-01): chat messages and shared tasks are private to their conversation
     // or channel, never to "anyone signed in". They are included only where the caller could
     // read them through the channel / conversation / board APIs themselves:
     //   - a direct message: the caller is one of its two participants;
-    //   - a channel message or board card: the caller holds community_hub:view AND the
+    //   - a channel message: the caller holds community_hub:view AND the
     //     channel's society is within the caller's society scope (same rule as
-    //     routes/channels.js and routes/boards.js).
+    //     routes/channels.js);
+    //   - a task: as services/tasks/access decides.
     // Anything else is left out.
     const resolved = await resolvePermissions(req.user.id);
     const canReadHub = isGrantingLevel(
@@ -133,34 +135,39 @@ router.get("/unified", attachScope("societyId"), async (req, res, next) => {
     };
     if (societyId) messageWhere.societyId = societyId;
 
-    const taskWhere = { dueDate: dateFilter, userId: req.user.id };
-    if (societyId) taskWhere.societyId = societyId;
+    const taskWhere = {
+      AND: [
+        visibleWhere(await contextFor(req.user)),
+        { dueDate: dateFilter, status: { category: { not: "cancelled" } } },
+        societyId ? { societyId } : {},
+      ],
+    };
 
-    const [calendarEvents, events, messages, boardCards, userTasks] =
-      await Promise.all([
-        prisma.calendarEvent.findMany({
-          where: { date: dateFilter, ...scoped },
-          include: { society: SOCIETY_SELECT },
-        }),
-        prisma.event.findMany({
-          where: { date: dateFilter, ...scoped },
-          include: { society: SOCIETY_SELECT },
-        }),
-        prisma.message.findMany({
-          where: messageWhere,
-          include: {
-            society: SOCIETY_SELECT,
-            author: { select: { id: true, name: true } },
-          },
-        }),
-        prisma.boardCard.findMany({
-          where: {
-            dueDate: dateFilter,
-            channelId: { in: visibleChannelIds },
-          },
-        }),
-        prisma.task.findMany({ where: taskWhere }),
-      ]);
+    const [calendarEvents, events, messages, tasks] = await Promise.all([
+      prisma.calendarEvent.findMany({
+        where: { date: dateFilter, ...scoped },
+        include: { society: SOCIETY_SELECT },
+      }),
+      prisma.event.findMany({
+        where: { date: dateFilter, ...scoped },
+        include: { society: SOCIETY_SELECT },
+      }),
+      prisma.message.findMany({
+        where: messageWhere,
+        include: {
+          society: SOCIETY_SELECT,
+          author: { select: { id: true, name: true } },
+        },
+      }),
+      prisma.task.findMany({
+        where: taskWhere,
+        include: {
+          society: SOCIETY_SELECT,
+          list: { select: { name: true } },
+          status: { select: { name: true } },
+        },
+      }),
+    ]);
 
     const unified = [
       ...calendarEvents.map((item) => ({
@@ -198,28 +205,19 @@ router.get("/unified", attachScope("societyId"), async (req, res, next) => {
         author: item.author,
         society: item.society,
       })),
-      ...boardCards.map((item) => ({
-        id: item.id,
-        source: "BoardCard",
-        title: item.title,
-        date: item.dueDate,
-        time: "End of day",
-        venue: `Kanban Board Card (${item.status})`,
-        description: item.description,
-        priority: item.priority,
-        status: item.status,
-        channelId: item.channelId,
-      })),
-      ...userTasks.map((item) => ({
+      ...tasks.map((item) => ({
         id: item.id,
         source: "Task",
         title: item.title,
         date: item.dueDate,
         time: "Task Due",
-        venue: `Personal Task (${item.categoryName})`,
+        venue: item.isPrivate
+          ? "Personal task"
+          : `Task${item.list ? ` in ${item.list.name}` : ""}`,
         description: item.description,
         priority: item.priority,
-        status: item.status,
+        status: item.status.name,
+        society: item.society,
       })),
     ];
 

@@ -7,7 +7,7 @@ import type { QueryOpts } from "./lists";
 
 const body = <T>(res: { data: T }) => res.data;
 
-/** Channels and boards of the active society. Created/changed channels invalidate this. */
+/** Chat channels of the active society. Created/changed channels invalidate this. */
 export function useChannels(societyId?: string | null, opts: QueryOpts = {}) {
   const { scope, enabled } = useScope();
   return useQuery({

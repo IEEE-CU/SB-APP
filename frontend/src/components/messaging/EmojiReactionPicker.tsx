@@ -13,7 +13,11 @@ interface EmojiReactionPickerProps {
 
 const COMMON_EMOJIS = ["👍", "❤️", "🔥", "🎉", "🚀", "👀", "💡", "😂"];
 
-export default function EmojiReactionPicker({ messageId, reactions = [], onReactionUpdate }: EmojiReactionPickerProps) {
+export default function EmojiReactionPicker({
+  messageId,
+  reactions = [],
+  onReactionUpdate,
+}: EmojiReactionPickerProps) {
   const [showPicker, setShowPicker] = useState(false);
   const [localReactions, setLocalReactions] = useState<Reaction[]>(reactions);
 
@@ -25,7 +29,9 @@ export default function EmojiReactionPicker({ messageId, reactions = [], onReact
     try {
       const res = await channelsService.toggleReaction(messageId, emoji);
       // The server answers with the message's reaction records; keep what is shown if it did not.
-      const updated = Array.isArray(res.data?.data) ? groupReactions(res.data.data) : localReactions;
+      const updated = Array.isArray(res.data?.data)
+        ? groupReactions(res.data.data)
+        : localReactions;
       setLocalReactions(updated);
       onReactionUpdate?.(updated);
       setShowPicker(false);

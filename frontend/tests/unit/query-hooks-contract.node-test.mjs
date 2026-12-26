@@ -140,6 +140,12 @@ function isWriteCall(node) {
   return null;
 }
 
+// useTaskAction().run(fn) hands fn to a useWrite("tasks") (checked below), so a write inside it
+// counts, but only where run really comes from that hook.
+const TASK_RUNS = ["run", "runOnce"];
+const taskRun = (name) =>
+  new RegExp(`const \\{[^}]*\\b${name}\\b[^}]*\\} = useTaskAction\\(\\)`);
+
 /** Writes found in a file, with whether each one sits inside a callback given to useWrite. */
 function findWrites(source, fileName) {
   const sf = ts.createSourceFile(
@@ -150,6 +156,10 @@ function findWrites(source, fileName) {
     ts.ScriptKind.TSX,
   );
   const found = [];
+  const wrappers = [
+    "useWrite",
+    ...TASK_RUNS.filter((name) => taskRun(name).test(source)),
+  ];
   const visit = (node) => {
     if (ts.isCallExpression(node)) {
       const name = isWriteCall(node);
@@ -159,7 +169,7 @@ function findWrites(source, fileName) {
           if (
             ts.isCallExpression(p) &&
             ts.isIdentifier(p.expression) &&
-            p.expression.text === "useWrite" &&
+            wrappers.includes(p.expression.text) &&
             // must be within an argument (the callback), not the callee
             p.arguments.some((a) => a.pos <= node.pos && node.end <= a.end)
           ) {
@@ -203,6 +213,28 @@ test("the write detector sees generic, multi-line and nested calls", () => {
   assert.deepEqual(
     findWrites(good, "b.tsx").map((w) => w.inside),
     [true, true],
+  );
+});
+
+test("useTaskAction runs what it is given inside a useWrite for tasks", () => {
+  const src = read("../../src/pages/tasks/taskUi.tsx");
+  assert.match(src, /useWrite\("tasks", \(fn: .+\) => fn\(\)\)/);
+  assert.match(src, /write\.mutateAsync\(fn\)/);
+});
+
+test("run counts as a write wrapper only when it comes from useTaskAction", () => {
+  const inside = (source) => findWrites(source, "c.tsx").map((w) => w.inside);
+  const call = "run(() => taskService.create(d));";
+  assert.deepEqual(
+    inside(`function A() { const { run, busy } = useTaskAction(); ${call} }`),
+    [true],
+  );
+  assert.deepEqual(inside(`function A() { ${call} }`), [false]);
+  assert.deepEqual(
+    inside(
+      `function A() { const { runOnce } = useTaskAction(); runOnce(() => taskService.create(d)); }`,
+    ),
+    [true],
   );
 });
 

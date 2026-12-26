@@ -41,10 +41,9 @@ export const staleTimeFor = (resource: string) =>
 export const RELATED: Record<string, string[]> = {
   events: ["calendar"],
   projects: ["calendar", "reports"],
-  tasks: ["calendar", "boards"],
+  tasks: ["calendar"],
   announcements: ["calendar"],
   reports: [],
-  boards: ["calendar"],
   calendar: [],
   channels: ["channel-messages"],
   "channel-messages": [],

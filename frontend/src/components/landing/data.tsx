@@ -177,7 +177,7 @@ export const MODULES: {
   },
   {
     key: "tasks",
-    name: "Tasks and boards",
+    name: "Tasks",
     icon: <CheckSquare size={20} />,
     text: "Hand out work to officers and follow it from start to finish.",
     features: [

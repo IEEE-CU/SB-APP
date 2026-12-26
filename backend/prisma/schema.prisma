@@ -92,13 +92,6 @@ enum AnnouncementAudience {
   SOCIETY
 }
 
-enum CardStatus {
-  TODO
-  IN_PROGRESS
-  IN_REVIEW
-  DONE
-}
-
 enum Priority {
   LOW
   MEDIUM
@@ -202,12 +195,10 @@ enum SprintStatus {
   completed
 }
 
-enum TaskStatus {
-  NOT_STARTED
-  IN_PROGRESS
-  COMPLETED
-  ON_HOLD
-  CANCELLED
+enum TaskCategory {
+  open
+  done
+  cancelled
 }
 
 enum TransactionType {
@@ -243,7 +234,6 @@ model User {
   approvedAppointments   Appointment[]       @relation("AppointmentApprovedBy")
   announcements          Announcement[]
   auditLogs              AuditLog[]
-  cardAssignments        BoardCardAssignee[]
   communityMessages      CommunityMessage[]
   conversationsAsOne     Conversation[]      @relation("ConversationUserOne")
   conversationsAsTwo     Conversation[]      @relation("ConversationUserTwo")
@@ -262,10 +252,14 @@ model User {
   snapshotsApproved      ReportSnapshot[]    @relation("SnapshotApprovedBy")
   termsAsChair           SocietyTerm[]       @relation("TermChair")
   termsAsTreasurer       SocietyTerm[]       @relation("TermTreasurer")
-  tasks                  Task[]
   transactionsApproved   Transaction[]       @relation("TransactionApprovedBy")
   transactionsCreated    Transaction[]       @relation("TransactionCreatedBy")
   transactionsDecided    Transaction[]       @relation("TransactionDecidedBy")
+  createdTasks           Task[]              @relation("TaskCreator")
+  taskAssignments        TaskAssignee[]
+  taskComments           TaskComment[]       @relation("TaskCommentAuthor")
+  taskActivity           TaskActivity[]      @relation("TaskActor")
+  taskUploads            TaskAttachment[]    @relation("TaskUploader")
 
   @@map("users")
 }
@@ -374,8 +368,10 @@ model Society {
   projectReports    ProjectReport[]
   reportSnapshots   ReportSnapshot[]
   sprints           Sprint[]
-  tasks             Task[]
   transactions      Transaction[]
+  tasks             Task[]
+  taskLists         TaskList[]
+  taskStatuses      TaskStatusDef[]
 
   @@map("societies")
 }
@@ -487,9 +483,8 @@ model Channel {
   createdAt    DateTime    @default(now())
   updatedAt    DateTime    @updatedAt
 
-  society  Society     @relation(fields: [societyId], references: [id], onDelete: Restrict)
+  society  Society         @relation(fields: [societyId], references: [id], onDelete: Restrict)
   messages Message[]
-  cards    BoardCard[]
   notes    Note[]
   canvas   CanvasElement[]
 
@@ -648,86 +643,153 @@ model SentReminder {
 
 // ───────────── work management ─────────────
 
-model BoardCard {
-  id           String     @id @default(uuid()) @db.Uuid
-  title        String
-  description  String     @default("")
-  status       CardStatus @default(TODO)
-  priority     Priority   @default(MEDIUM)
-  order        Int        @default(0)
-  channelId    String     @db.Uuid
-  projectId    String?    @db.Uuid
-  dueDate      DateTime?
-  parentCardId String?    @db.Uuid
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
+model TaskList {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  societyId String   @db.Uuid
+  eventId   String?  @db.Uuid
+  projectId String?  @db.Uuid
+  position  Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  channel  Channel     @relation(fields: [channelId], references: [id], onDelete: Cascade)
-  project  Project?    @relation(fields: [projectId], references: [id], onDelete: SetNull)
-  parent   BoardCard?  @relation("CardParent", fields: [parentCardId], references: [id], onDelete: SetNull)
-  children BoardCard[] @relation("CardParent")
+  society Society  @relation(fields: [societyId], references: [id], onDelete: Cascade)
+  event   Event?   @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  project Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  tasks   Task[]
 
-  assignees BoardCardAssignee[]
-  blockedBy BoardCardBlocker[]  @relation("CardBlockedBy")
-  blocks    BoardCardBlocker[]  @relation("CardBlocks")
-
-  @@index([status])
-  @@index([channelId])
-  @@index([projectId])
-  @@index([channelId, status, order])
-  @@map("board_cards")
+  @@index([societyId])
+  @@map("task_lists")
 }
 
-model BoardCardAssignee {
-  cardId String @db.Uuid
-  userId String @db.Uuid
+/// The columns a unit's tasks move through. `category` decides what counts as finished.
+model TaskStatusDef {
+  id        String       @id @default(uuid()) @db.Uuid
+  societyId String       @db.Uuid
+  name      String
+  color     String       @default("#64748b")
+  category  TaskCategory @default(open)
+  position  Int          @default(0)
+  createdAt DateTime     @default(now())
 
-  card BoardCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
-  user User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  society Society @relation(fields: [societyId], references: [id], onDelete: Cascade)
+  tasks   Task[]
 
-  @@id([cardId, userId])
-  @@index([userId])
-  @@map("board_card_assignees")
-}
-
-model BoardCardBlocker {
-  cardId    String @db.Uuid
-  blockerId String @db.Uuid
-
-  card    BoardCard @relation("CardBlockedBy", fields: [cardId], references: [id], onDelete: Cascade)
-  blocker BoardCard @relation("CardBlocks", fields: [blockerId], references: [id], onDelete: Cascade)
-
-  @@id([cardId, blockerId])
-  @@index([blockerId])
-  @@map("board_card_blockers")
+  @@unique([societyId, name])
+  @@map("task_statuses")
 }
 
 model Task {
-  id            String     @id @default(uuid()) @db.Uuid
-  title         String
-  description   String     @default("")
-  completed     Boolean    @default(false)
-  status        TaskStatus @default(NOT_STARTED)
-  dueDate       DateTime?
-  priority      Priority   @default(MEDIUM)
-  categoryName  String     @default("General")
-  categoryColor String     @default("#3b82f6")
-  userId        String     @db.Uuid
-  societyId     String     @db.Uuid
-  createdAt     DateTime   @default(now())
-  updatedAt     DateTime   @updatedAt
+  id          String    @id @default(uuid()) @db.Uuid
+  title       String
+  description String    @default("")
+  societyId   String    @db.Uuid
+  listId      String?   @db.Uuid
+  parentId    String?   @db.Uuid
+  statusId    String    @db.Uuid
+  priority    Priority  @default(MEDIUM)
+  dueDate     DateTime?
+  position    Int       @default(0)
+  label       String    @default("")
+  /// A private task is seen only by the person who made it.
+  isPrivate   Boolean   @default(false)
+  createdById String?   @db.Uuid
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
-  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
-  society Society @relation(fields: [societyId], references: [id], onDelete: Restrict)
+  society   Society       @relation(fields: [societyId], references: [id], onDelete: Restrict)
+  list      TaskList?     @relation(fields: [listId], references: [id], onDelete: SetNull)
+  status    TaskStatusDef @relation(fields: [statusId], references: [id], onDelete: Restrict)
+  createdBy User?         @relation("TaskCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  parent    Task?         @relation("TaskParent", fields: [parentId], references: [id], onDelete: Cascade)
+  subtasks  Task[]        @relation("TaskParent")
 
-  blockedBy TaskBlocker[] @relation("TaskBlockedBy")
-  blocks    TaskBlocker[] @relation("TaskBlocks")
+  assignees   TaskAssignee[]
+  checklist   TaskChecklistItem[]
+  comments    TaskComment[]
+  activity    TaskActivity[]
+  attachments TaskAttachment[]
+  blockedBy   TaskBlocker[]       @relation("TaskBlockedBy")
+  blocks      TaskBlocker[]       @relation("TaskBlocks")
 
+  @@index([societyId, statusId, position])
+  @@index([listId])
+  @@index([parentId])
+  @@index([createdById])
   @@index([dueDate])
-  @@index([userId])
-  @@index([societyId])
-  @@index([userId, societyId, dueDate])
   @@map("tasks")
+}
+
+model TaskAssignee {
+  taskId String @db.Uuid
+  userId String @db.Uuid
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, userId])
+  @@index([userId])
+  @@map("task_assignees")
+}
+
+model TaskChecklistItem {
+  id        String   @id @default(uuid()) @db.Uuid
+  taskId    String   @db.Uuid
+  text      String
+  done      Boolean  @default(false)
+  position  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId])
+  @@map("task_checklist_items")
+}
+
+model TaskComment {
+  id        String   @id @default(uuid()) @db.Uuid
+  taskId    String   @db.Uuid
+  authorId  String?  @db.Uuid
+  body      String
+  createdAt DateTime @default(now())
+
+  task   Task  @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  author User? @relation("TaskCommentAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([taskId, createdAt])
+  @@map("task_comments")
+}
+
+model TaskActivity {
+  id        String   @id @default(uuid()) @db.Uuid
+  taskId    String   @db.Uuid
+  actorId   String?  @db.Uuid
+  text      String
+  createdAt DateTime @default(now())
+
+  task  Task  @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  actor User? @relation("TaskActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([taskId, createdAt])
+  @@map("task_activity")
+}
+
+model TaskAttachment {
+  id           String   @id @default(uuid()) @db.Uuid
+  taskId       String   @db.Uuid
+  uploadedById String?  @db.Uuid
+  fileName     String
+  mimeType     String
+  size         Int
+  blobName     String
+  createdAt    DateTime @default(now())
+
+  task       Task  @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  uploadedBy User? @relation("TaskUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([taskId])
+  @@map("task_attachments")
 }
 
 model TaskBlocker {
@@ -847,6 +909,7 @@ model Event {
   speakers      EventSpeaker[]
   images        EventImage[]
   registrations EventRegistration[]
+  taskLists     TaskList[]
 
   @@index([societyId])
   @@index([societyId, date(sort: Desc)])
@@ -913,8 +976,8 @@ model Project {
 
   society Society @relation(fields: [societyId], references: [id], onDelete: Restrict)
 
-  reports ProjectReport[]
-  cards   BoardCard[]
+  reports   ProjectReport[]
+  taskLists TaskList[]
 
   @@index([societyId])
   @@index([societyId, status])

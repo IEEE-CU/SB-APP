@@ -227,14 +227,14 @@ describe("the default society of GET /channels", () => {
     assert.equal(res.status, 403);
   });
 
-  test("callers whose scope covers every society keep the first-society default (behavior kept; decision pending)", async () => {
+  test("callers whose scope covers every society get every society's channels when they name none (All units)", async () => {
     const admin = await call("admin", "GET", "/channels");
     const branch = await call("branchNoSociety", "GET", "/channels");
 
     assert.equal(admin.status, 200);
-    assert.deepEqual(societiesOf(admin), [A]);
+    assert.deepEqual(societiesOf(admin).sort(), [A, B].sort());
     assert.equal(branch.status, 200);
-    assert.deepEqual(societiesOf(branch), [A]);
+    assert.deepEqual(societiesOf(branch).sort(), [A, B].sort());
   });
 
   test("a society named in the request must be in scope, and a global caller can name any", async () => {

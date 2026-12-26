@@ -1,220 +1,202 @@
-import { showsLoadError } from "@/lib/queryErrors";
-import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, CheckSquare, Plus, Trash2, Clock } from "lucide-react";
-import { taskService } from "@/services/tasks";
-import { useTasks } from "@/queries/work";
-import { useScope } from "@/queries/useScope";
-import { useWrite } from "@/queries/useWrite";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { AlertCircle, CheckSquare, Plus, Settings2 } from "lucide-react";
 import {
-  patchById,
-  patchRows,
-  reinsert,
-  removeById,
-} from "@/queries/optimistic";
-import { queryKey } from "@/lib/queryClient";
-import { useSocietyStore } from "@/store/societyStore";
-import { useAuthStore } from "@/store/authStore";
-import { usePermissions } from "@/hooks/usePermissions";
-import { resolveTaskSociety, taskSocietyNotice } from "@/lib/taskSociety";
-import {
-  Badge,
   Button,
-  DatePicker,
   EmptyState,
   Input,
   LoadingSpinner,
-  Modal,
   PageHeader,
   Select,
-  Textarea,
 } from "@/components/ui";
-import {
-  extractServerError,
-  formatDate,
-  statusBadgeVariant,
-} from "@/lib/format";
-import toast from "react-hot-toast";
 import ImportModal from "@/components/ui/ImportModal";
+import { usePermissions } from "@/hooks/usePermissions";
+import { extractServerError } from "@/lib/format";
+import { showsLoadError } from "@/lib/queryErrors";
+import { useTaskList, useTaskMeta } from "@/queries/work";
+import { taskService, type TaskCard } from "@/services/tasks";
+import { useAuthStore } from "@/store/authStore";
+import { useSocietyStore } from "@/store/societyStore";
+import NewTaskModal from "./NewTaskModal";
+import SetupModal from "./SetupModal";
+import TaskPanel from "./TaskPanel";
+import { BoardView, CalendarView, ListView } from "./TaskViews";
+import { switchToUnit, unitName, useTaskAction } from "./taskUi";
 
-export interface TaskItem {
-  id: string;
-  title: string;
-  description?: string;
-  completed: boolean;
-  status: "NOT_STARTED" | "IN_PROGRESS" | "COMPLETED" | "ON_HOLD";
-  dueDate?: string;
-  priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
-  categoryName: string;
-  categoryColor: string;
-}
+const VIEWS = ["list", "board", "calendar"] as const;
+type View = (typeof VIEWS)[number];
 
 export default function TasksPage() {
-  const { activeSocietyId, societies, setActiveSociety } = useSocietyStore();
-  const user = useAuthStore((state) => state.user);
-  const { isSuperAdmin, hasAccess } = usePermissions();
+  const [params, setParams] = useSearchParams();
+  const { activeSocietyId, societies, seesAll, setActiveSociety } =
+    useSocietyStore();
+  const fetchPermissions = useAuthStore((state) => state.fetchPermissions);
+  const { hasAccess } = usePermissions();
+  const [creating, setCreating] = useState(false);
+  const [settingUp, setSettingUp] = useState(false);
   const [importing, setImporting] = useState(false);
-  const taskSociety = resolveTaskSociety({
-    user,
-    isSuperAdmin,
-    activeSocietyId,
-    societies,
-  });
-  const taskSocietyStatus = taskSociety.status;
-  const taskSocietyId =
-    taskSociety.status === "ready" ? taskSociety.societyId : null;
-  const societyNotice = taskSocietyNotice(taskSociety, activeSocietyId);
 
-  const [submitting, setSubmitting] = useState(false);
-  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [dueDate, setDueDate] = useState("");
-  const [categoryName, setCategoryName] = useState("General");
-
-  const client = useQueryClient();
-  const { scope } = useScope();
-  const tasksKey = queryKey("tasks", scope, "list", taskSocietyId);
-  const tasksQuery = useTasks<TaskItem>(taskSocietyId);
-  const tasks = tasksQuery.data ?? [];
-  const loading = taskSocietyStatus === "loading" || tasksQuery.isLoading;
-  const error = showsLoadError(tasksQuery)
-    ? extractServerError(tasksQuery.error, "Failed to load tasks.")
-    : null;
-  const fetchTasks = () => void tasksQuery.refetch();
-  const editTask = useWrite(
-    "tasks",
-    ({ id, data }: { id: string; data: Record<string, unknown> }) =>
-      taskService.update(id, data),
-  );
-  const removeTask = useWrite("tasks", (id: string) => taskService.remove(id));
-  const createTask = useWrite("tasks", (data: Record<string, unknown>) =>
-    taskService.create<TaskItem>(data),
-  );
-
-  const toggleTaskCompleted = async (task: TaskItem) => {
-    const newStatus = task.status === "COMPLETED" ? "IN_PROGRESS" : "COMPLETED";
-    await patchRows<TaskItem>(
-      client,
-      tasksKey,
-      patchById<TaskItem>(task.id, {
-        status: newStatus,
-        completed: newStatus === "COMPLETED",
-      }),
+  const change = (next: Record<string, string>, replace = true) =>
+    setParams(
+      (current) => {
+        const copy = new URLSearchParams(current);
+        for (const [key, value] of Object.entries(next))
+          if (value) copy.set(key, value);
+          else copy.delete(key);
+        return copy;
+      },
+      { replace },
     );
-    try {
-      await editTask.mutateAsync({ id: task.id, data: { status: newStatus } });
-    } catch (err) {
-      await patchRows<TaskItem>(
-        client,
-        tasksKey,
-        patchById<TaskItem>(task.id, {
-          status: task.status,
-          completed: task.status === "COMPLETED",
+
+  // Picking another unit in the sidebar wins over what the address says.
+  const lastUnit = useRef(activeSocietyId);
+  useEffect(() => {
+    if (lastUnit.current === activeSocietyId) return;
+    lastUnit.current = activeSocietyId;
+    if (params.has("unit") || params.has("list"))
+      change({ unit: "", list: "" });
+  });
+
+  const asked = params.get("unit") ?? activeSocietyId ?? "all";
+  const unitId = societies.some((s) => s.id === asked) ? asked : null;
+  const view: View = VIEWS.find((v) => v === params.get("view")) ?? "list";
+  const listId = params.get("list");
+  const taskId = params.get("task");
+  const mine = params.get("mine") === "1";
+  const q = params.get("q") ?? "";
+  // What is typed shows at once; the address, and so the request, follows a moment later.
+  const [typed, setTyped] = useState(q);
+  // the last search this box and the address agreed on
+  const agreed = useRef(q);
+  useEffect(() => {
+    // the address moved on its own (a link, Back): the box follows it
+    if (q === agreed.current) return;
+    agreed.current = q;
+    setTyped(q);
+  }, [q]);
+  useEffect(() => {
+    if (typed === agreed.current) return;
+    const timer = setTimeout(() => {
+      agreed.current = typed;
+      change({ q: typed });
+    }, 300);
+    return () => clearTimeout(timer);
+  });
+
+  const metaQuery = useTaskMeta(unitId ?? undefined);
+  const meta = metaQuery.data;
+  const unit = meta?.units.find((u) => u.id === unitId);
+  const listsHere = (meta?.lists ?? []).filter(
+    (l) => !unitId || l.societyId === unitId,
+  );
+  const list = listsHere.find((l) => l.id === listId);
+  const tasksQuery = useTaskList({
+    ...(unitId && { societyId: unitId }),
+    ...(list && { listId: list.id }),
+    ...(mine && { mine: "true" }),
+    ...(q.trim() && { q: q.trim() }),
+  });
+  const page = tasksQuery.data;
+  const tasks = page?.data ?? [];
+  const error = [metaQuery, tasksQuery].find(showsLoadError)?.error;
+
+  const { run } = useTaskAction();
+  const move = async (
+    task: TaskCard,
+    statusId: string,
+    beforeId?: string | null,
+  ) => {
+    if (!task.isPrivate) await switchToUnit(task.societyId);
+    await run(
+      () =>
+        taskService.update(task.id, {
+          statusId,
+          ...(beforeId !== undefined && { beforeId }),
         }),
-        { revert: true },
-      );
-      toast.error(extractServerError(err, "Failed to update task status"));
+      "Failed to move the task",
+    );
+  };
+
+  const open = async (id: string, societyId?: string) => {
+    if (societyId) await switchToUnit(societyId);
+    change({ task: id }, false);
+  };
+
+  const chooseUnit = async (value: string) => {
+    const next = societies.find((s) => s.id === value) ?? null;
+    lastUnit.current = next?.id ?? (seesAll ? null : activeSocietyId);
+    change({ unit: next ? "" : "all", list: "" });
+    if (next || seesAll) {
+      setActiveSociety(next);
+      await fetchPermissions();
     }
   };
 
-  const handleDeleteTask = async (id: string) => {
-    const index = tasks.findIndex((t) => t.id === id);
-    const removed = tasks[index];
-    await patchRows<TaskItem>(client, tasksKey, removeById<TaskItem>(id));
-    try {
-      await removeTask.mutateAsync(id);
-      toast.success("Task deleted");
-    } catch (err) {
-      if (removed) {
-        await patchRows<TaskItem>(
-          client,
-          tasksKey,
-          reinsert<TaskItem>(removed, index),
-          { revert: true },
-        );
-      }
-      toast.error(extractServerError(err, "Failed to delete task"));
-    }
-  };
-
-  const handleCreateTask = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!title.trim() || !taskSocietyId) return;
-
-    try {
-      setSubmitting(true);
-      await createTask.mutateAsync({
-        title: title.trim(),
-        description: description.trim() || undefined,
-        dueDate: dueDate || null,
-        categoryName: categoryName.trim() || "General",
-        societyId: taskSocietyId,
-      });
-      toast.success("Task created");
-      setTitle("");
-      setDescription("");
-      setDueDate("");
-      setCategoryName("General");
-      setIsAddModalOpen(false);
-    } catch (err) {
-      toast.error(extractServerError(err, "Failed to create task"));
-    } finally {
-      setSubmitting(false);
-    }
+  const views = { list: ListView, calendar: CalendarView };
+  const viewProps = {
+    tasks,
+    meta,
+    showUnit: !unitId,
+    onOpen: (task: TaskCard) =>
+      void open(task.id, task.isPrivate ? undefined : task.societyId),
+    onMove: (task: TaskCard, statusId: string, beforeId?: string | null) =>
+      void move(task, statusId, beforeId),
   };
 
   return (
     <div className="space-y-4">
-      {/* imported into the unit whose tasks this page lists */}
-      {importing && taskSocietyId && (
+      {importing && unitId && (
         <ImportModal
           type="todoist"
-          societyId={taskSocietyId}
+          societyId={unitId}
           onClose={() => setImporting(false)}
         />
       )}
-
       <PageHeader
-        title="My Tasks"
-        count={tasks.length}
-        subtitle={
-          taskSocietyStatus === "ready" ? societyNotice || undefined : undefined
-        }
+        title="Tasks"
+        count={page?.total}
         actions={
-          <div className="flex items-center gap-2">
-            {activeSocietyId && hasAccess("community_hub", "create") && (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setImporting(true)}
-              >
-                Import
-              </Button>
-            )}
-            {isSuperAdmin && societies.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            {societies.length > 1 && (
               <Select
-                aria-label="Select society"
-                value={activeSocietyId || ""}
-                onChange={(e) => {
-                  const next =
-                    societies.find((s) => s.id === e.target.value) || null;
-                  setActiveSociety(next);
-                }}
-                className="w-40 sm:w-48 h-8 text-body-sm"
+                aria-label="Unit"
+                value={unitId ?? "all"}
+                onChange={(e) => void chooseUnit(e.target.value)}
+                className="w-40 h-8 text-body-sm"
               >
-                <option value="">Select society...</option>
+                <option value="all">All units</option>
                 {societies.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.shortName || s.name}
+                    {unitName(s)}
                   </option>
                 ))}
               </Select>
             )}
+            {unit?.canManage && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setSettingUp(true)}
+              >
+                <Settings2 size={14} />
+                Lists and statuses
+              </Button>
+            )}
+            {unit?.id === activeSocietyId &&
+              unit &&
+              hasAccess("community_hub", "create") && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setImporting(true)}
+                >
+                  Import
+                </Button>
+              )}
             <Button
               size="sm"
-              onClick={() => setIsAddModalOpen(true)}
-              disabled={!taskSocietyId}
+              disabled={!meta}
+              onClick={() => setCreating(true)}
             >
               <Plus size={14} />
               New task
@@ -223,162 +205,128 @@ export default function TasksPage() {
         }
       />
 
-      {loading ? (
+      <div className="flex flex-wrap items-center gap-2">
+        <div
+          role="group"
+          aria-label="View"
+          className="inline-flex rounded-md border border-hairline overflow-hidden"
+        >
+          {VIEWS.map((v) => (
+            <button
+              key={v}
+              type="button"
+              aria-pressed={view === v}
+              onClick={() => change({ view: v === "list" ? "" : v })}
+              className={`h-8 px-3 text-body-sm capitalize ${
+                view === v
+                  ? "bg-surface-hover font-semibold text-ink"
+                  : "bg-surface text-ink-secondary"
+              }`}
+            >
+              {v}
+            </button>
+          ))}
+        </div>
+        <Select
+          aria-label="List"
+          value={list?.id ?? ""}
+          onChange={(e) => change({ list: e.target.value })}
+          className="w-44 h-8 text-body-sm"
+        >
+          <option value="">All lists</option>
+          {listsHere.map((l) => (
+            <option key={l.id} value={l.id}>
+              {l.name}
+              {!unitId
+                ? ` (${unitName(meta?.units.find((u) => u.id === l.societyId))})`
+                : ""}
+            </option>
+          ))}
+        </Select>
+        <label className="flex items-center gap-1.5 text-body-sm text-ink">
+          <input
+            type="checkbox"
+            checked={mine}
+            onChange={(e) => change({ mine: e.target.checked ? "1" : "" })}
+          />
+          Assigned to me
+        </label>
+        <div className="w-full sm:w-56 sm:ml-auto">
+          <Input
+            aria-label="Search tasks"
+            type="search"
+            placeholder="Search tasks"
+            maxLength={100}
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+          />
+        </div>
+      </div>
+
+      {page?.truncated && (
+        <p className="text-caption text-ink-muted">
+          Showing {tasks.length} of {page.total}. Narrow by unit, list or search
+          to see the rest.
+        </p>
+      )}
+
+      {tasksQuery.isLoading || metaQuery.isLoading ? (
         <LoadingSpinner />
       ) : error ? (
         <EmptyState
           icon={<AlertCircle size={20} />}
           title="Could not load tasks"
-          description={error}
+          description={extractServerError(error, "Failed to load tasks.")}
           action={
-            <Button size="sm" variant="secondary" onClick={fetchTasks}>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                void metaQuery.refetch();
+                void tasksQuery.refetch();
+              }}
+            >
               Retry
             </Button>
           }
         />
-      ) : tasks.length === 0 ? (
+      ) : view === "board" ? (
+        <BoardView {...viewProps} unitId={unitId} />
+      ) : tasks.length === 0 && view === "list" ? (
         <EmptyState
           icon={<CheckSquare size={20} />}
-          title="No tasks yet"
+          title={q || mine || list ? "No matching tasks" : "No tasks yet"}
           description={
-            taskSocietyId
-              ? "Create your first task to track personal or team work."
-              : societyNotice || "Select a society workspace to view tasks."
+            q || mine || list
+              ? "Try removing a filter."
+              : "Create a task to start tracking work."
           }
         />
       ) : (
-        <div className="bg-surface border border-hairline rounded-md divide-y divide-hairline">
-          {tasks.map((t) => {
-            const isDone = t.status === "COMPLETED" || t.completed;
-            return (
-              <div
-                key={t.id}
-                className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-surface-hover"
-              >
-                <div className="flex items-start gap-3 min-w-0">
-                  <input
-                    type="checkbox"
-                    checked={isDone}
-                    onChange={() => toggleTaskCompleted(t)}
-                    aria-label={`Mark ${t.title} as ${isDone ? "incomplete" : "complete"}`}
-                    className="mt-0.5 w-4 h-4 rounded border-hairline text-primary focus:ring-primary cursor-pointer"
-                  />
-                  <div className="min-w-0">
-                    <p
-                      className={`text-body-sm font-medium ${
-                        isDone ? "line-through text-ink-muted" : "text-ink"
-                      }`}
-                    >
-                      {t.title}
-                    </p>
-                    {t.description && (
-                      <p
-                        className={`text-caption mt-0.5 ${
-                          isDone
-                            ? "line-through text-ink-faint"
-                            : "text-ink-secondary"
-                        }`}
-                      >
-                        {t.description}
-                      </p>
-                    )}
-                    <div className="flex flex-wrap items-center gap-2 mt-1.5">
-                      <Badge variant="primary">
-                        {t.categoryName || "General"}
-                      </Badge>
-                      <Badge variant={statusBadgeVariant(t.priority)}>
-                        {t.priority.toLowerCase()}
-                      </Badge>
-                      {t.dueDate && (
-                        <span className="inline-flex items-center gap-1 text-caption text-ink-muted">
-                          <Clock size={12} />
-                          {formatDate(t.dueDate)}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => handleDeleteTask(t.id)}
-                  aria-label={`Delete ${t.title}`}
-                  className="text-ink-muted hover:text-red-600"
-                >
-                  <Trash2 size={14} />
-                </Button>
-              </div>
-            );
-          })}
-        </div>
+        (() => {
+          const Shown = views[view];
+          return <Shown {...viewProps} />;
+        })()
       )}
 
-      <Modal
-        isOpen={isAddModalOpen}
-        onClose={() => setIsAddModalOpen(false)}
-        title="New task"
-      >
-        <form onSubmit={handleCreateTask} className="space-y-3">
-          <Input
-            id="task-title"
-            label="Title *"
-            type="text"
-            required
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Task title..."
-          />
-
-          <Textarea
-            id="task-description"
-            label="Description (optional)"
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Task description..."
-            rows={3}
-          />
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Input
-              id="task-category"
-              label="Category"
-              type="text"
-              value={categoryName}
-              onChange={(e) => setCategoryName(e.target.value)}
-              placeholder="General, Finance, Event..."
-            />
-            <DatePicker
-              id="task-due-date"
-              label="Due date"
-              variant="field"
-              value={dueDate}
-              onChange={setDueDate}
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2 border-t border-hairline">
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => setIsAddModalOpen(false)}
-              disabled={submitting}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              size="sm"
-              loading={submitting}
-              disabled={submitting}
-            >
-              Create task
-            </Button>
-          </div>
-        </form>
-      </Modal>
+      {creating && meta && (
+        <NewTaskModal
+          meta={meta}
+          unitId={unitId}
+          listId={list?.id ?? null}
+          onClose={() => setCreating(false)}
+        />
+      )}
+      {settingUp && unit && (
+        <SetupModal unit={unit} onClose={() => setSettingUp(false)} />
+      )}
+      {taskId && (
+        <TaskPanel
+          id={taskId}
+          onClose={() => change({ task: "" })}
+          onOpen={(id) => change({ task: id })}
+        />
+      )}
     </div>
   );
 }

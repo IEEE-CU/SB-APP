@@ -14,8 +14,8 @@ const { branchClock, startOfToday } = require("../utils/branchDay");
  * Reminders, sent as notifications the day before something happens, or on the day itself when
  * it was only created (or joined, or assigned) then:
  *   - an event, to the people registered for it;
- *   - an unfinished task, to its owner;
- *   - an unfinished board card, to its assignees who are still in the society.
+ *   - an unfinished shared task, to its assignees who are still in the unit;
+ *   - an unfinished private task, to the person who made it.
  *
  * server.js runs this every hour. Each reminder is recorded in sent_reminders in the same
  * transaction as its notification, so it is sent once however often (or on however many
@@ -48,7 +48,7 @@ async function upcoming(db, now) {
     event.date.getTime() < today.getTime() + DAY_MS &&
     /^\d\d:\d\d$/.test(event.time) &&
     event.time <= time;
-  const [events, tasks, cards] = await Promise.all([
+  const [events, tasks] = await Promise.all([
     db.event.findMany({
       where: {
         date: soon,
@@ -63,22 +63,8 @@ async function upcoming(db, now) {
       },
     }),
     db.task.findMany({
-      where: {
-        dueDate: soon,
-        completed: false,
-        status: { notIn: ["COMPLETED", "CANCELLED"] },
-      },
-    }),
-    db.boardCard.findMany({
-      where: {
-        dueDate: soon,
-        status: { not: "DONE" },
-        assignees: { some: {} },
-      },
-      include: {
-        assignees: { select: { userId: true } },
-        channel: { select: { id: true, name: true, societyId: true } },
-      },
+      where: { dueDate: soon, status: { category: "open" } },
+      include: { assignees: { select: { userId: true } } },
     }),
   ]);
 
@@ -102,21 +88,15 @@ async function upcoming(db, now) {
       })),
     ...tasks.map((task) => ({
       key: `task:${task.id}:${dayKey(task.dueDate)}`,
-      userIds: [task.userId],
+      userIds: task.isPrivate
+        ? [task.createdById].filter(Boolean)
+        : task.assignees.map((a) => a.userId),
+      onlyMembersOf: task.isPrivate ? null : task.societyId,
+      hub: true,
       title: "Task due soon",
       message: `${quoted(task.title)} is due on ${dayOf(task.dueDate)}`,
-      link: "/tasks",
+      link: `/tasks?task=${task.id}`,
       societyId: task.societyId,
-    })),
-    ...cards.map((card) => ({
-      key: `card:${card.id}:${dayKey(card.dueDate)}`,
-      userIds: card.assignees.map((a) => a.userId),
-      onlyMembersOf: card.channel.societyId,
-      hub: true,
-      title: "Card due soon",
-      message: `${quoted(card.title)} on #${card.channel.name} is due on ${dayOf(card.dueDate)}`,
-      link: `/boards/${card.channel.id}`,
-      societyId: card.channel.societyId,
     })),
   ];
 }

@@ -75,7 +75,7 @@ describe("channel create / update / delete", () => {
     });
     assert.equal(badType.status, 400);
     assert.equal(badType.body.message, "Validation Error");
-    assert.deepEqual(badType.body.errors, ["type must be chat or board"]);
+    assert.deepEqual(badType.body.errors, ["type must be chat"]);
 
     const badSociety = await call("admin", "POST", "/channels", {
       name: `${RUN}-s`,
@@ -97,16 +97,21 @@ describe("channel create / update / delete", () => {
     assert.equal(unknownSociety.body.message, "Society not found");
   });
 
-  test("an administrator can name any society, and board type is accepted", async () => {
+  test("an administrator can name any society; board channels no longer exist", async () => {
+    const board = await call("admin", "POST", "/channels", {
+      name: `${RUN}-nb`,
+      societyId: B,
+      type: "board",
+    });
+    assert.equal(board.status, 400);
     const created = await makeChannel("admin", {
       name: `${RUN}-board`,
       societyId: B,
-      type: "board",
       icon: "kanban",
       categoryName: "boards",
     });
     assert.equal(created.societyId, B);
-    assert.equal(created.type, "board");
+    assert.equal(created.type, "chat");
     assert.equal(created.icon, "kanban");
     assert.equal(created.categoryName, "boards");
   });
@@ -165,7 +170,7 @@ describe("channel create / update / delete", () => {
       type: "x",
     });
     assert.equal(badType.status, 400);
-    assert.deepEqual(badType.body.errors, ["type must be chat or board"]);
+    assert.deepEqual(badType.body.errors, ["type must be chat"]);
 
     const foreign = await call("chairB", "PUT", `/channels/${ch.id}`, {
       name: `${RUN}-hack`,

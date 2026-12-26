@@ -1,6 +1,6 @@
 # IEEE SB APP
 
-Management app for an IEEE Student Branch and its societies: events, projects, tasks and boards, reports, announcements, finance, a community hub with realtime chat, and role-based access across the branch and each society.
+Management app for an IEEE Student Branch and its societies: events, projects, tasks, reports, announcements, finance, a community hub with realtime chat, and role-based access across the branch and each society.
 
 npm-workspaces monorepo:
 

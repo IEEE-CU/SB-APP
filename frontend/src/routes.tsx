@@ -1,5 +1,5 @@
 import { createElement, type ComponentType } from "react";
-import { createBrowserRouter, useLocation } from "react-router-dom";
+import { createBrowserRouter, Navigate, useLocation } from "react-router-dom";
 import Layout from "@/components/layout/Layout";
 import AuthLayout from "@/components/layout/AuthLayout";
 import ProtectedRoute from "@/components/auth/ProtectedRoute";
@@ -171,17 +171,22 @@ export const router = createBrowserRouter(
                     () => import("@/pages/channels/ChannelDetailPage"),
                   ),
                 },
+                // boards became tasks; old links and bookmarks still arrive
                 {
                   path: "/boards",
-                  lazy: page(() => import("@/pages/boards/BoardsPage")),
+                  element: <Navigate to="/tasks?view=board" replace />,
                 },
                 {
                   path: "/boards/:slug",
-                  lazy: page(() => import("@/pages/boards/BoardDetailPage")),
+                  element: <Navigate to="/tasks?view=board" replace />,
                 },
                 {
                   path: "/tasks",
                   lazy: page(() => import("@/pages/tasks/TasksPage")),
+                },
+                {
+                  path: "/my-work",
+                  lazy: page(() => import("@/pages/tasks/MyWorkPage")),
                 },
                 {
                   path: "/notes",

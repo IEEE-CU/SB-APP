@@ -40,7 +40,11 @@ export default function TypingIndicator({ channelId }: TypingIndicatorProps) {
   );
 }
 
-export function UserPresenceBadge({ status }: { status: "online" | "idle" | "dnd" | "offline" }) {
+export function UserPresenceBadge({
+  status,
+}: {
+  status: "online" | "idle" | "dnd" | "offline";
+}) {
   const statusColors = {
     online: "bg-emerald-500",
     idle: "bg-amber-500",
