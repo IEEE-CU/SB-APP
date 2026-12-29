@@ -42,7 +42,8 @@ async function termList(ids) {
  * overdue tasks are what is outstanding today, whatever the term.
  */
 async function societyOverview(user, query = {}) {
-  const term = parseTerm(query.term);
+  // "current", a starting year, or anything else for all time
+  const term = query.term === "current" ? currentTerm() : parseTerm(query.term);
   const only = await visibleSocietyId(user);
   const societies = await prisma.society.findMany({
     where: only ? { id: only } : { isActive: true },

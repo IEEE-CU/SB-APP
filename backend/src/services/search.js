@@ -29,7 +29,7 @@ const UNIT = { select: { shortName: true } };
 /** The words of a text that may be HTML. */
 const plain = (value) =>
   String(value ?? "")
-    .replace(/<[^>]*>/g, " ")
+    .replace(/<[^<>]*>/g, " ")
     .replace(/&nbsp;/g, " ")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
