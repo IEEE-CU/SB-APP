@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import Modal from "./Modal";
 import Button from "./Button";
 
@@ -24,6 +25,18 @@ export default function ConfirmModal({
   variant = "danger",
   loading = false,
 }: ConfirmModalProps) {
+  // a double-click lands before the loading state has rendered
+  const running = useRef(false);
+  const confirm = async () => {
+    if (running.current) return;
+    running.current = true;
+    try {
+      await onConfirm();
+    } finally {
+      running.current = false;
+    }
+  };
+
   return (
     <Modal isOpen={isOpen} onClose={loading ? () => {} : onClose} title={title}>
       <div className="flex flex-col gap-4">
@@ -45,7 +58,7 @@ export default function ConfirmModal({
             variant={variant}
             size="sm"
             loading={loading}
-            onClick={onConfirm}
+            onClick={confirm}
           >
             {confirmLabel}
           </Button>

@@ -260,6 +260,7 @@ model User {
   taskComments           TaskComment[]       @relation("TaskCommentAuthor")
   taskActivity           TaskActivity[]      @relation("TaskActor")
   taskUploads            TaskAttachment[]    @relation("TaskUploader")
+  taskSchedules          TaskSchedule[]      @relation("TaskScheduleCreator")
 
   @@map("users")
 }
@@ -372,6 +373,7 @@ model Society {
   tasks             Task[]
   taskLists         TaskList[]
   taskStatuses      TaskStatusDef[]
+  taskSchedules     TaskSchedule[]
 
   @@map("societies")
 }
@@ -677,6 +679,34 @@ model TaskStatusDef {
 
   @@unique([societyId, name])
   @@map("task_statuses")
+}
+
+/// A task that is created again every month, due on `dueDay`.
+model TaskSchedule {
+  id          String   @id @default(uuid()) @db.Uuid
+  societyId   String   @db.Uuid
+  title       String
+  dueDay      Int
+  // chair | secretary | treasurer | webmaster, or empty for nobody
+  position    String   @default("")
+  active      Boolean  @default(true)
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  society   Society @relation(fields: [societyId], references: [id], onDelete: Cascade)
+  createdBy User?   @relation("TaskScheduleCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([societyId])
+  @@map("task_schedules")
+}
+
+/// What has already been created automatically, so it is created once.
+model AutomationRun {
+  key       String   @id
+  createdAt DateTime @default(now())
+
+  @@map("automation_runs")
 }
 
 model Task {

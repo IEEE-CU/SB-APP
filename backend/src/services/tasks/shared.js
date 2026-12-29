@@ -42,6 +42,15 @@ async function ensureStatuses(db, societyId) {
   });
 }
 
+/** The position at the bottom of a column. */
+async function endOfColumn(tx, societyId, statusId) {
+  const { _max } = await tx.task.aggregate({
+    where: { societyId, statusId },
+    _max: { position: true },
+  });
+  return (_max.position ?? -1) + 1;
+}
+
 const person = { select: { id: true, name: true } };
 
 const CARD_INCLUDE = {
@@ -144,6 +153,7 @@ module.exports = {
   notFound,
   lockUnit,
   ensureStatuses,
+  endOfColumn,
   taskToApi,
   loadTask,
   withTask,

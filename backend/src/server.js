@@ -248,6 +248,13 @@ function startServer() {
       sendReminders,
       deleteOldNotifications,
     } = require("./services/reminders");
+    const { runSchedules } = require("./services/tasks/automation");
+    // Hourly: create this month's tasks for the units' repeats (each once).
+    cron.schedule("15 * * * *", () => {
+      runExclusive("task-schedules", 1800, () => runSchedules({ io })).catch(
+        (err) => console.error("Task repeats failed:", err.message),
+      );
+    });
     // Hourly: remind people of events and due dates within the next day (each once).
     cron.schedule("5 * * * *", () => {
       runExclusive("reminders", 1800, () => sendReminders({ io })).catch(

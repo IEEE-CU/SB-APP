@@ -236,7 +236,9 @@ test("lists and statuses can be set up, and the pages fit a phone", async ({
   const a = await open(browser, lead.email);
 
   await a.page.goto(`/tasks?unit=${unitA()}`);
-  await a.page.getByRole("button", { name: "Lists and statuses" }).click();
+  await a.page
+    .getByRole("button", { name: "Lists, statuses and repeats" })
+    .click();
   const setup = a.page.getByRole("dialog");
   await setup.getByLabel("New list name").fill(list);
   await setup.getByLabel("New list name").press("Enter");

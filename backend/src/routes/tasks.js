@@ -7,6 +7,7 @@ const { invalidId } = require("../utils/http");
 const tasks = require("../services/tasks/tasks");
 const details = require("../services/tasks/details");
 const setup = require("../services/tasks/setup");
+const automation = require("../services/tasks/automation");
 const { bodyOf } = require("../services/tasks/input");
 
 // Who may do what is decided per task in services/tasks/access: shared tasks follow the
@@ -78,6 +79,41 @@ router.patch(
 router.delete(
   "/statuses/:id",
   handle((req) => setup.removeStatus(req.user, req.params.id, req.query)),
+);
+
+router.get(
+  "/templates",
+  handle(() => automation.listTemplates()),
+);
+router.post(
+  "/templates/:key",
+  handle(
+    (req, io) =>
+      automation.useTemplate(req.user, req.params.key, bodyOf(req), io),
+    201,
+  ),
+);
+
+router.get(
+  "/schedules",
+  handle((req) => automation.listSchedules(req.user, req.query)),
+);
+router.post(
+  "/schedules",
+  handle(
+    (req, io) => automation.createSchedule(req.user, bodyOf(req), io),
+    201,
+  ),
+);
+router.patch(
+  "/schedules/:id",
+  handle((req, io) =>
+    automation.updateSchedule(req.user, req.params.id, bodyOf(req), io),
+  ),
+);
+router.delete(
+  "/schedules/:id",
+  handle((req) => automation.removeSchedule(req.user, req.params.id)),
 );
 
 router.get(

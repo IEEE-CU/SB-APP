@@ -9,6 +9,7 @@ import {
   type TaskStatus,
   type TaskUnit,
 } from "@/services/tasks";
+import RepeatsSection from "./RepeatsSection";
 import { unitName, useTaskAction } from "./taskUi";
 
 const CATEGORY_NAMES: Record<StatusCategory, string> = {
@@ -19,7 +20,7 @@ const CATEGORY_NAMES: Record<StatusCategory, string> = {
 
 const heading = "text-caption font-semibold text-ink-muted";
 
-/** A unit's task lists and statuses, for the people who manage it. */
+/** A unit's task lists, statuses and monthly repeats, for the people who manage it. */
 export default function SetupModal({
   unit,
   onClose,
@@ -56,7 +57,7 @@ export default function SetupModal({
     <Modal
       isOpen
       onClose={onClose}
-      title={`Lists and statuses · ${unitName(unit)}`}
+      title={`Lists, statuses and repeats · ${unitName(unit)}`}
       size="lg"
     >
       <div className="space-y-5">
@@ -288,6 +289,8 @@ export default function SetupModal({
             </Button>
           </form>
         </section>
+
+        <RepeatsSection societyId={unit.id} />
       </div>
 
       <ConfirmModal

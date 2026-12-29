@@ -246,15 +246,6 @@ async function checkParent(tx, ctx, task, parentId) {
   return parent;
 }
 
-/** The position at the bottom of a column. */
-async function endOfColumn(tx, societyId, statusId) {
-  const { _max } = await tx.task.aggregate({
-    where: { societyId, statusId },
-    _max: { position: true },
-  });
-  return (_max.position ?? -1) + 1;
-}
-
 /** Puts a task just before another of its column, renumbering what follows. */
 async function placeBefore(tx, task, statusId, beforeId) {
   const rows = await tx.task.findMany({
@@ -338,7 +329,7 @@ async function createTask(user, body, io) {
         listId: list,
         parentId: parent?.id ?? null,
         statusId: status.id,
-        position: await endOfColumn(tx, societyId, status.id),
+        position: await shared.endOfColumn(tx, societyId, status.id),
         completedAt: status.category === "done" ? new Date() : null,
         createdById: ctx.userId,
         assignees: { create: people.map((userId) => ({ userId })) },
@@ -522,7 +513,11 @@ async function updateTask(user, taskId, body, io) {
       if (statusId !== before.statusId) {
         const status = await statusOf(tx, before.societyId, statusId);
         changes.statusId = status.id;
-        changes.position = await endOfColumn(tx, before.societyId, status.id);
+        changes.position = await shared.endOfColumn(
+          tx,
+          before.societyId,
+          status.id,
+        );
         finished =
           status.category === "done" && before.status.category !== "done";
         if (finished) changes.completedAt = new Date();

@@ -24,6 +24,9 @@ export const eventService = {
     api.post<ApiResponse<Event>>("/events", data),
   updateEvent: (id: string, data: UpdateEventPayload) =>
     api.patch<ApiResponse<Event>>(`/events/${id}`, data),
+  /** Records that it took place; the secretary gets a report task. */
+  completeEvent: (id: string) =>
+    api.post<ApiResponse<Event>>(`/events/${id}/complete`),
   deleteEvent: (id: string) => api.delete<ApiResponse<null>>(`/events/${id}`),
   getRegistrations: (id: string, signal?: AbortSignal) =>
     api.get<

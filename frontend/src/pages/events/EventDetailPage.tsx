@@ -16,6 +16,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { useAuthStore } from "@/store/authStore";
 import { useBreadcrumbLabel } from "@/store/breadcrumbStore";
 import { slugify } from "@/utils/slug";
+import { localDay } from "@/pages/tasks/taskDates";
 import {
   extractServerError,
   extractSocietyId,
@@ -31,6 +32,7 @@ export default function EventDetailPage() {
 
   const [isRegistered, setIsRegistered] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [confirmCompleteOpen, setConfirmCompleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   const matches = (e: Event, s: string) =>
@@ -67,6 +69,14 @@ export default function EventDetailPage() {
     eventService.registerEvent(id),
   );
   const registering = register.isPending;
+  const complete = useWrite("events", (id: string) =>
+    eventService.completeEvent(id),
+  );
+  const state = String(event?.status ?? "").toUpperCase();
+  const canComplete =
+    !!event &&
+    !["COMPLETED", "CANCELLED", "ARCHIVED"].includes(state) &&
+    String(event.date).slice(0, 10) <= localDay();
   const remove = useWrite(
     "events",
     (id: string) => eventService.deleteEvent(id),
@@ -93,6 +103,17 @@ export default function EventDetailPage() {
       } else {
         toast.error(msg);
       }
+    }
+  };
+
+  const handleComplete = async () => {
+    if (!event) return;
+    try {
+      await complete.mutateAsync(event.id);
+      toast.success("Marked as completed. The secretary has a report task.");
+      setConfirmCompleteOpen(false);
+    } catch (err) {
+      toast.error(extractServerError(err, "Failed to complete the event"));
     }
   };
 
@@ -151,6 +172,17 @@ export default function EventDetailPage() {
                   <span>Register</span>
                 )}
               </Button>
+              {canComplete && (
+                <PermissionGate module="events" action="write">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setConfirmCompleteOpen(true)}
+                  >
+                    Mark completed
+                  </Button>
+                </PermissionGate>
+              )}
               <PermissionGate module="events" action="write">
                 <Button
                   variant="secondary"
@@ -326,6 +358,18 @@ export default function EventDetailPage() {
         )}
       </DetailPageLayout>
 
+      {event && (
+        <ConfirmModal
+          isOpen={confirmCompleteOpen}
+          onClose={() => setConfirmCompleteOpen(false)}
+          onConfirm={handleComplete}
+          title="Mark event completed"
+          description={`"${event.title}" took place? The secretary gets a task to write its report, due in 7 days.`}
+          confirmLabel="Mark completed"
+          variant="primary"
+          loading={complete.isPending}
+        />
+      )}
       {event && (
         <ConfirmModal
           isOpen={confirmDeleteOpen}

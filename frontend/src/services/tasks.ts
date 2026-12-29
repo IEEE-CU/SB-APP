@@ -130,6 +130,25 @@ export interface TaskFilter {
   q?: string;
 }
 
+export interface TaskTemplate {
+  key: string;
+  name: string;
+  description: string;
+  nameLabel: string;
+  nameRequired: boolean;
+  dateLabel: string;
+  steps: { title: string; position: string; days: number }[];
+}
+
+export interface TaskSchedule {
+  id: string;
+  societyId: string;
+  title: string;
+  dueDay: number;
+  position: string;
+  active: boolean;
+}
+
 type Body = Record<string, unknown>;
 const data = <T>(r: { data: { data: T } }) => r.data.data;
 
@@ -179,6 +198,24 @@ export const taskService = {
       .then((r) => r.data),
   detach: (id: string, attachmentId: string) =>
     api.delete(`/tasks/${id}/attachments/${attachmentId}`),
+
+  templates: (signal?: AbortSignal) =>
+    api
+      .get<{ data: TaskTemplate[] }>("/tasks/templates", { signal })
+      .then(data),
+  useTemplate: (key: string, body: Body) =>
+    api.post<{ data: TaskCard }>(`/tasks/templates/${key}`, body).then(data),
+  schedules: (societyId: string, signal?: AbortSignal) =>
+    api
+      .get<{ data: TaskSchedule[] }>("/tasks/schedules", {
+        params: { societyId },
+        signal,
+      })
+      .then(data),
+  addSchedule: (body: Body) => api.post("/tasks/schedules", body),
+  updateSchedule: (id: string, body: Body) =>
+    api.patch(`/tasks/schedules/${id}`, body),
+  removeSchedule: (id: string) => api.delete(`/tasks/schedules/${id}`),
 
   addList: (body: Body) => api.post("/tasks/lists", body),
   updateList: (id: string, body: Body) => api.patch(`/tasks/lists/${id}`, body),

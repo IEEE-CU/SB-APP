@@ -20,6 +20,7 @@ import { useSocietyStore } from "@/store/societyStore";
 import NewTaskModal from "./NewTaskModal";
 import SetupModal from "./SetupModal";
 import TaskPanel from "./TaskPanel";
+import TemplateModal from "./TemplateModal";
 import { BoardView, CalendarView, ListView } from "./TaskViews";
 import { switchToUnit, unitName, useTaskAction } from "./taskUi";
 
@@ -35,6 +36,7 @@ export default function TasksPage() {
   const [creating, setCreating] = useState(false);
   const [settingUp, setSettingUp] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [templating, setTemplating] = useState(false);
 
   const change = (next: Record<string, string>, replace = true) =>
     setParams(
@@ -179,7 +181,7 @@ export default function TasksPage() {
                 onClick={() => setSettingUp(true)}
               >
                 <Settings2 size={14} />
-                Lists and statuses
+                Lists, statuses and repeats
               </Button>
             )}
             {unit?.id === activeSocietyId &&
@@ -193,6 +195,15 @@ export default function TasksPage() {
                   Import
                 </Button>
               )}
+            {meta?.units.some((u) => u.canCreate) && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setTemplating(true)}
+              >
+                From template
+              </Button>
+            )}
             <Button
               size="sm"
               disabled={!meta}
@@ -315,6 +326,15 @@ export default function TasksPage() {
           unitId={unitId}
           listId={list?.id ?? null}
           onClose={() => setCreating(false)}
+        />
+      )}
+      {templating && meta && (
+        <TemplateModal
+          meta={meta}
+          unitId={unitId}
+          listId={list?.id ?? null}
+          onClose={() => setTemplating(false)}
+          onCreated={(id) => change({ task: id }, false)}
         />
       )}
       {settingUp && unit && (
