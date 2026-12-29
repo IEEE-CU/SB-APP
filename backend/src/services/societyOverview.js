@@ -4,17 +4,45 @@ const { prisma } = require("../config/prisma");
 const { isGrantingLevel } = require("../middleware/rbac");
 const { resolvePermissions } = require("./resolvePermissions");
 const { visibleSocietyId } = require("../utils/societyScope");
+const { startOfToday } = require("../utils/branchDay");
+const { termOf, currentTerm, termRange, parseTerm } = require("../utils/term");
+const { contextFor, visibleWhere } = require("./tasks/access");
 
 // An archived event is one that already took place.
 const HELD = ["COMPLETED", "ARCHIVED"];
 
+/** Every term from the first one with anything in it up to the current one, newest first. */
+async function termList(ids) {
+  const where = { societyId: { in: ids } };
+  const [event, spend, term] = await Promise.all([
+    prisma.event.aggregate({ where, _min: { date: true } }),
+    prisma.transaction.aggregate({ where, _min: { date: true } }),
+    prisma.societyTerm.findFirst({
+      where,
+      orderBy: { academicYear: "asc" },
+      select: { academicYear: true },
+    }),
+  ]);
+  const current = currentTerm();
+  const first = Math.min(
+    current,
+    ...[event._min.date, spend._min.date].filter(Boolean).map(termOf),
+    ...(term ? [parseTerm(term.academicYear.slice(0, 4)) ?? current] : []),
+  );
+  return Array.from({ length: current - first + 1 }, (_, i) => current - i);
+}
+
 /**
- * One line per unit the caller may see: events held, reports waiting for approval, and
- * money spent against the budget. A figure the caller may not read is null, never zero:
- * reports and money are read by administrators and by the unit's own people with that
- * permission, as on the reports and finance pages.
+ * One line per unit the caller may see: events held, reports waiting for approval, overdue
+ * tasks, and money spent against the budget. A figure the caller may not read is null, never
+ * zero: reports and money are read by administrators and by the unit's own people with that
+ * permission, as on the reports and finance pages; tasks as on the task pages.
+ *
+ * `query.term` (a starting year) limits events and money to that term. Reports waiting and
+ * overdue tasks are what is outstanding today, whatever the term.
  */
-async function societyOverview(user) {
+async function societyOverview(user, query = {}) {
+  const term = parseTerm(query.term);
   const only = await visibleSocietyId(user);
   const societies = await prisma.society.findMany({
     where: only ? { id: only } : { isActive: true },
@@ -30,11 +58,13 @@ async function societyOverview(user) {
   };
   const seesReports = readable("reports:view");
   const seesFinance = readable("finance:view");
+  const tasks = await contextFor(user);
+  const inTerm = term === null ? {} : { date: termRange(term) };
 
-  const [held, pending, spent] = await Promise.all([
+  const [held, pending, spent, overdue, allocated, terms] = await Promise.all([
     prisma.event.groupBy({
       by: ["societyId"],
-      where: { societyId: { in: ids }, status: { in: HELD } },
+      where: { societyId: { in: ids }, status: { in: HELD }, ...inTerm },
       _count: { _all: true },
     }),
     prisma.projectReport.groupBy({
@@ -51,21 +81,64 @@ async function societyOverview(user) {
         societyId: { in: ids.filter(seesFinance) },
         type: "EXPENSE",
         approvalStatus: "APPROVED",
+        ...inTerm,
       },
       _sum: { amount: true },
     }),
+    prisma.task.groupBy({
+      by: ["societyId"],
+      where: {
+        AND: [
+          visibleWhere(tasks),
+          {
+            societyId: { in: ids },
+            isPrivate: false,
+            status: { category: "open" },
+            dueDate: { lt: startOfToday() },
+          },
+        ],
+      },
+      _count: { _all: true },
+    }),
+    term === null
+      ? []
+      : prisma.societyTerm.findMany({
+          where: {
+            societyId: { in: ids.filter(seesFinance) },
+            academicYear: `${term}-${term + 1}`,
+          },
+          select: { societyId: true, allocatedBudget: true },
+        }),
+    termList(ids),
   ]);
   const of = (rows, id) => rows.find((r) => r.societyId === id);
 
-  return societies.map(({ budget, ...s }) => ({
-    ...s,
-    eventsHeld: of(held, s.id)?._count._all ?? 0,
-    reportsPending: seesReports(s.id)
-      ? (of(pending, s.id)?._count._all ?? 0)
-      : null,
-    budget: seesFinance(s.id) ? Number(budget) : null,
-    spent: seesFinance(s.id) ? Number(of(spent, s.id)?._sum.amount ?? 0) : null,
-  }));
+  // A term's own budget, or for the current term without one, the society's.
+  const budgetOf = (society) => {
+    if (term === null) return Number(society.budget);
+    const own = of(allocated, society.id);
+    if (own) return Number(own.allocatedBudget);
+    return term === currentTerm() ? Number(society.budget) : 0;
+  };
+
+  return {
+    term,
+    terms,
+    rows: societies.map(({ budget, ...s }) => ({
+      ...s,
+      eventsHeld: of(held, s.id)?._count._all ?? 0,
+      reportsPending: seesReports(s.id)
+        ? (of(pending, s.id)?._count._all ?? 0)
+        : null,
+      overdueTasks: tasks.canRead(s.id)
+        ? (of(overdue, s.id)?._count._all ?? 0)
+        : null,
+      budget: seesFinance(s.id) ? budgetOf({ ...s, budget }) : null,
+      spent: seesFinance(s.id)
+        ? Number(of(spent, s.id)?._sum.amount ?? 0)
+        : null,
+    })),
+  };
 }
 
-module.exports = { societyOverview };
+module.exports = { societyOverview, HELD };

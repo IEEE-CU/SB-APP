@@ -7,14 +7,14 @@ const router = express.Router();
 router.use(authenticate);
 
 /**
- * @route   GET /api/search?q=
- * @desc    Events, tasks, people and documents matching the text, limited to what the
+ * @route   GET /api/search?q=&type=&limit=
+ * @desc    Events, projects, tasks, messages, people and documents matching the text, limited to what the
  *          caller may see. Under two characters finds nothing.
  * @access  All authenticated users
  */
 router.get("/", async (req, res, next) => {
   try {
-    res.json({ success: true, data: await search(req.user, req.query.q) });
+    res.json({ success: true, data: await search(req.user, req.query) });
   } catch (error) {
     next(error);
   }

@@ -11,17 +11,48 @@ const { noteVisibility } = require("./notes");
 const { activeNow } = require("./notifications");
 
 /*
- * One search over events, tasks, people and documents. It never widens what anyone can
- * see: each kind is filtered by the same rule as the page that lists it.
+ * One search over events, projects, tasks, chat messages, people and documents. It never
+ * widens what anyone can see: each kind is filtered by the same rule as the page that
+ * lists it.
  */
 
 const MIN_LENGTH = 2;
 const MAX_LENGTH = 100;
+// per kind: a few of everything, or more of the one kind asked for
 const TAKE = 5;
+const TAKE_ONE_KIND = 20;
+const MAX_TAKE = 100;
+const EXCERPT = 100;
 
 const UNIT = { select: { shortName: true } };
 
-const empty = () => ({ events: [], tasks: [], people: [], documents: [] });
+/** The words of a text that may be HTML. */
+const plain = (value) =>
+  String(value ?? "")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** A short piece of the first text that holds `term`, or "" when none does. */
+function excerpt(term, ...values) {
+  const needle = term.toLowerCase();
+  for (const value of values) {
+    const text = plain(value);
+    const at = text.toLowerCase().indexOf(needle);
+    if (at < 0) continue;
+    const from = Math.max(0, at - 30);
+    const piece = text.slice(from, from + EXCERPT);
+    return (
+      (from ? "…" : "") + piece + (from + EXCERPT < text.length ? "…" : "")
+    );
+  }
+  return "";
+}
 
 /** `term` anywhere in any of `fields`, ignoring case. LIKE wildcards are matched literally. */
 const matching = (term, fields) => {
@@ -31,7 +62,7 @@ const matching = (term, fields) => {
   };
 };
 
-async function findEvents(user, term) {
+async function findEvents(user, term, take) {
   const scope = await societyFilter(user);
   // a selected unit that is not an id matches nothing
   if (
@@ -42,17 +73,116 @@ async function findEvents(user, term) {
     return [];
   const rows = await prisma.event.findMany({
     where: { AND: [scope, matching(term, ["title", "venue", "description"])] },
-    select: { id: true, title: true, date: true, society: UNIT },
+    select: {
+      id: true,
+      title: true,
+      date: true,
+      venue: true,
+      description: true,
+      society: UNIT,
+    },
     orderBy: [{ date: "desc" }, { id: "desc" }],
-    take: TAKE,
+    take,
   });
-  return rows.map(({ society, ...row }) => ({
+  return rows.map(({ society, venue, description, ...row }) => ({
     ...row,
     unit: society.shortName,
+    match: excerpt(term, venue, description),
   }));
 }
 
-async function findTasks(user, term) {
+/** Projects, by the rule of the projects page. */
+async function findProjects(user, term, take) {
+  const scope = await societyFilter(user);
+  if (
+    scope.societyId !== undefined &&
+    scope.societyId !== NO_SOCIETY &&
+    !isValidId(String(scope.societyId))
+  )
+    return [];
+  const rows = await prisma.project.findMany({
+    where: {
+      AND: [scope, matching(term, ["title", "description", "sanctioningBody"])],
+    },
+    select: {
+      id: true,
+      title: true,
+      status: true,
+      description: true,
+      sanctioningBody: true,
+      society: UNIT,
+    },
+    orderBy: [{ startDate: "desc" }, { id: "desc" }],
+    take,
+  });
+  return rows.map(({ society, description, sanctioningBody, ...row }) => ({
+    ...row,
+    unit: society.shortName,
+    match: excerpt(term, description, sanctioningBody),
+  }));
+}
+
+/**
+ * Chat messages. A channel is read by those who may open it; a direct conversation only by
+ * its two people, administrators included.
+ */
+async function findMessages(user, term, hub, take) {
+  const userId = String(user.id);
+  const mine = {
+    conversation: { OR: [{ userOneId: userId }, { userTwoId: userId }] },
+  };
+  const channels = hub.everyUnit
+    ? { channelId: { not: null } }
+    : { channel: { societyId: hub.unit || NO_SOCIETY } };
+  const person = { select: { id: true, name: true } };
+  const rows = await prisma.message.findMany({
+    where: {
+      AND: [
+        matching(term, ["plainText", "pollQuestion"]),
+        { OR: hub.granted ? [mine, channels] : [mine] },
+      ],
+    },
+    select: {
+      id: true,
+      plainText: true,
+      pollQuestion: true,
+      createdAt: true,
+      channelId: true,
+      conversationId: true,
+      parentMessageId: true,
+      author: person,
+      channel: { select: { name: true, societyId: true } },
+      conversation: {
+        select: { societyId: true, userOne: person, userTwo: person },
+      },
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take,
+  });
+  return rows.map((row) => {
+    const { channel, conversation } = row;
+    const other = conversation
+      ? conversation.userOne.id === userId
+        ? conversation.userTwo
+        : conversation.userOne
+      : null;
+    return {
+      id: row.id,
+      channelId: row.channelId,
+      conversationId: row.conversationId,
+      parentId: row.parentMessageId,
+      societyId: (channel ?? conversation).societyId,
+      place: channel ? `#${channel.name}` : other.name,
+      author: row.author.name,
+      date: row.createdAt,
+      match:
+        excerpt(term, row.plainText, row.pollQuestion) ||
+        plain(row.plainText).slice(0, EXCERPT),
+    };
+  });
+}
+
+async function findTasks(user, term, take) {
   const ctx = await contextFor(user);
   const rows = await prisma.task.findMany({
     where: {
@@ -63,16 +193,18 @@ async function findTasks(user, term) {
       title: true,
       societyId: true,
       isPrivate: true,
+      description: true,
       status: { select: { name: true } },
       society: UNIT,
     },
     orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-    take: TAKE,
+    take,
   });
-  return rows.map(({ society, status, ...row }) => ({
+  return rows.map(({ society, status, description, ...row }) => ({
     ...row,
     status: status.name,
     unit: society.shortName,
+    match: excerpt(term, description),
   }));
 }
 
@@ -80,13 +212,13 @@ async function findTasks(user, term) {
  * Administrators find any account. Everyone else finds the people of their own unit who
  * hold a current position: the same people they may start a chat with.
  */
-async function findPeople(user, term, hub) {
+async function findPeople(user, term, hub, take) {
   if (user.isSuperAdmin) {
     const rows = await prisma.user.findMany({
       where: matching(term, ["name", "email"]),
       select: { id: true, name: true, email: true },
       orderBy: [{ name: "asc" }, { id: "asc" }],
-      take: TAKE,
+      take,
     });
     return rows.map((r) => ({ id: r.id, name: r.name, detail: r.email }));
   }
@@ -101,7 +233,7 @@ async function findPeople(user, term, hub) {
     where: { AND: [{ id: { in: ids } }, matching(term, ["name"])] },
     select: { id: true, name: true },
     orderBy: [{ name: "asc" }, { id: "asc" }],
-    take: TAKE,
+    take,
   });
   return rows.map((r) => ({ id: r.id, name: r.name, detail: "" }));
 }
@@ -123,7 +255,7 @@ async function hubAccess(user) {
 }
 
 /** Reports, meeting notes and announcements, newest first. */
-async function findDocuments(user, term, hub) {
+async function findDocuments(user, term, hub, take) {
   const find = async (model, kind, rule, fields) => {
     const rows = await model.findMany({
       where: { AND: [rule, matching(term, fields)] },
@@ -133,14 +265,19 @@ async function findDocuments(user, term, hub) {
         societyId: true,
         updatedAt: true,
         society: UNIT,
+        ...Object.fromEntries(fields.map((f) => [f, true])),
       },
       orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-      take: TAKE,
+      take,
     });
-    return rows.map(({ society, ...row }) => ({
-      ...row,
+    return rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      societyId: row.societyId,
+      updatedAt: row.updatedAt,
       kind,
-      unit: society?.shortName ?? "",
+      unit: row.society?.shortName ?? "",
+      match: excerpt(term, ...fields.slice(1).map((f) => row[f])),
     }));
   };
 
@@ -165,23 +302,45 @@ async function findDocuments(user, term, hub) {
       "message",
     ]),
   ]);
-  return found
-    .flat()
-    .sort((a, b) => b.updatedAt - a.updatedAt)
-    .slice(0, TAKE * 2);
+  return found.flat().sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-async function search(user, q) {
+const FINDERS = {
+  events: (user, term, hub, take) => findEvents(user, term, take),
+  projects: (user, term, hub, take) => findProjects(user, term, take),
+  tasks: (user, term, hub, take) => findTasks(user, term, take),
+  messages: findMessages,
+  people: findPeople,
+  documents: findDocuments,
+};
+const KINDS = Object.keys(FINDERS);
+
+/**
+ * `{ q, type, limit }`: `type` asks for one kind, and more of it. `more` names the kinds
+ * that have matches beyond those returned.
+ */
+async function search(user, { q, type, limit } = {}) {
   const term = typeof q === "string" ? q.trim() : "";
-  if (term.length < MIN_LENGTH || term.length > MAX_LENGTH) return empty();
+  const results = Object.fromEntries(KINDS.map((k) => [k, []]));
+  if (term.length < MIN_LENGTH || term.length > MAX_LENGTH)
+    return { ...results, more: {} };
+  const one = KINDS.includes(type) ? type : null;
+  const asked = Number.parseInt(limit, 10);
+  const size = one
+    ? Math.min(asked > 0 ? asked : TAKE_ONE_KIND, MAX_TAKE)
+    : TAKE;
   const hub = await hubAccess(user);
-  const [events, tasks, people, documents] = await Promise.all([
-    findEvents(user, term),
-    findTasks(user, term),
-    findPeople(user, term, hub),
-    findDocuments(user, term, hub),
-  ]);
-  return { events, tasks, people, documents };
+  const more = {};
+  await Promise.all(
+    (one ? [one] : KINDS).map(async (kind) => {
+      // documents are three sources in one list
+      const shown = !one && kind === "documents" ? size * 2 : size;
+      const found = await FINDERS[kind](user, term, hub, shown + 1);
+      results[kind] = found.slice(0, shown);
+      more[kind] = found.length > shown;
+    }),
+  );
+  return { ...results, more };
 }
 
 module.exports = { search };

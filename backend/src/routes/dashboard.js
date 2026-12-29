@@ -128,12 +128,13 @@ router.get("/", adminOnly, async (req, res, next) => {
 
 /**
  * @route   GET /api/dashboard/societies
- * @desc    Events held, reports pending and budget used, per unit the caller may see
+ * @desc    Events held, reports pending, overdue tasks and budget used, per unit (?term=2026)
  * @access  All authenticated users
  */
 router.get("/societies", async (req, res, next) => {
   try {
-    res.json({ success: true, data: await societyOverview(req.user) });
+    const { rows, term, terms } = await societyOverview(req.user, req.query);
+    res.json({ success: true, data: rows, meta: { term, terms } });
   } catch (error) {
     next(error);
   }

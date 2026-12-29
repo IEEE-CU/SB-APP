@@ -4,6 +4,7 @@
 
 const { prisma } = require("../../config/prisma");
 const { toDate } = require("../../db/coerce");
+const { startOfToday } = require("../../utils/branchDay");
 const { ServiceError } = require("../serviceError");
 const { deliver, withHubAccess } = require("../notifications");
 const {
@@ -79,6 +80,13 @@ async function listTasks(user, query) {
     if (to) dueDate.lte = input.date(to, "dueTo");
     and.push({ dueDate });
   }
+  // unfinished work whose day has passed: what the dashboard counts
+  if (query.overdue === "true")
+    and.push({
+      isPrivate: false,
+      status: { category: "open" },
+      dueDate: { lt: startOfToday() },
+    });
   return page({ AND: and });
 }
 

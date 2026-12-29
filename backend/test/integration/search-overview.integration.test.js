@@ -198,7 +198,12 @@ describe("search", () => {
   test("short or long queries find nothing; wildcards are literal", async () => {
     for (const q of ["z", "  ", "a".repeat(101), "%%", "__"]) {
       const found = await find("admin", q);
-      assert.equal(Object.values(found).flat().length, 0, q);
+      const { more, ...kinds } = found;
+      assert.equal(Object.values(kinds).flat().length, 0, q);
+      assert.ok(
+        Object.values(more).every((v) => !v),
+        q,
+      );
     }
   });
 });
@@ -232,5 +237,264 @@ describe("society overview", () => {
     const { of } = await overview("memberA");
     assert.equal(of(A).budget, null);
     assert.equal(of(A).spent, null);
+  });
+});
+
+const CHAT = "qvortexchat";
+const chatIds = async (who, q = CHAT) =>
+  (await find(who, q)).messages.map((m) => m.match).sort();
+const day = (offset) => {
+  const at = new Date(Date.now() + 5.5 * 3600 * 1000 + offset * 86400000);
+  return new Date(at.toISOString().slice(0, 10));
+};
+
+describe("chat messages in search", () => {
+  before(async () => {
+    await withDatabase(target, async (prisma) => {
+      const { channels, conversation } = target.ready.fixtures;
+      const say = (data) =>
+        prisma.message.create({ data: { body: data.plainText, ...data } });
+      for (const [key, societyId] of [
+        ["A", A],
+        ["B", B],
+      ]) {
+        const author = key === "A" ? users.chairA.id : users.chairB.id;
+        const channel =
+          channels[key] ??
+          (await prisma.channel.findFirst({ where: { societyId } })) ??
+          (await prisma.channel.create({
+            data: { societyId, name: `search-${key}` },
+          }));
+        const first = await say({
+          societyId,
+          channelId: channel.id,
+          authorId: author,
+          plainText: `${CHAT} channel ${key}`,
+        });
+        await say({
+          societyId,
+          channelId: channel.id,
+          authorId: author,
+          parentMessageId: first.id,
+          plainText: `${CHAT} reply ${key}`,
+        });
+      }
+      await say({
+        societyId: A,
+        conversationId: conversation.id,
+        authorId: users.chairA.id,
+        plainText: `${CHAT} direct`,
+      });
+    });
+  });
+
+  const channelA = [`${CHAT} channel A`, `${CHAT} reply A`];
+  const channelB = [`${CHAT} channel B`, `${CHAT} reply B`];
+  const direct = `${CHAT} direct`;
+
+  test("the two people of a conversation find it, with their unit's channels", async () => {
+    for (const who of ["chairA", "memberA"])
+      assert.deepEqual(await chatIds(who), [...channelA, direct].sort(), who);
+  });
+
+  test("another unit finds neither the channel nor the conversation", async () => {
+    assert.deepEqual(await chatIds("chairB"), channelB);
+  });
+
+  test("an administrator finds every channel but not other people's conversation", async () => {
+    assert.deepEqual(await chatIds("admin"), [...channelA, ...channelB].sort());
+  });
+
+  test("someone with no role finds nothing", async () => {
+    assert.deepEqual(await chatIds("loner"), []);
+  });
+
+  test("a result says where it was said and by whom", async () => {
+    const { messages } = await find("memberA", `${CHAT} direct`);
+    assert.equal(
+      messages[0].conversationId,
+      target.ready.fixtures.conversation.id,
+    );
+    assert.equal(messages[0].place, "Integration Chair A");
+    assert.equal(messages[0].author, "Integration Chair A");
+  });
+});
+
+describe("projects, one kind, and excerpts", () => {
+  before(async () => {
+    await withDatabase(target, async (prisma) => {
+      for (const [societyId, key] of [
+        [A, "A"],
+        [B, "B"],
+      ])
+        for (let i = 0; i < (key === "A" ? 7 : 1); i += 1)
+          await prisma.project.create({
+            data: {
+              societyId,
+              title: `qprojx ${key} ${i}`,
+              category: "TECHNICAL_PROJECT",
+              sanctioningBody: "IEEE",
+              amountSanctioned: "1",
+              startDate: new Date("2026-01-01"),
+              description: `${"filler ".repeat(20)}needleword ${key} <b>bold</b>`,
+            },
+          });
+    });
+  });
+
+  test("projects follow the projects page: own unit, or every unit for administrators", async () => {
+    const own = await find("chairA", "qprojx");
+    assert.equal(own.projects.length, 5);
+    assert.equal(own.more.projects, true);
+    assert.ok(own.projects.every((p) => p.title.startsWith("qprojx A")));
+    const other = await find("chairB", "qprojx");
+    assert.deepEqual(titles(other.projects), ["qprojx B 0"]);
+    assert.equal(other.more.projects, false);
+    assert.equal((await find("loner", "qprojx")).projects.length, 0);
+  });
+
+  test("the excerpt shows the matched words without markup", async () => {
+    const { projects } = await find("chairB", "needleword");
+    assert.match(projects[0].match, /^….*needleword B bold$/);
+  });
+
+  test("asking for one kind returns more of it and nothing else", async () => {
+    const found = await get("chairA", "/search?q=qprojx&type=projects");
+    assert.equal(found.projects.length, 7);
+    assert.equal(found.more.projects, false);
+    assert.equal(found.events.length, 0);
+    const two = await get("chairA", "/search?q=qprojx&type=projects&limit=2");
+    assert.equal(two.projects.length, 2);
+    assert.equal(two.more.projects, true);
+  });
+
+  test("an unknown kind or a silly limit is ignored", async () => {
+    for (const q of [
+      "type=users",
+      "type=projects&limit=-4",
+      "type=__proto__",
+    ]) {
+      const found = await get("chairA", `/search?q=qprojx&${q}`);
+      assert.ok(found.projects.length >= 5, q);
+    }
+  });
+});
+
+describe("dashboard terms, overdue tasks and the lists behind the figures", () => {
+  before(async () => {
+    await withDatabase(target, async (prisma) => {
+      // one term long past, and tasks around today's boundary
+      await prisma.event.create({
+        data: {
+          societyId: A,
+          title: "qterm old event",
+          date: new Date("2019-05-31"),
+          eventType: "Workshop",
+          status: "COMPLETED",
+          participants: 1,
+          description: "d",
+        },
+      });
+      await prisma.transaction.create({
+        data: {
+          societyId: A,
+          amount: "7.00",
+          type: "EXPENSE",
+          approvalStatus: "APPROVED",
+          category: "c",
+          description: "d",
+          date: new Date("2018-06-01"),
+        },
+      });
+      await prisma.societyTerm.create({
+        data: {
+          societyId: A,
+          academicYear: "2018-2019",
+          allocatedBudget: "55",
+        },
+      });
+      const open = await prisma.taskStatusDef.findFirst({
+        where: { societyId: A, category: "open" },
+      });
+      const done = await prisma.taskStatusDef.create({
+        data: { societyId: A, name: "qdone", category: "done", position: 9 },
+      });
+      for (const [title, statusId, dueDate, isPrivate] of [
+        ["qdue late", open.id, day(-1), false],
+        ["qdue today", open.id, day(0), false],
+        ["qdue finished", done.id, day(-3), false],
+        ["qdue private", open.id, day(-3), true],
+      ])
+        await prisma.task.create({
+          data: {
+            societyId: A,
+            statusId,
+            title,
+            dueDate,
+            isPrivate,
+            createdById: users.chairA.id,
+          },
+        });
+    });
+  });
+
+  test("a term limits events, money and budget to that year", async () => {
+    const { of } = await overview("admin");
+    const res = await session.request(
+      "admin",
+      "GET",
+      "/dashboard/societies?term=2018",
+    );
+    assert.equal(res.status, 200);
+    const row = res.body.data.find((r) => r.id === A);
+    assert.equal(res.body.meta.term, 2018);
+    assert.ok(res.body.meta.terms.includes(2018));
+    assert.equal(row.eventsHeld, 1, "31 May 2019 is still the 2018 term");
+    assert.equal(row.spent, 7);
+    assert.equal(row.budget, 55);
+    // what is outstanding does not depend on the term
+    assert.equal(row.overdueTasks, of(A).overdueTasks);
+    assert.equal(row.reportsPending, of(A).reportsPending);
+  });
+
+  test("a term that is not a year means all time", async () => {
+    for (const q of ["term=abc", "term=1"]) {
+      const res = await session.request(
+        "admin",
+        "GET",
+        `/dashboard/societies?${q}`,
+      );
+      assert.equal(res.status, 200, q);
+      assert.equal(res.body.data.find((r) => r.id === A).budget, 1000, q);
+    }
+  });
+
+  test("overdue counts open, shared tasks due before today", async () => {
+    const { of } = await overview("chairA");
+    assert.equal(of(A).overdueTasks, 1);
+    const listed = await get("chairA", `/tasks?societyId=${A}&overdue=true`);
+    assert.deepEqual(titles(listed.tasks ?? listed), ["qdue late"]);
+  });
+
+  test("the events behind the figure are the ones counted", async () => {
+    const { of } = await overview("chairA");
+    const held = await get(
+      "chairA",
+      `/events?societyId=${A}&held=true&limit=100`,
+    );
+    const rows = held.events ?? held;
+    assert.equal(rows.length, of(A).eventsHeld);
+    const term = await get(
+      "chairA",
+      `/events?societyId=${A}&held=true&term=2018`,
+    );
+    assert.deepEqual(titles(term.events ?? term), ["qterm old event"]);
+  });
+
+  test("the reports behind the figure are the ones counted", async () => {
+    const { of } = await overview("chairA");
+    const res = await get("chairA", "/reports?status=SUBMITTED&limit=100");
+    const rows = res.reports ?? res;
+    assert.equal(rows.length, of(A).reportsPending);
   });
 });
