@@ -230,7 +230,9 @@ async function runOnce(tx, schedule, now, { skipIfPast = false } = {}) {
     societyId,
     title: `${schedule.title}, ${monthName(today)}`,
     dueDate,
-    createdById: schedule.createdById,
+    // No owner: whoever set up the repeat may no longer hold that position, and a
+    // task's creator may always edit and delete it.
+    createdById: null,
     actorId: null,
     assignees: await peopleIn(tx, societyId, schedule.position),
     note: "created automatically by a monthly repeat",

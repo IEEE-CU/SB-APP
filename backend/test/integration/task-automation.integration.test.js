@@ -295,6 +295,8 @@ describe("monthly repeats", () => {
       [secretary],
     );
     assert.equal(tasks[0].activity[0].actorId, null);
+    // Nobody owns it, so access follows current positions only.
+    assert.equal(tasks[0].createdById, null);
   });
 
   test("starts next month when this month's day has passed", async (t) => {
