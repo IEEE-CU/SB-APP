@@ -3,6 +3,9 @@
 const { prisma } = require("../config/prisma");
 const { isValidId } = require("../db/ids");
 const { startOfToday } = require("../utils/branchDay");
+const { logAudit } = require("./auditLogger");
+const { onEventCompleted } = require("./tasks/automation");
+const { lockUnit } = require("./tasks/shared");
 const { toInt, toDate } = require("../db/coerce");
 const { toApi } = require("../db/serialize");
 const { parseLimit } = require("../utils/pagination");
@@ -364,6 +367,47 @@ async function updateEvent(user, id, body, deliver) {
   return loadEvent(event.id);
 }
 
+/**
+ * Records that the event took place, which gives the unit's secretary a report task.
+ * Marking a completed event again changes nothing.
+ */
+async function completeEvent(user, id, deliver) {
+  const event = await loadForWrite(user, id);
+  const notifications = await prisma.$transaction(async (tx) => {
+    // Unit before event, the order list creation takes them in; the other way deadlocks.
+    await lockUnit(tx, event.societyId);
+    await lockEvent(tx, event.id);
+    const current = await tx.event.findUnique({ where: { id: event.id } });
+    if (!current) throw eventNotFound();
+    if (current.status === "COMPLETED") return [];
+    if (["CANCELLED", "ARCHIVED"].includes(current.status)) {
+      throw new ServiceError(
+        400,
+        "A cancelled or archived event cannot be completed.",
+      );
+    }
+    if (current.date >= new Date(startOfToday().getTime() + 24 * 3600 * 1000)) {
+      throw new ServiceError(400, "This event has not happened yet.");
+    }
+    const after = await tx.event.update({
+      where: { id: event.id },
+      data: { status: "COMPLETED" },
+    });
+    await logAudit({
+      tx,
+      user: String(user.id),
+      action: "event_completed",
+      module: "events",
+      route: `/events/${event.id}/complete`,
+      method: "POST",
+      result: "allowed",
+    });
+    return onEventCompleted(tx, String(user.id), after);
+  });
+  deliver?.(notifications);
+  return loadEvent(event.id);
+}
+
 async function deleteEvent(user, id, deliver) {
   const event = await loadForWrite(user, id);
   const notifications = await prisma.$transaction(async (tx) => {
@@ -477,6 +521,7 @@ module.exports = {
   getEvent,
   createEvent,
   updateEvent,
+  completeEvent,
   deleteEvent,
   addSpeaker,
   registerForEvent,

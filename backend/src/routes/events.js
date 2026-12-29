@@ -105,6 +105,29 @@ router.patch(
 );
 
 /**
+ * @route   POST /api/events/:id/complete
+ * @desc    Mark an event that has taken place as completed
+ * @access  Admin or Own Office Bearer
+ */
+router.post(
+  "/:id/complete",
+  requirePermission("events", "edit"),
+  societyAccess,
+  async (req, res, next) => {
+    try {
+      const event = await events.completeEvent(
+        req.user,
+        req.params.id,
+        pushTo(req),
+      );
+      return res.json({ success: true, data: events.eventToApi(event) });
+    } catch (error) {
+      return respondOrNext(res, next, error);
+    }
+  },
+);
+
+/**
  * @route   DELETE /api/events/:id
  * @desc    Delete event
  * @access  Admin or Own Office Bearer

@@ -162,15 +162,16 @@ async function seeded() {
 const isStale = (client, resource, scope = "s") =>
   client.getQueryState(queryKey(resource, scope)).isInvalidated;
 
-test("a write to events marks events and calendar stale, nothing else", async () => {
+test("a write to events marks events, calendar and tasks stale, nothing else", async () => {
   const { client } = await seeded();
   await invalidateAfterWrite(client, "events");
   assert.equal(isStale(client, "events"), true);
   assert.equal(isStale(client, "calendar"), true);
+  // completing an event creates a task
+  assert.equal(isStale(client, "tasks"), true);
   for (const r of [
     "projects",
     "reports",
-    "tasks",
     "boards",
     "announcements",
     "societies",
