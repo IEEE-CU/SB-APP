@@ -4,9 +4,16 @@ import { target, signIn, TEST_PASSWORD, USERS, withDatabase } from "./support";
 const WORD = "qvortex";
 const { users, societies } = target.ready.fixtures;
 
+const results = (page: Page) =>
+  page.getByRole("listbox", { name: "Search results" });
 const searchFor = async (page: Page, text: string) => {
-  await page.keyboard.press("Control+k");
-  await page.getByRole("combobox").fill(text);
+  const box = page.getByRole("combobox", { name: "Search the branch" });
+  // right after a sign-in the header may not be listening yet; pressing again is harmless
+  await expect(async () => {
+    await page.keyboard.press("Control+k");
+    await expect(box).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await box.fill(text);
 };
 
 test.beforeAll(async () => {
@@ -44,7 +51,7 @@ test("Ctrl+K finds only the caller's unit and opens what is picked", async ({
 }) => {
   await signIn(page, USERS.chairA.email, TEST_PASSWORD);
   await searchFor(page, WORD);
-  const options = page.getByRole("option");
+  const options = results(page).getByRole("option");
   await expect(options).toHaveCount(2);
   await expect(options.filter({ hasText: "Beta" })).toHaveCount(0);
 
@@ -59,8 +66,12 @@ test("Ctrl+K finds only the caller's unit and opens what is picked", async ({
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("combobox").fill(`${WORD} Alpha`);
-  await page.getByRole("option", { name: /Alpha event/ }).click();
+  await page
+    .getByRole("combobox", { name: "Search the branch" })
+    .fill(`${WORD} Alpha`);
+  await results(page)
+    .getByRole("option", { name: /Alpha event/ })
+    .click();
   await expect(page).toHaveURL(/\/events\//);
   await expect(
     page.getByRole("heading", { name: `${WORD} Alpha event` }),
@@ -86,9 +97,111 @@ test("the dashboard shows the unit's figures, also on a phone", async ({
   expect(hidden).toBeLessThanOrEqual(0);
   await expect(box.locator("tbody tr")).toHaveCount(1);
   await searchFor(page, WORD);
-  await expect(page.getByRole("option").first()).toBeVisible();
+  await expect(results(page).getByRole("option").first()).toBeVisible();
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth,
   );
   expect(overflow).toBeLessThanOrEqual(0);
+});
+
+test("projects, messages, matched text, see all, filters and recent items", async ({
+  page,
+}) => {
+  const channel = target.ready.fixtures.channels.A;
+  await withDatabase(target, async (prisma: any) => {
+    await prisma.project.create({
+      data: {
+        societyId: societies.A.id,
+        title: "Solar bench",
+        category: "TECHNICAL_PROJECT",
+        sanctioningBody: "IEEE",
+        amountSanctioned: "1",
+        startDate: new Date("2026-01-01"),
+        description: "<p>charges phones using zzpanel cells</p>",
+      },
+    });
+    await prisma.message.create({
+      data: {
+        societyId: societies.A.id,
+        channelId: channel.id,
+        authorId: users.chairA.id,
+        body: "the zzpanel order arrived",
+        plainText: "the zzpanel order arrived",
+      },
+    });
+    for (let i = 1; i <= 7; i++)
+      await prisma.event.create({
+        data: {
+          societyId: societies.A.id,
+          title: `zzmany ${i}`,
+          date: new Date(`2025-02-0${i}`),
+          eventType: "Workshop",
+          status: "DRAFT",
+          participants: 1,
+          description: "x",
+        },
+      });
+  });
+  await signIn(page, USERS.chairA.email, TEST_PASSWORD);
+  const options = results(page).getByRole("option");
+
+  await searchFor(page, "zzpanel");
+  await expect(options).toHaveCount(2);
+  await expect(options.filter({ hasText: "charges phones" })).toContainText(
+    "Solar bench",
+  );
+  await options.filter({ hasText: "order arrived" }).click();
+  await expect(page).toHaveURL(new RegExp(`/channels/${channel.id}`));
+  await expect(page.getByText("the zzpanel order arrived")).toBeVisible();
+
+  // what was opened is offered again, without the words of the message
+  await page.keyboard.press("Control+k");
+  await expect(options).toHaveCount(1);
+  await expect(options).toContainText(`#${channel.name}`);
+  await expect(options).not.toContainText("zzpanel");
+
+  await page
+    .getByRole("combobox", { name: "Search the branch" })
+    .fill("zzmany");
+  await expect(options).toHaveCount(6);
+  await results(page).getByRole("option", { name: "See all events" }).click();
+  await expect(options).toHaveCount(7);
+  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  await expect(
+    page.getByRole("combobox", { name: "Search the branch" }),
+  ).toBeFocused();
+  await expect(page.getByText("Nothing found.")).toBeVisible();
+  await page.getByRole("button", { name: "All", exact: true }).click();
+  await expect(options).toHaveCount(6);
+});
+
+test("a dashboard figure opens the list behind it", async ({ page }) => {
+  await signIn(page, USERS.chairA.email, TEST_PASSWORD);
+  await page.getByLabel("Term").selectOption("2025");
+  await expect(page).toHaveURL(/term=2025/);
+  await page.getByRole("button", { name: /events held/ }).click();
+  await expect(page).toHaveURL(/\/events\?held=1&unit=.*&term=2025/);
+  await expect(page.getByText(`${WORD} Alpha event`)).toBeVisible();
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  await page.getByRole("button", { name: "Show all" }).click();
+  await expect(page).toHaveURL(/\/events$/);
+  // an event of an earlier term is listed again
+  await expect(page.getByText("zzmany 7")).toBeVisible();
+});
+
+test("signing out forgets the recent items", async ({ page }) => {
+  await signIn(page, USERS.chairA.email, TEST_PASSWORD);
+  await searchFor(page, WORD);
+  await results(page)
+    .getByRole("option", { name: /Alpha event/ })
+    .click();
+  await expect(page).toHaveURL(/\/events\//);
+  const kept = () =>
+    page.evaluate(() =>
+      Object.keys(localStorage).filter((k) => k.startsWith("recent-search:")),
+    );
+  expect(await kept()).toHaveLength(1);
+  await page.getByRole("button", { name: /sign out|log ?out/i }).click();
+  await expect(page).toHaveURL(/\/login/);
+  expect(await kept()).toHaveLength(0);
 });

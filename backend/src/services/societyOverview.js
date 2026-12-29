@@ -115,8 +115,9 @@ async function societyOverview(user, query = {}) {
   const of = (rows, id) => rows.find((r) => r.societyId === id);
 
   // A term's own budget, or for the current term without one, the society's.
+  // A budget is for one term: all time has none to measure the spending against.
   const budgetOf = (society) => {
-    if (term === null) return Number(society.budget);
+    if (term === null) return null;
     const own = of(allocated, society.id);
     if (own) return Number(own.allocatedBudget);
     return term === currentTerm() ? Number(society.budget) : 0;

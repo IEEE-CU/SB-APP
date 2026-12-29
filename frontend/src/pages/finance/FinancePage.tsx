@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Plus, Wallet } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
   Badge,
@@ -14,6 +15,8 @@ import {
   StatTile,
 } from "@/components/ui";
 import type { Column } from "@/components/ui/DataTable";
+import FilterNote from "@/components/ui/FilterNote";
+import { inTerm, parseTerm, termLabel } from "@/lib/term";
 import { Select, Textarea } from "@/components/ui/Input";
 import { usePermissions } from "@/hooks/usePermissions";
 import { extractServerError, formatDay, toLocalDateKey } from "@/lib/format";
@@ -162,6 +165,10 @@ export default function FinancePage() {
   const query = useTransactions(societyId, { enabled: canView });
   const rows = query.data ?? [];
   const [status, setStatus] = useState("");
+  // set by the dashboard's figure, for the unit it was about
+  const [params, setParams] = useSearchParams();
+  const term =
+    params.get("unit") === societyId ? parseTerm(params.get("term")) : null;
   const [editing, setEditing] = useState<{ row: Transaction | null } | null>(
     null,
   );
@@ -296,7 +303,19 @@ export default function FinancePage() {
     { key: "actions", header: "", render: actions },
   ];
 
-  const shown = rows.filter((r) => !status || r.approvalStatus === status);
+  const inChosen = (r: Transaction) => term === null || inTerm(r.date, term);
+  const shown = rows.filter(
+    (r) => inChosen(r) && (!status || r.approvalStatus === status),
+  );
+  const spentInTerm =
+    rows
+      .filter(
+        (r) =>
+          inChosen(r) &&
+          r.type === "EXPENSE" &&
+          r.approvalStatus === "APPROVED",
+      )
+      .reduce((sum, r) => sum + Math.round(r.amount * 100), 0) / 100;
 
   return (
     <div className="space-y-4">
@@ -362,6 +381,11 @@ export default function FinancePage() {
               <option value="REJECTED">Rejected</option>
             </Select>
           </div>
+          {term !== null && (
+            <FilterNote onClear={() => setParams({})}>
+              Term {termLabel(term)} · approved expense {money(spentInTerm)}
+            </FilterNote>
+          )}
           <DataTable
             columns={columns}
             data={shown}

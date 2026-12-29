@@ -98,7 +98,7 @@ test.describe("channels and messages through the cache", () => {
     const name = `fresh-${Date.now() % 100000}`;
     await page.getByLabel("Channel name").fill(name);
     await page.getByRole("button", { name: /Unit:/ }).click();
-    await page.getByRole("option").first().click();
+    await page.getByRole("listbox").getByRole("option").first().click();
     await page
       .getByRole("button", { name: "Create channel", exact: true })
       .last()

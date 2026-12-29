@@ -215,11 +215,14 @@ describe("society overview", () => {
 
   test("an administrator sees every unit's figures", async () => {
     const { of } = await overview("admin");
+    const current = await get("admin", "/dashboard/societies?term=current");
     for (const id of [A, B]) {
       const row = of(id);
       assert.equal(row.eventsHeld, already[id].held + 2);
       assert.equal(row.reportsPending, already[id].pending + 2);
-      assert.equal(row.budget, 1000);
+      // a budget is for one term, so all time has none
+      assert.equal(row.budget, null);
+      assert.equal(current.find((r) => r.id === id).budget, 1000);
       assert.equal(row.spent, already[id].spent + 100.5);
     }
   });
@@ -465,7 +468,9 @@ describe("dashboard terms, overdue tasks and the lists behind the figures", () =
         `/dashboard/societies?${q}`,
       );
       assert.equal(res.status, 200, q);
-      assert.equal(res.body.data.find((r) => r.id === A).budget, 1000, q);
+      const row = res.body.data.find((r) => r.id === A);
+      assert.equal(row.budget, null, q);
+      assert.equal(typeof row.spent, "number", q);
     }
   });
 

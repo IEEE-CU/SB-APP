@@ -22,6 +22,10 @@ interface DataTableProps {
   /** Rows shown are from the previous page or filter while the new one loads. */
   stale?: boolean;
   emptyState?: ReactNode;
+  /** A totals row: one entry per column key. */
+  footer?: Record<string, ReactNode>;
+  /** Many narrow columns: less space between them on a phone. */
+  compact?: boolean;
 }
 
 export default function DataTable({
@@ -35,7 +39,10 @@ export default function DataTable({
   loading = false,
   stale = false,
   emptyState,
+  footer,
+  compact = false,
 }: DataTableProps) {
+  const sides = compact ? "px-1.5 sm:px-3" : "px-3";
   const scrollRef = useRef<HTMLDivElement>(null);
   const [showRightFade, setShowRightFade] = useState(false);
 
@@ -67,17 +74,26 @@ export default function DataTable({
               {columns.map((col) => (
                 <th
                   key={col.key}
-                  className={`px-3 py-2 text-caption font-medium text-ink-muted whitespace-nowrap select-none ${
+                  className={`${sides} py-2 text-caption font-medium text-ink-muted whitespace-nowrap select-none ${
                     col.sortable ? "cursor-pointer hover:text-ink" : ""
                   } ${col.hideOnMobile ? "hidden sm:table-cell" : ""}`}
                   onClick={() => {
                     if (col.sortable && onSort) onSort(col.key);
                   }}
                 >
-                  <div className="flex items-center gap-1.5">
+                  <div
+                    className={`flex items-center ${compact ? "gap-0.5 sm:gap-1.5" : "gap-1.5"}`}
+                  >
                     <span>{col.header}</span>
                     {col.sortable && (
-                      <span className="flex flex-col text-ink-faint">
+                      <span
+                        className={`flex-col text-ink-faint ${
+                          // on a phone only the column sorted by is marked
+                          compact && sortKey !== col.key
+                            ? "hidden sm:flex"
+                            : "flex"
+                        }`}
+                      >
                         {sortKey === col.key ? (
                           sortDirection === "asc" ? (
                             <ChevronUp size={13} className="text-primary" />
@@ -135,7 +151,7 @@ export default function DataTable({
                   {columns.map((col) => (
                     <td
                       key={col.key}
-                      className={`px-3 py-2.5 text-body-sm text-ink whitespace-nowrap ${
+                      className={`${sides} py-2.5 text-body-sm text-ink whitespace-nowrap ${
                         col.hideOnMobile ? "hidden sm:table-cell" : ""
                       }`}
                     >
@@ -148,6 +164,22 @@ export default function DataTable({
               ))
             )}
           </tbody>
+          {footer && !loading && data.length > 0 && (
+            <tfoot>
+              <tr className="border-t border-hairline bg-canvas-soft font-medium">
+                {columns.map((col) => (
+                  <td
+                    key={col.key}
+                    className={`${sides} py-2.5 text-body-sm text-ink whitespace-nowrap ${
+                      col.hideOnMobile ? "hidden sm:table-cell" : ""
+                    }`}
+                  >
+                    {footer[col.key]}
+                  </td>
+                ))}
+              </tr>
+            </tfoot>
+          )}
         </table>
       </div>
       {showRightFade && (

@@ -26,12 +26,25 @@ const seeded = <T>(seed: T | undefined): ApiResponse<T> | undefined =>
   seed ? { success: true, data: seed } : undefined;
 
 // ----- events -----
-export function useEventList(page = 1, limit = 20, opts: QueryOpts = {}) {
+export function useEventList(
+  page = 1,
+  limit = 20,
+  opts: QueryOpts & {
+    filters?: { societyId?: string; held?: boolean; term?: number };
+  } = {},
+) {
   const { scope, enabled } = useScope();
   return useQuery({
-    queryKey: queryKey("events", scope, "list", page, limit),
+    queryKey: queryKey(
+      "events",
+      scope,
+      "list",
+      page,
+      limit,
+      opts.filters ?? {},
+    ),
     queryFn: ({ signal }) =>
-      eventService.getEvents(page, limit, signal).then(body),
+      eventService.getEvents(page, limit, signal, opts.filters).then(body),
     enabled: enabled && (opts.enabled ?? true),
     staleTime: staleTimeFor("events"),
     placeholderData: (previous, previousQuery) =>
@@ -89,12 +102,23 @@ export function useProjectDetail(
 }
 
 // ----- reports -----
-export function useReportList(page = 1, limit = 20, opts: QueryOpts = {}) {
+export function useReportList(
+  page = 1,
+  limit = 20,
+  opts: QueryOpts & { filters?: { societyId?: string; status?: string } } = {},
+) {
   const { scope, enabled } = useScope();
   return useQuery({
-    queryKey: queryKey("reports", scope, "list", page, limit),
+    queryKey: queryKey(
+      "reports",
+      scope,
+      "list",
+      page,
+      limit,
+      opts.filters ?? {},
+    ),
     queryFn: ({ signal }) =>
-      reportService.getReports(page, limit, signal).then(body),
+      reportService.getReports(page, limit, signal, opts.filters).then(body),
     enabled: enabled && (opts.enabled ?? true),
     staleTime: staleTimeFor("reports"),
     placeholderData: (previous, previousQuery) =>

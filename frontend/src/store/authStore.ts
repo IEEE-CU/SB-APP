@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { clearRecent } from "@/lib/recentSearch";
 import type { User, Permission, AccessLevel } from "@/types/models";
 import { authService } from "@/services/auth";
 import api from "@/lib/api";
@@ -79,6 +80,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     disconnectSocket();
     useSocietyStore.getState().reset();
     clearQueryCache();
+    clearRecent();
     localStorage.removeItem("token");
     localStorage.removeItem("user");
     localStorage.removeItem("permissions");

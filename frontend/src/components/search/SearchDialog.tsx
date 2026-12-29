@@ -1,22 +1,29 @@
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { Search } from "lucide-react";
 import toast from "react-hot-toast";
 import { Modal } from "@/components/ui";
 import { usePermissions } from "@/hooks/usePermissions";
 import { extractServerError } from "@/lib/format";
+import {
+  addRecent,
+  readRecent,
+  type Recent,
+  type Target,
+} from "@/lib/recentSearch";
+import { showUnit } from "@/lib/showUnit";
 import { MIN_SEARCH, useSearch } from "@/queries/search";
 import { conversationsService } from "@/services/conversations";
-import type { SearchResults } from "@/services/search";
+import type { SearchKind, SearchResults } from "@/services/search";
 import { useAuthStore } from "@/store/authStore";
-import { useSocietyStore } from "@/store/societyStore";
 
-interface Item {
-  key: string;
+interface Item extends Omit<Recent, "target"> {
   group: string;
-  title: string;
-  detail: string;
-  open: () => Promise<void> | void;
+  /** The text around the word, when it is not in the title. */
+  match?: string;
+  target?: Target;
+  /** Narrows or lengthens the list instead of leaving it. */
+  more?: { type: SearchKind; limit: number };
 }
 
 const KIND = {
@@ -24,139 +31,243 @@ const KIND = {
   note: "Meeting note",
   announcement: "Announcement",
 };
+const GROUPS: Record<SearchKind, string> = {
+  events: "Events",
+  projects: "Projects",
+  tasks: "Tasks",
+  messages: "Messages",
+  people: "People",
+  documents: "Documents",
+};
+const KINDS = Object.keys(GROUPS) as SearchKind[];
+/** How many of one kind a first "see all" asks for, and the most the server gives. */
+const STEP = 20;
+const MOST = 100;
 
-/** Makes the unit the active one, for pages that show one unit at a time. */
-async function showUnit(societyId: string) {
-  const store = useSocietyStore.getState();
-  const unit = store.societies.find((s) => s.id === societyId);
-  if (!unit || store.activeSocietyId === societyId) return;
-  store.setActiveSociety(unit);
-  if (!store.seesAll) await useAuthStore.getState().fetchPermissions();
-}
+const day = (value: string) => new Date(value).toLocaleDateString();
+const joined = (...parts: (string | undefined)[]) =>
+  parts.filter(Boolean).join(" · ");
+const sentence = (value: string) =>
+  value.charAt(0) + value.slice(1).toLowerCase().replace(/_/g, " ");
 
-function useItems(data: SearchResults | undefined): Item[] {
-  const navigate = useNavigate();
-  const { isSuperAdmin } = usePermissions();
-  if (!data) return [];
-  return [
-    ...data.events.map((e) => ({
+function resultsOf(
+  data: SearchResults,
+  isSuperAdmin: boolean,
+): Record<SearchKind, Item[]> {
+  return {
+    events: data.events.map((e) => ({
       key: "event-" + e.id,
-      group: "Events",
+      group: GROUPS.events,
       title: e.title,
-      detail: `${e.unit} · ${new Date(e.date).toLocaleDateString()}`,
-      open: () => navigate(`/events/${e.id}`),
+      detail: joined(e.unit, day(e.date)),
+      match: e.match,
+      target: { path: `/events/${e.id}` },
     })),
-    ...data.tasks.map((t) => ({
+    projects: data.projects.map((p) => ({
+      key: "project-" + p.id,
+      group: GROUPS.projects,
+      title: p.title,
+      detail: joined(p.unit, sentence(p.status)),
+      match: p.match,
+      target: { path: `/projects/${p.id}` },
+    })),
+    tasks: data.tasks.map((t) => ({
       key: "task-" + t.id,
-      group: "Tasks",
+      group: GROUPS.tasks,
       title: t.title,
-      detail: `${t.unit} · ${t.status}`,
-      open: async () => {
-        // the task is read under the unit it belongs to
-        if (!t.isPrivate) await showUnit(t.societyId);
-        navigate(`/my-work?task=${t.id}`);
+      detail: joined(t.unit, t.status),
+      match: t.match,
+      // the task is read under the unit it belongs to
+      target: {
+        path: `/my-work?task=${t.id}`,
+        unit: t.isPrivate ? undefined : t.societyId,
       },
     })),
-    ...data.people.map((p) => ({
+    messages: data.messages.map((m) => ({
+      key: "message-" + m.id,
+      group: GROUPS.messages,
+      // the words of a message are shown, but not kept among the recent ones
+      title: m.place.startsWith("#") ? m.place : `Chat with ${m.place}`,
+      detail: joined(m.author, day(m.date)),
+      match: m.match,
+      target: {
+        path: m.channelId
+          ? `/channels/${m.channelId}`
+          : `/community?conversation=${m.conversationId}`,
+        unit: m.societyId,
+      },
+    })),
+    people: data.people.map((p) => ({
       key: "person-" + p.id,
-      group: "People",
+      group: GROUPS.people,
       title: p.name,
       detail: isSuperAdmin ? p.detail : "Send a message",
-      open: async () => {
-        if (isSuperAdmin) return navigate(`/admin/users/${p.id}`);
-        const res = await conversationsService.createConversation([p.id]);
-        navigate(`/community?conversation=${res.data.data.id}`);
-      },
+      target: isSuperAdmin
+        ? { path: `/admin/users/${p.id}` }
+        : { person: p.id },
     })),
-    ...data.documents.map((d) => ({
+    documents: data.documents.map((d) => ({
       key: d.kind + "-" + d.id,
-      group: "Documents",
+      group: GROUPS.documents,
       title: d.title,
-      detail: [KIND[d.kind], d.unit].filter(Boolean).join(" · "),
-      open: async () => {
-        if (d.kind === "report") return navigate(`/reports/${d.id}`);
-        if (d.kind === "announcement")
-          return navigate(`/announcements/${d.id}`);
-        if (d.societyId) await showUnit(d.societyId);
-        navigate(`/notes?note=${d.id}`);
-      },
+      detail: joined(KIND[d.kind], d.unit),
+      match: d.match,
+      target:
+        d.kind === "note"
+          ? { path: `/notes?note=${d.id}`, unit: d.societyId ?? undefined }
+          : { path: `/${d.kind}s/${d.id}` },
     })),
-  ];
+  };
 }
 
 export default function SearchDialog({ onClose }: { onClose: () => void }) {
+  const navigate = useNavigate();
+  const { isSuperAdmin } = usePermissions();
+  const userId = useAuthStore((s) => s.user?.id);
+  const [recent] = useState(() => readRecent(userId));
   const [text, setText] = useState("");
   const [term, setTerm] = useState("");
+  const [type, setType] = useState<SearchKind | undefined>();
+  const [limit, setLimit] = useState(STEP);
   const [active, setActive] = useState(0);
   useEffect(() => {
     const timer = setTimeout(() => setTerm(text.trim()), 250);
     return () => clearTimeout(timer);
   }, [text]);
-  useEffect(() => setActive(0), [term]);
+  useEffect(() => setActive(0), [term, type]);
 
-  const { data, isError } = useSearch(term);
+  const { data, isError } = useSearch(term, type, type ? limit : undefined);
   const long = text.trim().length >= MIN_SEARCH;
   // results of an earlier text must never be opened by Enter
   const current = long && term === text.trim();
-  const items = useItems(current ? data : undefined);
+
+  const show = (next: SearchKind | undefined, size = STEP) => {
+    setType(next);
+    setLimit(size);
+  };
+
+  const items: Item[] = [];
+  if (!text.trim())
+    items.push(...recent.map((r) => ({ ...r, group: "Recent" })));
+  else if (current && data) {
+    const found = resultsOf(data, isSuperAdmin);
+    for (const kind of type ? [type] : KINDS) {
+      items.push(...found[kind]);
+      const size = type ? limit + STEP : STEP;
+      if (data.more[kind] && size <= MOST)
+        items.push({
+          key: "more-" + kind,
+          group: GROUPS[kind],
+          title: type ? "Show more" : `See all ${GROUPS[kind].toLowerCase()}`,
+          detail: "",
+          more: { type: kind, limit: size },
+        });
+    }
+  }
+  // a list that shortened under the cursor still has something selected
+  const selected = Math.min(active, items.length - 1);
 
   useEffect(() => {
     document
-      .getElementById(`search-${active}`)
+      .getElementById(`search-${selected}`)
       ?.scrollIntoView({ block: "nearest" });
-  }, [active]);
+  }, [selected]);
 
   const choose = async (item: Item) => {
+    if (item.more) return show(item.more.type, item.more.limit);
+    const { key, title, detail, target } = item;
+    if (!target) return;
     try {
-      await item.open();
+      if (target.unit) await showUnit(target.unit);
+      if (target.person) {
+        const res = await conversationsService.createConversation([
+          target.person,
+        ]);
+        navigate(`/community?conversation=${res.data.data.id}`);
+      } else navigate(target.path!);
+      addRecent(userId, { key, title, detail, target });
       onClose();
     } catch (err) {
       toast.error(extractServerError(err, "Could not open that"));
     }
   };
 
+  const inputRef = useRef<HTMLInputElement>(null);
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       const step = e.key === "ArrowDown" ? 1 : -1;
       if (items.length)
-        setActive((i) => (i + step + items.length) % items.length);
-    } else if (e.key === "Enter" && items[active]) {
+        setActive((selected + step + items.length) % items.length);
+    } else if (e.key === "Enter" && items[selected]) {
       e.preventDefault();
-      void choose(items[active]);
+      void choose(items[selected]);
     }
   };
 
-  const message = !long
-    ? "Type at least two characters."
-    : current && isError
-      ? "Search failed. Try again."
-      : !current || !data
-        ? "Searching…"
-        : items.length === 0
-          ? "Nothing found."
-          : "";
+  const message = !text.trim()
+    ? items.length
+      ? ""
+      : "Type at least two characters."
+    : !long
+      ? "Type at least two characters."
+      : current && isError
+        ? "Search failed. Try again."
+        : !current || !data
+          ? "Searching…"
+          : items.length === 0
+            ? "Nothing found."
+            : "";
 
   return (
-    <Modal isOpen onClose={onClose} title="Search">
+    <Modal isOpen onClose={onClose} title="Search" align="top">
       <label className="flex items-center gap-2 border border-hairline rounded-md px-2.5 mb-2 focus-within:border-primary">
         <Search size={14} className="text-ink-muted flex-shrink-0" />
         <input
+          ref={inputRef}
           autoFocus
           type="search"
           role="combobox"
-          aria-label="Search events, tasks, people and documents"
+          aria-label="Search the branch"
           aria-expanded={items.length > 0}
           aria-controls="search-results"
-          aria-activedescendant={items.length ? `search-${active}` : undefined}
+          aria-activedescendant={
+            items.length ? `search-${selected}` : undefined
+          }
           maxLength={100}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKeyDown}
-          placeholder="Events, tasks, people, documents"
+          placeholder="Events, tasks, messages, people"
           className="w-full min-w-0 bg-transparent py-2 text-body-sm text-ink outline-none"
         />
       </label>
+
+      <div
+        role="group"
+        aria-label="Show only"
+        className="flex flex-wrap gap-1 mb-1"
+      >
+        {[undefined, ...KINDS].map((kind) => (
+          <button
+            key={kind ?? "all"}
+            type="button"
+            aria-pressed={type === kind}
+            onClick={() => {
+              show(kind);
+              // keep typing, and the arrow keys, going to the search box
+              inputRef.current?.focus();
+            }}
+            className={`px-2 py-0.5 rounded-md border text-caption ${
+              type === kind
+                ? "bg-primary text-white border-primary"
+                : "bg-surface text-ink-secondary border-hairline hover:bg-surface-hover"
+            }`}
+          >
+            {kind ? GROUPS[kind] : "All"}
+          </button>
+        ))}
+      </div>
 
       {message && (
         <p role="status" className="px-1 py-2 text-body-sm text-ink-muted">
@@ -180,17 +291,26 @@ export default function SearchDialog({ onClose }: { onClose: () => void }) {
               type="button"
               role="option"
               id={`search-${i}`}
-              aria-selected={i === active}
+              aria-selected={i === selected}
               onMouseMove={() => setActive(i)}
               onClick={() => void choose(item)}
-              className={`w-full text-left px-2 py-1.5 rounded-md ${i === active ? "bg-primary-soft" : ""}`}
+              className={`w-full text-left px-2 py-1.5 rounded-md ${i === selected ? "bg-primary-soft" : ""}`}
             >
-              <span className="block truncate text-body-sm text-ink">
+              <span
+                className={`block truncate text-body-sm ${item.more ? "text-primary" : "text-ink"}`}
+              >
                 {item.title}
               </span>
-              <span className="block truncate text-caption text-ink-muted">
-                {item.detail}
-              </span>
+              {item.detail && (
+                <span className="block truncate text-caption text-ink-muted">
+                  {item.detail}
+                </span>
+              )}
+              {item.match && (
+                <span className="block line-clamp-2 break-words text-caption text-ink-secondary">
+                  {item.match}
+                </span>
+              )}
             </button>
           </li>
         ))}

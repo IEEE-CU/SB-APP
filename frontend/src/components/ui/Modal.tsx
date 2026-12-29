@@ -7,6 +7,8 @@ interface ModalProps {
   onClose: () => void;
   title?: string;
   size?: "md" | "lg";
+  /** "top" keeps the dialog still while what is in it grows and shrinks. */
+  align?: "center" | "top";
   children: ReactNode;
 }
 
@@ -18,6 +20,7 @@ export default function Modal({
   onClose,
   title,
   size = "md",
+  align = "center",
   children,
 }: ModalProps) {
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -52,7 +55,9 @@ export default function Modal({
       <div
         ref={overlayRef}
         role="presentation"
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4"
+        className={`fixed inset-0 z-50 flex justify-center bg-black/40 p-3 sm:p-4 ${
+          align === "top" ? "items-start pt-[5vh] sm:pt-[5vh]" : "items-center"
+        }`}
         onClick={(e: React.MouseEvent) => {
           if (e.target === overlayRef.current) onClose();
         }}

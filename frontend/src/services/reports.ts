@@ -12,9 +12,14 @@ export interface SaveReportPayload {
 }
 
 export const reportService = {
-  getReports: (page = 1, limit = 20, signal?: AbortSignal) =>
+  getReports: (
+    page = 1,
+    limit = 20,
+    signal?: AbortSignal,
+    filters: { societyId?: string; status?: string } = {},
+  ) =>
     api.get<PaginatedResponse<Report>>("/reports", {
-      params: { page, limit },
+      params: { ...filters, page, limit },
       signal,
     }),
   /** `updatedAt` is the version that was read: a later change is refused. */

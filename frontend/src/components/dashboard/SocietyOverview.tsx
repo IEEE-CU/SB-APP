@@ -1,7 +1,13 @@
+import { type ReactNode } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { AlertCircle } from "lucide-react";
-import { Button, DataTable } from "@/components/ui";
+import { Button, DataTable, Select } from "@/components/ui";
 import type { Column } from "@/components/ui/DataTable";
+import { useListTable } from "@/hooks/useListTable";
 import { showsLoadError } from "@/lib/queryErrors";
+import { parseTerm, termLabel } from "@/lib/term";
+import { showUnit } from "@/lib/showUnit";
+import { switchToUnit } from "@/pages/tasks/taskUi";
 import { useSocietyOverview } from "@/queries/search";
 import type { SocietyOverviewRow } from "@/services/search";
 
@@ -16,56 +22,226 @@ const short = (full: string, narrow: string) => (
   </>
 );
 
-const columns: Column[] = [
-  {
-    key: "shortName",
-    header: "Society",
-    render: (s: SocietyOverviewRow) => (
-      <span className="font-medium text-ink" title={s.name}>
-        {s.shortName}
+/** What is waiting on someone, most first; then by name, the order the rows come in. */
+const attention = (s: SocietyOverviewRow) =>
+  (s.reportsPending ?? 0) + (s.overdueTasks ?? 0);
+
+function sortValue(s: SocietyOverviewRow, key: string): string | number {
+  if (key === "shortName") return s.shortName;
+  if (key === "attention") return attention(s);
+  // what the reader may not see sorts below nothing
+  return s[key as "eventsHeld"] ?? -1;
+}
+const matches = () => true;
+
+function Figure({
+  label,
+  onOpen,
+  children,
+}: {
+  label: string;
+  onOpen: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      onClick={onOpen}
+      className="text-left tabular-nums text-primary hover:underline"
+    >
+      {children}
+    </button>
+  );
+}
+
+// budget is null for all time, which no one budget covers
+const used = (spent: number, budget: number | null) => (
+  <>
+    {rupees(spent)}
+    {budget !== null && (
+      <span className="block text-caption font-normal text-ink-muted">
+        {budget > 0 ? (
+          <>
+            {Math.round((spent / budget) * 100)}%
+            <span className="hidden sm:inline"> of {rupees(budget)}</span>
+          </>
+        ) : (
+          short("No budget set", "Not set")
+        )}
       </span>
-    ),
-  },
-  {
-    key: "eventsHeld",
-    header: short("Events held", "Held"),
-    render: (s: SocietyOverviewRow) => (
-      <span className="tabular-nums">{s.eventsHeld}</span>
-    ),
-  },
-  {
-    key: "reportsPending",
-    header: short("Reports pending", "Pending"),
-    render: (s: SocietyOverviewRow) => (
-      <span className="tabular-nums">{s.reportsPending ?? "—"}</span>
-    ),
-  },
-  {
-    key: "spent",
-    header: "Budget used",
-    render: (s: SocietyOverviewRow) => {
-      if (s.spent === null || s.budget === null) return "—";
-      return (
-        <span className="tabular-nums">
-          {rupees(s.spent)}
-          <span className="block text-caption text-ink-muted">
-            {s.budget > 0
-              ? `${Math.round((s.spent / s.budget) * 100)}% of ${rupees(s.budget)}`
-              : "No budget set"}
-          </span>
-        </span>
-      );
-    },
-  },
-];
+    )}
+  </>
+);
 
 export default function SocietyOverview() {
-  const query = useSocietyOverview();
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const chosen =
+    params.get("term") === "all"
+      ? "all"
+      : String(parseTerm(params.get("term")) ?? "current");
+  const query = useSocietyOverview(chosen);
+  const rows = query.data?.data ?? [];
+  const term = query.data?.meta.term ?? null;
+  const terms = query.data?.meta.terms ?? [];
+  const table = useListTable(rows, {
+    initialKey: "attention",
+    initialDirection: "desc",
+    sortValue,
+    matches,
+  });
+
+  const inTermQuery = term === null ? "" : `&term=${term}`;
+  const count = (
+    s: SocietyOverviewRow,
+    value: number | null,
+    what: string,
+    path: string,
+  ) => {
+    if (value === null) return "—";
+    if (value === 0) return <span className="tabular-nums">0</span>;
+    return (
+      <Figure
+        label={`${s.shortName}: ${value} ${what}`}
+        onOpen={async () => {
+          // someone in several units reads a list under the one it is about
+          await switchToUnit(s.id);
+          navigate(path);
+        }}
+      >
+        {value}
+      </Figure>
+    );
+  };
+
+  const columns: Column[] = [
+    {
+      key: "shortName",
+      header: "Society",
+      sortable: true,
+      render: (s: SocietyOverviewRow) => (
+        <span className="font-medium text-ink" title={s.name}>
+          {s.shortName}
+        </span>
+      ),
+    },
+    {
+      key: "eventsHeld",
+      header: short("Events held", "Held"),
+      sortable: true,
+      render: (s: SocietyOverviewRow) =>
+        count(
+          s,
+          s.eventsHeld,
+          "events held",
+          `/events?held=1&unit=${s.id}${inTermQuery}`,
+        ),
+    },
+    {
+      key: "reportsPending",
+      header: short("Reports pending", "Pending"),
+      sortable: true,
+      render: (s: SocietyOverviewRow) =>
+        count(
+          s,
+          s.reportsPending,
+          "reports pending",
+          `/reports?status=SUBMITTED&unit=${s.id}`,
+        ),
+    },
+    {
+      key: "overdueTasks",
+      header: short("Overdue tasks", "Overdue"),
+      sortable: true,
+      render: (s: SocietyOverviewRow) =>
+        count(
+          s,
+          s.overdueTasks,
+          "overdue tasks",
+          `/tasks?unit=${s.id}&overdue=1`,
+        ),
+    },
+    {
+      key: "spent",
+      header: short("Budget used", "Used"),
+      sortable: true,
+      render: (s: SocietyOverviewRow) => {
+        if (s.spent === null) return "—";
+        return (
+          <Figure
+            label={`${s.shortName}: budget used`}
+            onOpen={async () => {
+              // the finance page shows the unit picked in the sidebar
+              await showUnit(s.id);
+              navigate(`/finance?unit=${s.id}${inTermQuery}`);
+            }}
+          >
+            {used(s.spent, s.budget)}
+          </Figure>
+        );
+      },
+    },
+  ];
+
+  // a sum of the figures the reader may see; none of them, none shown
+  const sum = (
+    key: "eventsHeld" | "reportsPending" | "overdueTasks" | "budget" | "spent",
+  ) => {
+    const known = rows.map((r) => r[key]).filter((v) => v !== null);
+    return known.length
+      ? Math.round(known.reduce((a, b) => a + b, 0) * 100) / 100
+      : null;
+  };
+  const spent = sum("spent");
+  const totals =
+    rows.length > 1
+      ? {
+          shortName: "Total",
+          eventsHeld: <span className="tabular-nums">{sum("eventsHeld")}</span>,
+          reportsPending: (
+            <span className="tabular-nums">{sum("reportsPending") ?? "—"}</span>
+          ),
+          overdueTasks: (
+            <span className="tabular-nums">{sum("overdueTasks") ?? "—"}</span>
+          ),
+          spent: (
+            <span className="tabular-nums">
+              {spent === null ? "—" : used(spent, sum("budget"))}
+            </span>
+          ),
+        }
+      : undefined;
+
   return (
     <section className="flex flex-col gap-2" aria-labelledby="overview-title">
-      <h2 id="overview-title" className="text-section text-ink">
-        Societies
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="overview-title" className="text-section text-ink">
+          Societies
+        </h2>
+        <Select
+          aria-label="Term"
+          value={chosen === "current" ? String(term ?? "") : chosen}
+          onChange={(e) =>
+            setParams(
+              (current) => {
+                const next = new URLSearchParams(current);
+                next.set("term", e.target.value);
+                return next;
+              },
+              { replace: true },
+            )
+          }
+          className="w-36 h-8 text-body-sm"
+        >
+          {terms.map((year) => (
+            <option key={year} value={year}>
+              {termLabel(year)}
+            </option>
+          ))}
+          <option value="all">All time</option>
+        </Select>
+      </div>
       {showsLoadError(query) ? (
         <div className="border border-hairline rounded-md bg-surface p-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-body-sm text-red-600">
@@ -81,11 +257,22 @@ export default function SocietyOverview() {
           </Button>
         </div>
       ) : (
-        <DataTable
-          columns={columns}
-          data={query.data ?? []}
-          loading={query.isLoading}
-        />
+        <>
+          <DataTable
+            columns={columns}
+            data={table.data}
+            loading={query.isLoading}
+            sortKey={table.sortKey}
+            sortDirection={table.sortDirection}
+            onSort={table.handleSort}
+            footer={totals}
+            compact
+          />
+          <p className="text-caption text-ink-muted">
+            Events and money are for the term chosen. Pending reports and
+            overdue tasks are as of today.
+          </p>
+        </>
       )}
     </section>
   );
