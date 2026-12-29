@@ -5,6 +5,7 @@ const { isValidId } = require("../db/ids");
 const { startOfToday } = require("../utils/branchDay");
 const { logAudit } = require("./auditLogger");
 const { onEventCompleted } = require("./tasks/automation");
+const { lockUnit } = require("./tasks/shared");
 const { toInt, toDate } = require("../db/coerce");
 const { toApi } = require("../db/serialize");
 const { parseLimit } = require("../utils/pagination");
@@ -373,6 +374,8 @@ async function updateEvent(user, id, body, deliver) {
 async function completeEvent(user, id, deliver) {
   const event = await loadForWrite(user, id);
   const notifications = await prisma.$transaction(async (tx) => {
+    // Unit before event, the order list creation takes them in; the other way deadlocks.
+    await lockUnit(tx, event.societyId);
     await lockEvent(tx, event.id);
     const current = await tx.event.findUnique({ where: { id: event.id } });
     if (!current) throw eventNotFound();

@@ -5,7 +5,7 @@ import { Button, DatePicker, Input, Modal, Select } from "@/components/ui";
 import { queryKey, staleTimeFor } from "@/lib/queryClient";
 import { useScope } from "@/queries/useScope";
 import { taskService, type TaskMeta } from "@/services/tasks";
-import { localDay } from "./taskDates";
+import { branchDay } from "./taskDates";
 import { switchToUnit, unitName, useTaskAction } from "./taskUi";
 
 const offset = (days: number) =>
@@ -56,7 +56,7 @@ export default function TemplateModal({
       toast.error("Choose a date");
       return;
     }
-    if (date < localDay()) {
+    if (date < branchDay()) {
       toast.error("Choose today or a later date");
       return;
     }

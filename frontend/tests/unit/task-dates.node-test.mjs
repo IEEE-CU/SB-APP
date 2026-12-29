@@ -10,6 +10,7 @@ import {
   dueGroup,
   groupByDue,
   isOverdue,
+  branchDay,
   localDay,
   monthGrid,
 } from "../../src/pages/tasks/taskDates.ts";
@@ -38,7 +39,10 @@ test("adding days crosses months, years and leap days", () => {
 test("only an open task with a past day is overdue", () => {
   const today = "2026-05-10";
   assert.equal(isOverdue({ dueDate: "2026-05-09", status: open }, today), true);
-  assert.equal(isOverdue({ dueDate: "2026-05-10", status: open }, today), false);
+  assert.equal(
+    isOverdue({ dueDate: "2026-05-10", status: open }, today),
+    false,
+  );
   assert.equal(isOverdue({ dueDate: null, status: open }, today), false);
   for (const category of ["done", "cancelled"])
     assert.equal(
@@ -90,4 +94,9 @@ test("a month grid is whole weeks from Sunday and holds every day once", () => {
   }
   // February 2026 starts on a Sunday and has 28 days: exactly four weeks
   assert.equal(monthGrid(2026, 1).length, 4);
+});
+
+test("branchDay is the day in India, whatever the browser says", () => {
+  assert.equal(branchDay(new Date("2026-12-29T18:29:00Z")), "2026-12-29");
+  assert.equal(branchDay(new Date("2026-12-29T18:30:00Z")), "2026-12-30");
 });

@@ -76,13 +76,17 @@ export default function RepeatsSection({ societyId }: { societyId: string }) {
                 max={28}
                 aria-label={`Due day of ${s.title}`}
                 defaultValue={s.dueDay}
-                onBlur={(e) => {
-                  const day = dayOf(e.target.value);
+                onBlur={async (e) => {
+                  const input = e.target;
+                  const day = dayOf(input.value);
                   if (day === null) {
-                    e.target.value = String(s.dueDay);
+                    input.value = String(s.dueDay);
                     toast.error("Choose a day from 1 to 28");
-                  } else if (day !== s.dueDay)
-                    void change(s.id, { dueDay: day });
+                  } else if (
+                    day !== s.dueDay &&
+                    !(await change(s.id, { dueDay: day }))
+                  )
+                    input.value = String(s.dueDay);
                 }}
               />
             </span>

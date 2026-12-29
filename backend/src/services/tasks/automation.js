@@ -360,8 +360,12 @@ async function updateSchedule(user, scheduleId, body, io, now = new Date()) {
 /** The repeat goes; the tasks it already created stay. */
 async function removeSchedule(user, scheduleId) {
   const ctx = await contextFor(user);
-  await managed(ctx, scheduleId);
-  await prisma.taskSchedule.deleteMany({ where: { id: scheduleId } });
+  const { societyId } = await managed(ctx, scheduleId);
+  // Under the unit's lock, so a run in progress cannot add a task after this returns.
+  await prisma.$transaction(async (tx) => {
+    await shared.lockUnit(tx, societyId);
+    await tx.taskSchedule.deleteMany({ where: { id: scheduleId } });
+  });
 }
 
 /** server.js runs this every hour. Returns how many schedules failed. */

@@ -93,7 +93,8 @@ test("marking an event completed creates the report task", async ({ page }) => {
   const res = await api("POST", "/events", lead.token, {
     title,
     societyId: unitA(),
-    date: day(),
+    // Past in every time zone; the server checks against the branch's day.
+    date: day(-2),
     time: "10:00",
     description: "d",
     eventType: "Workshop",

@@ -16,7 +16,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { useAuthStore } from "@/store/authStore";
 import { useBreadcrumbLabel } from "@/store/breadcrumbStore";
 import { slugify } from "@/utils/slug";
-import { localDay } from "@/pages/tasks/taskDates";
+import { branchDay } from "@/pages/tasks/taskDates";
 import {
   extractServerError,
   extractSocietyId,
@@ -76,7 +76,7 @@ export default function EventDetailPage() {
   const canComplete =
     !!event &&
     !["COMPLETED", "CANCELLED", "ARCHIVED"].includes(state) &&
-    String(event.date).slice(0, 10) <= localDay();
+    String(event.date).slice(0, 10) <= branchDay();
   const remove = useWrite(
     "events",
     (id: string) => eventService.deleteEvent(id),
@@ -173,7 +173,7 @@ export default function EventDetailPage() {
                 )}
               </Button>
               {canComplete && (
-                <PermissionGate module="events" action="write">
+                <PermissionGate module="events" action="edit">
                   <Button
                     variant="secondary"
                     size="sm"

@@ -19,6 +19,10 @@ export function localDay(date: Date = new Date()): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+/** Today by the branch's clock, which is what the server checks dates against. */
+export const branchDay = (date: Date = new Date()): string =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(date);
+
 export function addDays(day: string, count: number): string {
   const [y, m, d] = day.split("-").map(Number);
   return localDay(new Date(y!, m! - 1, d! + count));
