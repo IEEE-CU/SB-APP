@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { ArrowLeft, Lock, NotebookPen, Plus } from "lucide-react";
 import toast from "react-hot-toast";
 import { NoteEditor, type NoteSave } from "@/components/canvas/NoteEditor";
@@ -65,6 +66,17 @@ export default function NotesPage() {
     if (dirty) return setLeavingTo({ id });
     setOpenId(id);
   };
+
+  // a link to one note (from search) opens it, asking first if a draft is open
+  const [params, setParams] = useSearchParams();
+  const wanted = params.get("note");
+  const found = !!wanted && notes.some((n) => n.id === wanted);
+  useEffect(() => {
+    if (!found) return;
+    open(wanted);
+    setParams({}, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [found, wanted]);
 
   const onSave = async (input: NoteSave) => {
     try {

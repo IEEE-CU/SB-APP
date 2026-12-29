@@ -3,7 +3,7 @@ import { ChevronUp, ChevronDown } from "lucide-react";
 
 export interface Column {
   key: string;
-  header: string;
+  header: ReactNode;
   render?: (item: any) => ReactNode;
   sortable?: boolean;
   hideOnMobile?: boolean;

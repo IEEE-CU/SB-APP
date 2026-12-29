@@ -12,6 +12,7 @@ const { prisma } = require("../config/prisma");
 const { isValidId } = require("../db/ids");
 const { ValidationError } = require("../db/validation");
 const { invalidId, notFound } = require("../utils/http");
+const { noteVisibility } = require("../services/notes");
 
 // AUD-032: Note.isPublic controls who may READ a note; it never widens what a caller may
 // edit or delete (community_hub permissions and society scope still apply).
@@ -23,11 +24,6 @@ const { invalidId, notFound } = require("../utils/http");
 // (isPublic is NOT NULL in Postgres, so the old "missing or null" legacy states cannot exist.)
 const isAdmin = (user) => Boolean(user.isSuperAdmin);
 const isAuthor = (user, note) => note.authorId === user.id;
-
-function visibilityFilter(user) {
-  if (isAdmin(user)) return {};
-  return { OR: [{ isPublic: true }, { authorId: user.id }] };
-}
 
 const AUTHOR = { select: { id: true, name: true, email: true } };
 
@@ -68,7 +64,7 @@ const findVisible = (req, withAuthor) => {
     where: {
       AND: [
         { id: noteId.toLowerCase(), societyId: societyId.toLowerCase() },
-        visibilityFilter(req.user),
+        noteVisibility(req.user),
       ],
     },
     ...(withAuthor ? { include: { author: AUTHOR } } : {}),
@@ -90,7 +86,7 @@ router.get(
       const { channelId } = req.query;
       const and = [
         { societyId: societyId.toLowerCase() },
-        visibilityFilter(req.user),
+        noteVisibility(req.user),
       ];
       if (channelId) {
         if (typeof channelId !== "string" || !isValidId(channelId))

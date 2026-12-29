@@ -48,6 +48,7 @@ router.use("/reports", projectReportRoutes);
 router.use("/calendar", calendarRoutes);
 router.use("/announcements", announcementRoutes);
 router.use("/dashboard", dashboardRoutes);
+router.use("/search", require("./search"));
 router.use("/institution", institutionRoutes);
 // AUD-001: the storage router (upload/list/download/delete) has no
 // authentication or authorization, so it is deliberately NOT mounted. Do not

@@ -18,6 +18,7 @@ import {
 } from "@/components/ui";
 import type { BadgeVariant } from "@/components/ui/Badge";
 import type { Column } from "@/components/ui/DataTable";
+import SocietyOverview from "@/components/dashboard/SocietyOverview";
 import { usePermissions } from "@/hooks/usePermissions";
 import {
   useEventList,
@@ -397,6 +398,8 @@ export default function DashboardPage() {
           )}
         </section>
       </div>
+
+      <SocietyOverview />
 
       {/* Recent projects */}
       <section className="flex flex-col gap-2">
