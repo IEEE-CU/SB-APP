@@ -205,3 +205,22 @@ test("signing out forgets the recent items", async ({ page }) => {
   await expect(page).toHaveURL(/\/login/);
   expect(await kept()).toHaveLength(0);
 });
+
+test("an expired session forgets the recent items", async ({ page }) => {
+  await signIn(page, USERS.chairA.email, TEST_PASSWORD);
+  await searchFor(page, WORD);
+  await results(page)
+    .getByRole("option", { name: /Alpha event/ })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/\/events\//);
+  const kept = () =>
+    page.evaluate(() =>
+      Object.keys(localStorage).filter((k) => k.startsWith("recent-search:")),
+    );
+  expect(await kept()).toHaveLength(1);
+  await page.context().clearCookies();
+  await page.reload();
+  await expect(page).toHaveURL(/\/login/);
+  expect(await kept()).toHaveLength(0);
+});

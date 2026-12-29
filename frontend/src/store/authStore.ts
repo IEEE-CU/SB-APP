@@ -58,6 +58,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   login: async (email, password) => {
     useSocietyStore.getState().reset();
     clearQueryCache();
+    // whatever an earlier session left in this browser
+    clearRecent();
     const res = await authService.login(email, password);
     // The server has set the httpOnly session cookie; the JWT in the body is not kept.
     const { user } = res.data.data;

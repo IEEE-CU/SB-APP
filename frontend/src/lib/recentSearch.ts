@@ -1,6 +1,6 @@
 /*
  * What was last opened from the search, kept in this browser. Titles can be
- * sensitive: it is kept per account and removed at sign-out.
+ * sensitive: it is kept per account and removed when the session ends, and at the next sign-in.
  */
 const PREFIX = "recent-search:";
 const KEEP = 5;
