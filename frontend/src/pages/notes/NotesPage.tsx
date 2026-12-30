@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ArrowLeft, Lock, NotebookPen, Plus } from "lucide-react";
+import { useUnsaved } from "@/lib/unsaved";
 import toast from "react-hot-toast";
 import { NoteEditor, type NoteSave } from "@/components/canvas/NoteEditor";
 import {
@@ -37,6 +38,7 @@ export default function NotesPage() {
   const notes = data ?? [];
   const [openId, setOpenId] = useState<string | "new" | null>(null);
   const [dirty, setDirty] = useState(false);
+  useUnsaved(dirty);
   const [leavingTo, setLeavingTo] = useState<{ id: typeof openId } | null>(
     null,
   );
@@ -72,11 +74,12 @@ export default function NotesPage() {
   const wanted = params.get("note");
   const found = !!wanted && notes.some((n) => n.id === wanted);
   useEffect(() => {
-    if (!found) return;
+    // a save in flight blocks opening: keep the link until it is done
+    if (!found || save.isPending) return;
     open(wanted);
     setParams({}, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [found, wanted]);
+  }, [found, wanted, save.isPending]);
 
   const onSave = async (input: NoteSave) => {
     try {

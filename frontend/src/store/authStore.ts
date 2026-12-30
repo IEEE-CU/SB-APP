@@ -28,9 +28,10 @@ interface AuthState {
   clearLocalSession: () => void;
   /** After a password change the server issued a new session cookie: renew the marker. */
   renewSession: () => void;
-  fetchPermissions: () => Promise<void>;
+  /** False when they could not be read and the earlier ones are still in place. */
+  fetchPermissions: () => Promise<boolean>;
   /** Internal: the actual request. Call fetchPermissions instead. */
-  _loadPermissions: () => Promise<void>;
+  _loadPermissions: () => Promise<boolean>;
   getAccessLevel: (module: string) => AccessLevel;
   updateUserProfile: (data: Partial<User>) => void;
 }
@@ -132,7 +133,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       );
       const res = { data: body };
       // A different user logged in (or the user logged out) while this was pending: drop it.
-      if (get().token !== startedWith) return;
+      if (get().token !== startedWith) return false;
       const {
         permissions: perms = [],
         role = "",
@@ -142,11 +143,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       localStorage.setItem("userRole", role);
       localStorage.setItem("userScope", JSON.stringify(scope));
       set({ permissions: perms, userRole: role, userScope: scope });
+      return true;
     } catch (error: any) {
       if (error?.response?.status === 401) {
         get().clearLocalSession();
       }
       // Keep existing permissions if fetch fails (e.g. offline) unless unauthenticated
+      return false;
     }
   },
 

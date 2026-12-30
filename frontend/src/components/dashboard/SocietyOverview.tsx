@@ -1,3 +1,5 @@
+import toast from "react-hot-toast";
+import { extractServerError } from "@/lib/format";
 import { type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { AlertCircle } from "lucide-react";
@@ -170,10 +172,24 @@ export default function SocietyOverview() {
         if (s.spent === null) return "—";
         return (
           <Figure
-            label={`${s.shortName}: budget used`}
+            // the label replaces what is inside, so it says the figures too
+            label={[
+              `${s.shortName}: budget used ${rupees(s.spent)}`,
+              s.budget === null
+                ? ""
+                : s.budget > 0
+                  ? ` of ${rupees(s.budget)}`
+                  : ", no budget set",
+            ].join("")}
             onOpen={async () => {
               // the finance page shows the unit picked in the sidebar
-              await showUnit(s.id);
+              try {
+                await showUnit(s.id);
+              } catch (err) {
+                return void toast.error(
+                  extractServerError(err, "Could not switch unit"),
+                );
+              }
               navigate(`/finance?unit=${s.id}${inTermQuery}`);
             }}
           >

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { Search } from "lucide-react";
 import toast from "react-hot-toast";
-import { Modal } from "@/components/ui";
+import { Button, Modal } from "@/components/ui";
 import { usePermissions } from "@/hooks/usePermissions";
 import { extractServerError } from "@/lib/format";
 import {
@@ -12,10 +12,12 @@ import {
   type Target,
 } from "@/lib/recentSearch";
 import { showUnit } from "@/lib/showUnit";
+import { hasUnsaved } from "@/lib/unsaved";
 import { MIN_SEARCH, useSearch } from "@/queries/search";
 import { conversationsService } from "@/services/conversations";
 import type { SearchKind, SearchResults } from "@/services/search";
 import { useAuthStore } from "@/store/authStore";
+import { useSocietyStore } from "@/store/societyStore";
 
 interface Item extends Omit<Recent, "target"> {
   group: string;
@@ -173,16 +175,31 @@ export default function SearchDialog({ onClose }: { onClose: () => void }) {
       ?.scrollIntoView({ block: "nearest" });
   }, [selected]);
 
-  const choose = async (item: Item) => {
+  // the result waiting for a yes, because opening it throws unsaved work away
+  const [asking, setAsking] = useState<Item | null>(null);
+  useEffect(() => setAsking(null), [text]);
+
+  const choose = async (item: Item, discard = false) => {
     if (item.more) return show(item.more.type, item.more.limit);
     const { key, title, detail, target } = item;
     if (!target) return;
+    const { activeSocietyId } = useSocietyStore.getState();
+    // another note of the same unit is asked about by the notes page itself
+    const staysWithEditor =
+      target.path?.startsWith("/notes") &&
+      (!target.unit || target.unit === activeSocietyId);
+    if (!discard && !staysWithEditor && hasUnsaved()) return setAsking(item);
+    // nothing is opened or remembered for a session that has ended meanwhile
+    const session = useAuthStore.getState().token;
+    const ended = () => useAuthStore.getState().token !== session;
     try {
       if (target.unit) await showUnit(target.unit);
+      if (ended()) return;
       if (target.person) {
         const res = await conversationsService.createConversation([
           target.person,
         ]);
+        if (ended()) return;
         navigate(`/community?conversation=${res.data.data.id}`);
       } else navigate(target.path!);
       addRecent(userId, { key, title, detail, target });
@@ -269,6 +286,30 @@ export default function SearchDialog({ onClose }: { onClose: () => void }) {
         ))}
       </div>
 
+      {asking && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-2 mb-1 p-2 rounded-md border border-hairline text-body-sm"
+        >
+          <span className="text-ink">
+            Opening this discards your unsaved changes.
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => void choose(asking, true)}
+          >
+            Discard and open
+          </Button>
+          <button
+            type="button"
+            className="text-primary hover:underline"
+            onClick={onClose}
+          >
+            Keep editing
+          </button>
+        </div>
+      )}
       {message && (
         <p role="status" className="px-1 py-2 text-body-sm text-ink-muted">
           {message}

@@ -4,9 +4,11 @@ import { useSocietyStore } from "@/store/societyStore";
 import Header from "./Header";
 import Sidebar from "./Sidebar";
 import { usePresence } from "@/hooks/usePresence";
+import { useDropOtherUnitFilters } from "@/hooks/useOnUnitChange";
 
 export default function Layout() {
   usePresence();
+  useDropOtherUnitFilters();
   const location = useLocation();
   const loadingPage = useNavigation().state === "loading";
   const activeSocietyId = useSocietyStore((s) => s.activeSocietyId);

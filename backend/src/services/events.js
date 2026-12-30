@@ -176,11 +176,13 @@ async function listEvents(user, query) {
   // the events that took place, optionally in one term: what the dashboard counts
   if (query.held === "true") where.status = { in: ["COMPLETED", "ARCHIVED"] };
   const term = parseTerm(query.term);
-  if (term !== null) where.date = termRange(term);
+  // beside a date range, not instead of it
+  if (term !== null) where.AND = [{ date: termRange(term) }];
 
   const upcoming = query.upcoming === "true";
   if (upcoming) {
     where.AND = [
+      ...(where.AND ?? []),
       { date: { gte: startOfToday() } },
       { status: { notIn: ["CANCELLED", "COMPLETED", "ARCHIVED"] } },
     ];

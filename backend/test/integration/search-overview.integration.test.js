@@ -496,6 +496,48 @@ describe("dashboard terms, overdue tasks and the lists behind the figures", () =
     assert.deepEqual(titles(term.events ?? term), ["qterm old event"]);
   });
 
+  test("a term narrows a date range and upcoming, not replaces them", async () => {
+    const q = `/events?societyId=${A}&term=2018`;
+    const inside = await get("chairA", `${q}&startDate=2019-01-01`);
+    assert.deepEqual(titles(inside.events ?? inside), ["qterm old event"]);
+    for (const extra of ["startDate=2019-06-01", "upcoming=true"]) {
+      const none = await get("chairA", `${q}&${extra}`);
+      assert.deepEqual(titles(none.events ?? none), [], extra);
+    }
+  });
+
+  test("a term budget written with a short end year counts", async () => {
+    await withDatabase(target, (prisma) =>
+      prisma.societyTerm.create({
+        data: {
+          societyId: B,
+          academicYear: "2018-19",
+          allocatedBudget: "66",
+        },
+      }),
+    );
+    const rows = await get("admin", "/dashboard/societies?term=2018");
+    assert.equal(rows.find((r) => r.id === B).budget, 66);
+  });
+
+  test("rich text is found by the characters that were typed", async () => {
+    await withDatabase(target, (prisma) =>
+      prisma.note.create({
+        data: {
+          societyId: A,
+          authorId: users.chairA.id,
+          title: "qamp note",
+          content: "<p>qlab R&amp;D &lt;draft&gt;</p>",
+          isPublic: true,
+        },
+      }),
+    );
+    for (const q of ["qlab R&D", "D <draft>"]) {
+      const found = await find("chairA", q);
+      assert.ok(JSON.stringify(found).includes("qamp note"), q);
+    }
+  });
+
   test("the reports behind the figure are the ones counted", async () => {
     const { of } = await overview("chairA");
     const res = await get("chairA", "/reports?status=SUBMITTED&limit=100");

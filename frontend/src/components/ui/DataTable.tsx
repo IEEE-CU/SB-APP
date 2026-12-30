@@ -28,6 +28,29 @@ interface DataTableProps {
   compact?: boolean;
 }
 
+/** A sortable column's heading is a button, so a keyboard can reach it. */
+function SortControl({
+  onSort,
+  className,
+  children,
+}: {
+  onSort?: () => void;
+  className: string;
+  children: ReactNode;
+}) {
+  return onSort ? (
+    <button
+      type="button"
+      onClick={onSort}
+      className={`${className} cursor-pointer hover:text-ink`}
+    >
+      {children}
+    </button>
+  ) : (
+    <div className={className}>{children}</div>
+  );
+}
+
 export default function DataTable({
   columns,
   data,
@@ -74,14 +97,19 @@ export default function DataTable({
               {columns.map((col) => (
                 <th
                   key={col.key}
-                  className={`${sides} py-2 text-caption font-medium text-ink-muted whitespace-nowrap select-none ${
-                    col.sortable ? "cursor-pointer hover:text-ink" : ""
-                  } ${col.hideOnMobile ? "hidden sm:table-cell" : ""}`}
-                  onClick={() => {
-                    if (col.sortable && onSort) onSort(col.key);
-                  }}
+                  className={`${sides} py-2 text-caption font-medium text-ink-muted whitespace-nowrap select-none ${col.hideOnMobile ? "hidden sm:table-cell" : ""}`}
+                  aria-sort={
+                    col.sortable && sortKey === col.key
+                      ? sortDirection === "asc"
+                        ? "ascending"
+                        : "descending"
+                      : undefined
+                  }
                 >
-                  <div
+                  <SortControl
+                    onSort={
+                      col.sortable && onSort ? () => onSort(col.key) : undefined
+                    }
                     className={`flex items-center ${compact ? "gap-0.5 sm:gap-1.5" : "gap-1.5"}`}
                   >
                     <span>{col.header}</span>
@@ -114,7 +142,7 @@ export default function DataTable({
                         )}
                       </span>
                     )}
-                  </div>
+                  </SortControl>
                 </th>
               ))}
             </tr>

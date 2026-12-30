@@ -5,7 +5,6 @@ import { usePrefetchDetail } from "@/queries/useSeed";
 import { listView } from "@/queries/listView";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import FilterNote from "@/components/ui/FilterNote";
-import { useOnUnitChange } from "@/hooks/useOnUnitChange";
 import { useSocietyStore } from "@/store/societyStore";
 import { FileText, Plus, Sparkles } from "lucide-react";
 import {
@@ -53,11 +52,11 @@ const matches = (r: Report, q: string) =>
 export default function ReportListPage() {
   const [selectedType, setSelectedType] = useState<string>("all");
 
-  const { page, limit, goToPage } = usePagination();
   const navigate = useNavigate();
 
   // set by the dashboard's figures
   const [params, setParams] = useSearchParams();
+  const { page, limit, goToPage } = usePagination(1, 20, params.toString());
   const status = params.get("status") === "SUBMITTED" ? "SUBMITTED" : "";
   const unit = params.get("unit");
   const societies = useSocietyStore((s) => s.societies);
@@ -70,7 +69,6 @@ export default function ReportListPage() {
     goToPage(1);
     setParams({});
   };
-  useOnUnitChange(() => (status || unit) && showAll());
 
   const listQuery = useReportList(page, limit, { filters });
   const warm = usePrefetchDetail("reports", (id, signal) =>

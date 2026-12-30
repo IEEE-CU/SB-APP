@@ -54,11 +54,23 @@ function excerpt(term, ...values) {
   return "";
 }
 
+/** The text as the sanitizer stores it inside rich text. */
+const encoded = (text) =>
+  text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+
 /** `term` anywhere in any of `fields`, ignoring case. LIKE wildcards are matched literally. */
 const matching = (term, fields) => {
-  const contains = term.replace(/[\\%_]/g, "\\$&");
+  const forms = [...new Set([term, encoded(term)])].map((form) =>
+    form.replace(/[\\%_]/g, "\\$&"),
+  );
   return {
-    OR: fields.map((f) => ({ [f]: { contains, mode: "insensitive" } })),
+    OR: fields.flatMap((f) =>
+      forms.map((contains) => ({ [f]: { contains, mode: "insensitive" } })),
+    ),
   };
 };
 

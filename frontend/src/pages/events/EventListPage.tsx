@@ -4,7 +4,6 @@ import { usePrefetchDetail } from "@/queries/useSeed";
 import { listView } from "@/queries/listView";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import FilterNote from "@/components/ui/FilterNote";
-import { useOnUnitChange } from "@/hooks/useOnUnitChange";
 import { parseTerm, termLabel } from "@/lib/term";
 import { useSocietyStore } from "@/store/societyStore";
 import { Calendar, Plus } from "lucide-react";
@@ -39,11 +38,11 @@ const matches = (e: Event, q: string) =>
   (e.eventType || e.type || "").toLowerCase().includes(q);
 
 export default function EventListPage() {
-  const { page, limit, goToPage } = usePagination();
   const navigate = useNavigate();
 
   // set by the dashboard's figures
   const [params, setParams] = useSearchParams();
+  const { page, limit, goToPage } = usePagination(1, 20, params.toString());
   const held = params.get("held") === "1";
   const term = parseTerm(params.get("term"));
   const unit = params.get("unit");
@@ -59,7 +58,6 @@ export default function EventListPage() {
     goToPage(1);
     setParams({});
   };
-  useOnUnitChange(() => narrowed && showAll());
 
   const listQuery = useEventList(page, limit, { filters });
   const warm = usePrefetchDetail("events", (id, signal) =>

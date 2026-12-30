@@ -106,8 +106,15 @@ async function societyOverview(user, query = {}) {
       : prisma.societyTerm.findMany({
           where: {
             societyId: { in: ids.filter(seesFinance) },
-            academicYear: `${term}-${term + 1}`,
+            // written "2026-2027" or "2026-27"; the full form wins if both exist
+            academicYear: {
+              in: [
+                `${term}-${term + 1}`,
+                `${term}-${String((term + 1) % 100).padStart(2, "0")}`,
+              ],
+            },
           },
+          orderBy: { academicYear: "asc" },
           select: { societyId: true, allocatedBudget: true },
         }),
     termList(ids),

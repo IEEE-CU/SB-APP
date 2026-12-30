@@ -34,6 +34,18 @@ test.beforeAll(async () => {
         },
       });
     }
+    for (let i = 1; i <= 7; i++)
+      await prisma.event.create({
+        data: {
+          societyId: societies.A.id,
+          title: `zzmany ${i}`,
+          date: new Date(`2025-02-0${i}`),
+          eventType: "Workshop",
+          status: "DRAFT",
+          participants: 1,
+          description: "x",
+        },
+      });
     await prisma.note.create({
       data: {
         societyId: societies.A.id,
@@ -129,18 +141,6 @@ test("projects, messages, matched text, see all, filters and recent items", asyn
         plainText: "the zzpanel order arrived",
       },
     });
-    for (let i = 1; i <= 7; i++)
-      await prisma.event.create({
-        data: {
-          societyId: societies.A.id,
-          title: `zzmany ${i}`,
-          date: new Date(`2025-02-0${i}`),
-          eventType: "Workshop",
-          status: "DRAFT",
-          participants: 1,
-          description: "x",
-        },
-      });
   });
   await signIn(page, USERS.chairA.email, TEST_PASSWORD);
   const options = results(page).getByRole("option");
@@ -223,4 +223,71 @@ test("an expired session forgets the recent items", async ({ page }) => {
   await page.reload();
   await expect(page).toHaveURL(/\/login/);
   expect(await kept()).toHaveLength(0);
+});
+
+test("a search result does not silently discard a note being written", async ({
+  page,
+}) => {
+  // with a unit picked, search still finds other units' reports for an administrator
+  await withDatabase(target, (prisma: any) =>
+    prisma.projectReport.create({
+      data: {
+        societyId: societies.B.id,
+        title: "qelsewhere report",
+        description: "x",
+        status: "DRAFT",
+      },
+    }),
+  );
+  await signIn(page, USERS.admin.email, TEST_PASSWORD);
+  const options = results(page).getByRole("option");
+  await searchFor(page, `${WORD} minutes`);
+  await options.first().click();
+  const title = page.getByLabel(/title/i);
+  await expect(title).toHaveValue(`${WORD} minutes`);
+  await title.fill("half written");
+
+  await searchFor(page, "qelsewhere");
+  await options.first().click();
+  await page.getByRole("button", { name: "Keep editing" }).click();
+  await expect(title).toHaveValue("half written");
+
+  await searchFor(page, "qelsewhere");
+  await options.first().click();
+  await page.getByRole("button", { name: "Discard and open" }).click();
+  await expect(page).toHaveURL(/\/reports\//);
+});
+
+test("another unit drops the list's filter; sorting and the dialog work by keyboard", async ({
+  page,
+}) => {
+  await signIn(page, USERS.admin.email, TEST_PASSWORD);
+  await page.getByLabel("Term").selectOption("2025");
+  await page
+    .getByRole("button", { name: /events held/ })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/\/events\?held=1&unit=.*term=2025/);
+  await page.getByTitle("All units").click();
+  await page
+    .getByRole("button", { name: new RegExp(societies.B.name) })
+    .click();
+  await expect(page).toHaveURL(/\/events$/);
+
+  const sort = page.getByRole("button", { name: "Title", exact: true });
+  await sort.focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("columnheader", { name: "Title" }),
+  ).toHaveAttribute("aria-sort", /ending/);
+
+  const opener = page.getByRole("button", { name: "Search", exact: true });
+  await opener.click();
+  const dialog = page.getByRole("dialog");
+  for (const key of ["Shift+Tab", "Tab", "Tab", "Tab", "Tab", "Tab", "Tab"]) {
+    await page.keyboard.press(key);
+    await expect(dialog.locator(":focus")).toHaveCount(1);
+  }
+  await page.keyboard.press("Escape");
+  await expect(opener).toBeFocused();
 });
