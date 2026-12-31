@@ -43,6 +43,7 @@ export const RELATED: Record<string, string[]> = {
   projects: ["calendar", "reports"],
   tasks: ["calendar", "overview"],
   announcements: ["calendar"],
+  handover: ["societies", "appointments", "tasks", "calendar", "overview"],
   reports: ["overview"],
   calendar: [],
   channels: ["channel-messages"],

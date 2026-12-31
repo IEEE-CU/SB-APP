@@ -32,6 +32,7 @@ import type { Column } from "@/components/ui/DataTable";
 import { DetailPageLayout } from "@/components/layout/PageLayouts";
 import PermissionGate from "@/components/PermissionGate";
 import RosterPanel from "@/components/societies/RosterPanel";
+import HandoverPanel from "@/components/societies/HandoverPanel";
 import { useAuthStore } from "@/store/authStore";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useBreadcrumbLabel } from "@/store/breadcrumbStore";
@@ -54,7 +55,13 @@ import type {
 } from "@/types/models";
 
 type TabKey =
-  "overview" | "events" | "projects" | "reports" | "bearings" | "members";
+  | "overview"
+  | "events"
+  | "projects"
+  | "reports"
+  | "bearings"
+  | "members"
+  | "handover";
 
 function matchesSociety(
   itemSocietyId: PopulatedSocietyRef | undefined,
@@ -73,7 +80,7 @@ function matchesSociety(
 export default function SocietyDetailPage() {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
-  const { isSuperAdmin, hasAccess } = usePermissions();
+  const { isSuperAdmin, hasAccess, userRole } = usePermissions();
   const ownSocietyId = useAuthStore((s) => s.userScope?.societyId);
 
   const [activeTab, setActiveTab] = useState<TabKey>("overview");
@@ -303,6 +310,14 @@ export default function SocietyDetailPage() {
   const isOwn = isSuperAdmin || (!!society && ownSocietyId === society.id);
   const canManage = (action: string) => isOwn && hasAccess("members", action);
 
+  // the server lets the same two people do it; a retired society has nothing to hand over
+  const canHandOver =
+    !!society &&
+    society.isActive !== false &&
+    (isSuperAdmin ||
+      (userRole.toLowerCase() === "society_faculty_advisor" &&
+        ownSocietyId === society.id));
+
   const tabs: { key: TabKey; label: string }[] = [
     { key: "overview", label: "Overview" },
     {
@@ -322,6 +337,7 @@ export default function SocietyDetailPage() {
       label: `Office bearers (${society?.officeBearers?.length ?? 0})`,
     },
     ...(isOwn ? [{ key: "members" as const, label: "Members" }] : []),
+    ...(canHandOver ? [{ key: "handover" as const, label: "Handover" }] : []),
   ];
 
   return (
@@ -569,6 +585,10 @@ export default function SocietyDetailPage() {
                 canEdit={canManage("edit")}
                 canDelete={canManage("delete")}
               />
+            )}
+
+            {activeTab === "handover" && canHandOver && (
+              <HandoverPanel key={society.id} societyId={society.id} />
             )}
 
             {activeTab === "members" && (

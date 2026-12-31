@@ -661,6 +661,18 @@ async function updateTermHandover(user, societyId, termId, body) {
   });
   if (!existing) throw new ServiceError(404, "Term not found");
 
+  const flags = [reportsSubmitted, balanceReconciled, assetsTransferred];
+  if (flags.some((f) => f !== undefined && typeof f !== "boolean")) {
+    throw new ServiceError(400, "Checklist items must be true or false");
+  }
+  if (notes !== undefined && typeof notes !== "string") {
+    throw new ServiceError(400, "Notes must be text");
+  }
+  const STATUSES = ["OPEN", "TERM_CLOSING", "ARCHIVED_TERM"];
+  if (status !== undefined && !STATUSES.includes(status)) {
+    throw new ServiceError(400, "Invalid term status");
+  }
+
   const data = {};
   if (reportsSubmitted !== undefined) data.reportsSubmitted = reportsSubmitted;
   if (balanceReconciled !== undefined) {

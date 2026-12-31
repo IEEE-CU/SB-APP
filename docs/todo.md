@@ -140,7 +140,6 @@ Audited again after the screens for polls, notes, roadmap, presence, import, whi
 | `controllers/emailController.js`, `controllers/pdfController.js`  | Placeholder stubs (see above).                                                                                               |
 | `PATCH /societies/:id/logo` and `/signature`, `/institution/logo` | Nothing in the UI or in a PDF shows these images yet.                                                                        |
 | `/community/messages`, `/dashboard/society/:societyId`            | Older endpoints replaced by channels and `/dashboard`. Candidates for removal.                                               |
-| Society terms and handover checklist (`/societies/:id/terms`)     | The API and client functions exist; no screen uses them.                                                                     |
 | `POST /roles`, `POST /permissions`                                | New positions and permissions come from the seed; no screen creates them.                                                    |
 
 ### Removed and not restored
