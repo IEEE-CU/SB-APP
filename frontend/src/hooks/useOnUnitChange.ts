@@ -11,11 +11,14 @@ const FILTERS = ["unit", "list", "held", "term", "status", "overdue"];
  */
 export function useDropOtherUnitFilters() {
   const unit = useSocietyStore((s) => s.activeSocietyId);
+  const loaded = useSocietyStore((s) => s.societies.length > 0);
   const [params, setParams] = useSearchParams();
-  const last = useRef(unit);
+  const last = useRef({ unit, loaded });
   useEffect(() => {
-    if (last.current === unit) return;
-    last.current = unit;
+    const before = last.current;
+    last.current = { unit, loaded };
+    // the units arriving, or failing to, is not somebody picking another one
+    if (!before.loaded || !loaded || before.unit === unit) return;
     const asked = params.get("unit");
     if (!asked || asked === "all" || asked === unit) return;
     const next = new URLSearchParams(params);

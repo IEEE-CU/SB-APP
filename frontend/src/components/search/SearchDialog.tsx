@@ -179,6 +179,10 @@ export default function SearchDialog({ onClose }: { onClose: () => void }) {
   const [asking, setAsking] = useState<Item | null>(null);
   useEffect(() => setAsking(null), [text]);
 
+  // a later pick, or closing the box, calls off one that is still being opened
+  const picks = useRef(0);
+  useEffect(() => () => void picks.current++, []);
+
   const choose = async (item: Item, discard = false) => {
     if (item.more) return show(item.more.type, item.more.limit);
     const { key, title, detail, target } = item;
@@ -191,7 +195,9 @@ export default function SearchDialog({ onClose }: { onClose: () => void }) {
     if (!discard && !staysWithEditor && hasUnsaved()) return setAsking(item);
     // nothing is opened or remembered for a session that has ended meanwhile
     const session = useAuthStore.getState().token;
-    const ended = () => useAuthStore.getState().token !== session;
+    const pick = ++picks.current;
+    const ended = () =>
+      picks.current !== pick || useAuthStore.getState().token !== session;
     try {
       if (target.unit) await showUnit(target.unit);
       if (ended()) return;
@@ -205,7 +211,7 @@ export default function SearchDialog({ onClose }: { onClose: () => void }) {
       addRecent(userId, { key, title, detail, target });
       onClose();
     } catch (err) {
-      toast.error(extractServerError(err, "Could not open that"));
+      if (!ended()) toast.error(extractServerError(err, "Could not open that"));
     }
   };
 

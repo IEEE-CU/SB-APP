@@ -291,3 +291,90 @@ test("another unit drops the list's filter; sorting and the dialog work by keybo
   await page.keyboard.press("Escape");
   await expect(opener).toBeFocused();
 });
+
+test("a chat still being opened is dropped when search closes", async ({
+  page,
+}) => {
+  await signIn(page, USERS.chairA.email, TEST_PASSWORD);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/v1/conversations", async (route) => {
+    if (route.request().method() === "POST") await held;
+    await route.continue();
+  });
+  await searchFor(page, "Integration Member A");
+  const sent = page.waitForRequest(
+    (r) => r.method() === "POST" && r.url().endsWith("/conversations"),
+  );
+  await results(page)
+    .getByRole("option", { name: /Send a message/ })
+    .click();
+  await sent;
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const answered = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" && r.url().endsWith("/conversations"),
+  );
+  release();
+  await (await answered).finished();
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(/\/dashboard/);
+});
+
+test("the unit loading for the first time keeps the address's filters", async ({
+  page,
+}) => {
+  await signIn(page, USERS.chairA.email, TEST_PASSWORD);
+  await page.addInitScript(() => localStorage.removeItem("activeSocietyId"));
+  const address = `/events?unit=${societies.B.id}&term=2025`;
+  await page.goto(address);
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem("activeSocietyId")))
+    .toBe(societies.A.id);
+  await page.waitForTimeout(500);
+  expect(page.url()).toContain(address);
+});
+
+test("a failed unit switch leaves a later pick and a cleared session alone", async ({
+  page,
+}) => {
+  await signIn(page, USERS.chairA.email, TEST_PASSWORD);
+  // the app's own modules, as the dev server serves them
+  const ended = await page.evaluate(async () => {
+    const load = (path: string) => import(/* @vite-ignore */ path);
+    const { showUnit } = await load("/src/lib/showUnit.ts");
+    const { useAuthStore } = await load("/src/store/authStore.ts");
+    const { useSocietyStore } = await load("/src/store/societyStore.ts");
+    const [a, b, c] = ["a", "b", "c"].map((id) => ({
+      id,
+      name: id,
+      shortName: id,
+    }));
+    const failing = async (meanwhile: () => void) => {
+      useSocietyStore.setState({ societies: [a, b, c], seesAll: false });
+      useSocietyStore.getState().setActiveSociety(a);
+      let answer = (_ok: boolean) => {};
+      useAuthStore.setState({
+        fetchPermissions: () =>
+          new Promise<boolean>((resolve) => (answer = resolve)),
+      });
+      const switching = showUnit("b").catch(() => "failed");
+      meanwhile();
+      answer(false);
+      return [await switching, useSocietyStore.getState().activeSocietyId];
+    };
+    return {
+      untouched: await failing(() => {}),
+      picked: await failing(() =>
+        useSocietyStore.getState().setActiveSociety(c),
+      ),
+      cleared: await failing(() => useSocietyStore.getState().reset()),
+    };
+  });
+  expect(ended).toEqual({
+    untouched: ["failed", "a"],
+    picked: ["failed", "c"],
+    cleared: ["failed", null],
+  });
+});

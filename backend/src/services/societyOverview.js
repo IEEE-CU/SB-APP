@@ -114,8 +114,12 @@ async function societyOverview(user, query = {}) {
               ],
             },
           },
-          orderBy: { academicYear: "asc" },
-          select: { societyId: true, allocatedBudget: true },
+          // "2026-2027" after "2026-27" for some years and before it for others
+          select: {
+            societyId: true,
+            academicYear: true,
+            allocatedBudget: true,
+          },
         }),
     termList(ids),
   ]);
@@ -125,7 +129,12 @@ async function societyOverview(user, query = {}) {
   // A budget is for one term: all time has none to measure the spending against.
   const budgetOf = (society) => {
     if (term === null) return null;
-    const own = of(allocated, society.id);
+    const own =
+      allocated.find(
+        (a) =>
+          a.societyId === society.id &&
+          a.academicYear === `${term}-${term + 1}`,
+      ) ?? of(allocated, society.id);
     if (own) return Number(own.allocatedBudget);
     return term === currentTerm() ? Number(society.budget) : 0;
   };

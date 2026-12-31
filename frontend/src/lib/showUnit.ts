@@ -14,7 +14,9 @@ export async function showUnit(societyId: string) {
   store.setActiveSociety(unit);
   if (store.seesAll) return;
   if (!(await useAuthStore.getState().fetchPermissions())) {
-    store.setActiveSociety(before);
+    // not over a unit picked since, nor into a session that has been cleared
+    if (useSocietyStore.getState().activeSocietyId === societyId)
+      store.setActiveSociety(before);
     throw new Error("Could not switch unit");
   }
 }

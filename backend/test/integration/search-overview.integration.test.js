@@ -520,6 +520,21 @@ describe("dashboard terms, overdue tasks and the lists behind the figures", () =
     assert.equal(rows.find((r) => r.id === B).budget, 66);
   });
 
+  test("the long form of a year wins over the short one", async () => {
+    // "2018-19" sorts before "2018-2019", which already holds 55
+    await withDatabase(target, (prisma) =>
+      prisma.societyTerm.create({
+        data: {
+          societyId: A,
+          academicYear: "2018-19",
+          allocatedBudget: "11",
+        },
+      }),
+    );
+    const rows = await get("admin", "/dashboard/societies?term=2018");
+    assert.equal(rows.find((r) => r.id === A).budget, 55);
+  });
+
   test("rich text is found by the characters that were typed", async () => {
     await withDatabase(target, (prisma) =>
       prisma.note.create({
