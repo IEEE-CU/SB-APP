@@ -486,6 +486,30 @@ describe("the handover", () => {
     assert.deepEqual(await listed(), [people.newChair.email]);
   });
 
+  test("a far-ahead term that was archived can be run again", async () => {
+    const far = { societyId: A, academicYear: yearFrom(4) };
+    await db((prisma) =>
+      prisma.societyTerm.create({
+        data: { ...far, status: "ARCHIVED_TERM" },
+      }),
+    );
+    await expect(
+      200,
+      handOver(
+        "advisorA",
+        request({ academicYear: far.academicYear, acceptIncomplete: true }),
+      ),
+    );
+    // put the unit's terms back for the tests that follow
+    await db(async (prisma) => {
+      await prisma.societyTerm.deleteMany({ where: far });
+      await prisma.societyTerm.updateMany({
+        where: { societyId: A, academicYear: yearFrom(1) },
+        data: { status: "OPEN" },
+      });
+    });
+  });
+
   test("an earlier year than the latest term is refused", async () => {
     await expect(
       409,

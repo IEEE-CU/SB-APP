@@ -345,9 +345,14 @@ async function handOver(user, societyId, body, meta = {}) {
       // One handover of a unit at a time.
       await lockSociety(tx, societyId);
 
-      // A term far ahead would block every later handover.
+      // A term far ahead would block every later handover. Archived ones count: they are stored.
       const previous = await openTerm(tx, societyId);
-      if (request.year > latestYear(previous))
+      const newest = await tx.societyTerm.findFirst({
+        where: { societyId },
+        orderBy: { academicYear: "desc" },
+        select: { academicYear: true },
+      });
+      if (request.year > latestYear(newest))
         throw fail(400, "That academic year is too far ahead");
 
       const roles = await tx.role.findMany({
@@ -438,9 +443,11 @@ async function handOver(user, societyId, body, meta = {}) {
         );
 
       const held = before.filter((a) => covers(a.role));
-      // Someone who stays in the same position keeps their appointment as it is.
+      // Someone who stays in the same position keeps their appointment as it is. One clock
+      // reading, so what is ended and what is started always agree.
+      const decidedAt = new Date();
       const stays = (a) =>
-        isRunning(a) &&
+        isRunning(a, decidedAt) &&
         incoming.some((o) => o.user.id === a.userId && o.role.id === a.roleId);
       const ending = [
         ...held.filter((a) => !stays(a)),

@@ -38,25 +38,31 @@ function Checklist({
   const row = terms.data?.data?.find(
     (t: { id?: string; _id?: string }) => (t.id || t._id) === term.id,
   );
-  const tick = useWrite("handover", (data: Record<string, boolean>) =>
-    societyService.updateHandoverChecklist(societyId, term.id, data),
+  // what was ticked here shows at once, until a reread made after the save replaces it
+  const [mine, setMine] = useState<
+    Record<string, { checked: boolean; savedAt?: number }>
+  >({});
+  const tick = useWrite(
+    "handover",
+    async ({ key, checked }: { key: string; checked: boolean }) => {
+      await societyService.updateHandoverChecklist(societyId, term.id, {
+        [key]: checked,
+      });
+      setMine((all) => ({ ...all, [key]: { checked, savedAt: Date.now() } }));
+    },
   );
-
-  // what was ticked here shows at once, and one save never blocks the next box
-  const [mine, setMine] = useState<Record<string, boolean>>({});
   // a box waits for its own save, or two saves of it could land in the wrong order
   const [saving, setSaving] = useState<Record<string, boolean>>({});
 
   const save = async (key: string, checked: boolean) => {
-    setMine((all) => ({ ...all, [key]: checked }));
+    setMine((all) => ({ ...all, [key]: { checked } }));
     setSaving((all) => ({ ...all, [key]: true }));
     try {
-      await tick.mutateAsync({ [key]: checked });
+      await tick.mutateAsync({ key, checked });
     } catch (error) {
+      setMine(({ [key]: _failed, ...rest }) => rest);
       toast.error(extractServerError(error, "Could not save the checklist"));
     } finally {
-      // the reread has finished by now, so the stored value is the one to show
-      setMine(({ [key]: _done, ...rest }) => rest);
       setSaving(({ [key]: _done, ...rest }) => rest);
     }
   };
@@ -76,17 +82,25 @@ function Checklist({
           onRetry={() => terms.refetch()}
         />
       )}
-      {CHECKLIST.map(([key, label]) => (
-        <label key={key} className="flex items-center gap-2 text-body-sm">
-          <input
-            type="checkbox"
-            checked={mine[key] ?? Boolean(row?.handoverChecklist?.[key])}
-            disabled={!row || saving[key]}
-            onChange={(e) => save(key, e.target.checked)}
-          />
-          <span className="text-ink">{label}</span>
-        </label>
-      ))}
+      {CHECKLIST.map(([key, label]) => {
+        const local = mine[key];
+        const newer =
+          local &&
+          (local.savedAt === undefined || terms.dataUpdatedAt < local.savedAt);
+        return (
+          <label key={key} className="flex items-center gap-2 text-body-sm">
+            <input
+              type="checkbox"
+              checked={
+                newer ? local.checked : Boolean(row?.handoverChecklist?.[key])
+              }
+              disabled={!row || saving[key]}
+              onChange={(e) => save(key, e.target.checked)}
+            />
+            <span className="text-ink">{label}</span>
+          </label>
+        );
+      })}
     </fieldset>
   );
 }
