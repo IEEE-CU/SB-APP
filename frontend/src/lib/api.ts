@@ -2,6 +2,7 @@ import axios from "axios";
 import { applyRateLimitMessage } from "./rateLimit";
 import { useSocietyStore } from "@/store/societyStore";
 import { clearQueryCache } from "./queryClient";
+import { clearRecent } from "./recentSearch";
 
 /** Set when a 401 ends a session; the sign-in page shows it once and clears it. */
 export const SESSION_EXPIRED_KEY = "session-expired";
@@ -38,6 +39,7 @@ api.interceptors.response.use(
       localStorage.removeItem("token");
       useSocietyStore.getState().reset();
       clearQueryCache();
+      clearRecent();
       window.location.href = "/login";
     } else if (
       err.response?.status === 403 &&

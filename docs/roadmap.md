@@ -19,15 +19,15 @@ Effort: S = hours, M = about a day, L = several days. "Have" means some code exi
 
 ### Do next (saves the most officer time)
 
-| Feature                    | In this app                                                     | Effort |
-| -------------------------- | --------------------------------------------------------------- | ------ |
-| Templates                  | "New technical talk" creates the checklist, roles and due dates | M      |
-| Recurring tasks            | Monthly report, MoM, vTools reporting                           | S      |
-| Automations                | Event marked done > assign report to secretary, due in 7 days   | M      |
-| Forms                      | Event proposal and registration forms that create records       | M      |
-| Dashboards                 | Events held, reports pending, budget used, per society          | M      |
-| Docs                       | Minutes and NFA drafts linked to events                         | L      |
-| Search everywhere (Ctrl+K) | Events, tasks, people, documents                                | S      |
+| Feature                    | In this app                                                     | Today     | Effort |
+| -------------------------- | --------------------------------------------------------------- | --------- | ------ |
+| Templates                  | "New technical talk" creates the checklist, roles and due dates | Built     | M      |
+| Recurring tasks            | Monthly report, MoM, vTools reporting                           | Built     | S      |
+| Automations                | Event marked done > assign report to secretary, due in 7 days   | Built     | M      |
+| Forms                      | Event proposal and registration forms that create records       | Not built | M      |
+| Dashboards                 | Events held, reports pending, budget used, per society          | Built     | M      |
+| Docs                       | Minutes and NFA drafts linked to events                         | Not built | L      |
+| Search everywhere (Ctrl+K) | Events, tasks, people, documents                                | Built     | S      |
 
 ### Later
 

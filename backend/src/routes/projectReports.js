@@ -142,6 +142,11 @@ router.get("/", async (req, res, next) => {
         return invalidId(res);
       where.projectId = projectId;
     }
+    // anything but a known status is no filter
+    if (
+      ["DRAFT", "SUBMITTED", "APPROVED", "REJECTED"].includes(req.query.status)
+    )
+      where.status = req.query.status;
 
     const page = pagination(req.query);
     const [reports, totalItems] = await Promise.all([

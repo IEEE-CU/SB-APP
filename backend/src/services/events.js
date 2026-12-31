@@ -3,6 +3,7 @@
 const { prisma } = require("../config/prisma");
 const { isValidId } = require("../db/ids");
 const { startOfToday } = require("../utils/branchDay");
+const { parseTerm, termRange } = require("../utils/term");
 const { logAudit } = require("./auditLogger");
 const { onEventCompleted } = require("./tasks/automation");
 const { lockUnit } = require("./tasks/shared");
@@ -172,9 +173,16 @@ async function listEvents(user, query) {
     }
   }
 
+  // the events that took place, optionally in one term: what the dashboard counts
+  if (query.held === "true") where.status = { in: ["COMPLETED", "ARCHIVED"] };
+  const term = parseTerm(query.term);
+  // beside a date range, not instead of it
+  if (term !== null) where.AND = [{ date: termRange(term) }];
+
   const upcoming = query.upcoming === "true";
   if (upcoming) {
     where.AND = [
+      ...(where.AND ?? []),
       { date: { gte: startOfToday() } },
       { status: { notIn: ["CANCELLED", "COMPLETED", "ARCHIVED"] } },
     ];

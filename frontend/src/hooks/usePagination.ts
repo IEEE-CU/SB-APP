@@ -1,7 +1,17 @@
 import { useState, useCallback } from "react";
 
-export function usePagination(initialPage = 1, initialLimit = 20) {
+/** `resetOn`: what the list is narrowed by; a change of it starts again at the first page. */
+export function usePagination(
+  initialPage = 1,
+  initialLimit = 20,
+  resetOn = "",
+) {
   const [page, setPage] = useState(initialPage);
+  const [seen, setSeen] = useState(resetOn);
+  if (seen !== resetOn) {
+    setSeen(resetOn);
+    setPage(initialPage);
+  }
   const [limit] = useState(initialLimit);
 
   const goToPage = useCallback((newPage: number) => setPage(newPage), []);

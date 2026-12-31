@@ -37,6 +37,7 @@ export function useListTable<T>(
           ? valA.localeCompare(valB)
           : valB.localeCompare(valA);
       }
+      if (valA === valB) return 0;
       if (sortDirection === "asc") return valA > valB ? 1 : -1;
       return valA < valB ? 1 : -1;
     });

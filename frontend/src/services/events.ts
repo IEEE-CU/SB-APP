@@ -7,9 +7,14 @@ import type {
 } from "@/types/models";
 
 export const eventService = {
-  getEvents: (page = 1, limit = 20, signal?: AbortSignal) =>
+  getEvents: (
+    page = 1,
+    limit = 20,
+    signal?: AbortSignal,
+    filters: { societyId?: string; held?: boolean; term?: number } = {},
+  ) =>
     api.get<PaginatedResponse<Event>>("/events", {
-      params: { page, limit },
+      params: { ...filters, page, limit },
       signal,
     }),
   /** Today and later, soonest first, without cancelled or finished events. */

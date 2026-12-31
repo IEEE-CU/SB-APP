@@ -39,11 +39,11 @@ export const staleTimeFor = (resource: string) =>
 
 /** Resource written -> other resources whose cached reads that write can change. */
 export const RELATED: Record<string, string[]> = {
-  events: ["calendar", "tasks"],
+  events: ["calendar", "tasks", "overview"],
   projects: ["calendar", "reports"],
-  tasks: ["calendar"],
+  tasks: ["calendar", "overview"],
   announcements: ["calendar"],
-  reports: [],
+  reports: ["overview"],
   calendar: [],
   channels: ["channel-messages"],
   "channel-messages": [],
@@ -52,7 +52,9 @@ export const RELATED: Record<string, string[]> = {
   permissions: [],
   audit: [],
   roadmap: [],
-  finance: [],
+  finance: ["overview"],
+  overview: [],
+  search: [],
 };
 
 interface ErrorLike {

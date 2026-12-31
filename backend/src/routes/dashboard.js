@@ -23,6 +23,7 @@ const {
 const { EVENT_INCLUDE, eventToApi } = require("../services/events");
 const { PROJECT_INCLUDE, projectToApi } = require("../services/projects");
 const { invalidId } = require("../utils/http");
+const { societyOverview } = require("../services/societyOverview");
 
 const router = express.Router();
 
@@ -120,6 +121,20 @@ router.get("/", adminOnly, async (req, res, next) => {
         upcomingEvents: upcomingEvents.map(calendarToApi),
       },
     });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * @route   GET /api/dashboard/societies
+ * @desc    Events held, reports pending, overdue tasks and budget used, per unit (?term=2026)
+ * @access  All authenticated users
+ */
+router.get("/societies", async (req, res, next) => {
+  try {
+    const { rows, term, terms } = await societyOverview(req.user, req.query);
+    res.json({ success: true, data: rows, meta: { term, terms } });
   } catch (error) {
     next(error);
   }

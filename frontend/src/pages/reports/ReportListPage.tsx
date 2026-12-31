@@ -3,7 +3,9 @@ import { useReportList } from "@/queries/lists";
 import { reportService } from "@/services/reports";
 import { usePrefetchDetail } from "@/queries/useSeed";
 import { listView } from "@/queries/listView";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import FilterNote from "@/components/ui/FilterNote";
+import { useSocietyStore } from "@/store/societyStore";
 import { FileText, Plus, Sparkles } from "lucide-react";
 import {
   Badge,
@@ -50,10 +52,25 @@ const matches = (r: Report, q: string) =>
 export default function ReportListPage() {
   const [selectedType, setSelectedType] = useState<string>("all");
 
-  const { page, limit, goToPage } = usePagination();
   const navigate = useNavigate();
 
-  const listQuery = useReportList(page, limit);
+  // set by the dashboard's figures
+  const [params, setParams] = useSearchParams();
+  const { page, limit, goToPage } = usePagination(1, 20, params.toString());
+  const status = params.get("status") === "SUBMITTED" ? "SUBMITTED" : "";
+  const unit = params.get("unit");
+  const societies = useSocietyStore((s) => s.societies);
+  const filters = {
+    ...(status && { status }),
+    ...(unit && { societyId: unit }),
+  };
+
+  const showAll = () => {
+    goToPage(1);
+    setParams({});
+  };
+
+  const listQuery = useReportList(page, limit, { filters });
   const warm = usePrefetchDetail("reports", (id, signal) =>
     reportService.getReport(id, signal).then((res) => res.data),
   );
@@ -193,6 +210,17 @@ export default function ReportListPage() {
           </button>
         ))}
       </div>
+
+      {(status || unit) && (
+        <FilterNote onClear={showAll}>
+          {[
+            status ? "Reports waiting for approval" : "Reports",
+            societies.find((s) => s.id === unit)?.shortName,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </FilterNote>
+      )}
 
       {error ? (
         <ListError message={error} onRetry={reload} />

@@ -9,6 +9,7 @@ const { invalidId, notFound } = require("../utils/http");
 const {
   ANNOUNCEMENT_INCLUDE,
   announcementToApi,
+  announcementVisibility,
 } = require("../services/announcements");
 const {
   notify,
@@ -35,34 +36,6 @@ const isAdmin = (user) => Boolean(user.isSuperAdmin);
 
 const isOwner = (user, announcement) =>
   Boolean(announcement.createdById) && announcement.createdById === user.id;
-
-/*
- * Who may READ an announcement - one rule, used by both the list and the detail so
- * they cannot drift apart. It is about the audience, not about who created the
- * announcement:
- *   - administrators see everything;
- *   - office bearers see ALL, LEADERSHIP, and SOCIETY announcements of their own
- *     society;
- *   - anything else (an announcement with no or an unknown audience, or another
- *     society's) is not visible to them.
- * It is a database filter, so incomplete legacy records are classified exactly as
- * the list classifies them. The only roles that exist are ADMIN and OFFICE_BEARER;
- * an unrecognized role matches nothing.
- *
- * A user with no society has no society to match, so the SOCIETY clause is left out
- * for them: they see ALL and LEADERSHIP only, never a SOCIETY announcement - in
- * particular not one whose societyId is null or missing. (A clause carrying
- * `societyId: undefined` would match exactly those records.)
- */
-const visibilityFilter = (user) => {
-  if (isAdmin(user)) return {};
-  if (!user.hasActiveAppointment) return { id: { in: [] } };
-  const clauses = [{ targetAudience: "ALL" }];
-  if (!user.isUnitMember) clauses.push({ targetAudience: "LEADERSHIP" });
-  if (user.societyId)
-    clauses.push({ targetAudience: "SOCIETY", societyId: user.societyId });
-  return { OR: clauses };
-};
 
 /*
  * D-A2: a non-administrator may announce only to their own society. Returns the
@@ -98,7 +71,7 @@ router.get("/", async (req, res, next) => {
     const { limit = 50 } = req.query;
 
     const announcements = await prisma.announcement.findMany({
-      where: visibilityFilter(req.user),
+      where: announcementVisibility(req.user),
       include: ANNOUNCEMENT_INCLUDE,
       orderBy: [{ date: "desc" }, { id: "desc" }],
       take: parseLimit(limit, 50),
@@ -125,7 +98,7 @@ router.get("/:id", async (req, res, next) => {
     // does not exist (404), so knowing an id reveals nothing.
     if (!isValidId(req.params.id)) return invalidId(res);
     const announcement = await prisma.announcement.findFirst({
-      where: { AND: [{ id: req.params.id }, visibilityFilter(req.user)] },
+      where: { AND: [{ id: req.params.id }, announcementVisibility(req.user)] },
       include: ANNOUNCEMENT_INCLUDE,
     });
 

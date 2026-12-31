@@ -9,6 +9,7 @@ import {
   PageHeader,
   Select,
 } from "@/components/ui";
+import FilterNote from "@/components/ui/FilterNote";
 import ImportModal from "@/components/ui/ImportModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { extractServerError } from "@/lib/format";
@@ -65,6 +66,7 @@ export default function TasksPage() {
   const listId = params.get("list");
   const taskId = params.get("task");
   const mine = params.get("mine") === "1";
+  const overdue = params.get("overdue") === "1";
   const q = params.get("q") ?? "";
   // What is typed shows at once; the address, and so the request, follows a moment later.
   const [typed, setTyped] = useState(q);
@@ -96,6 +98,7 @@ export default function TasksPage() {
     ...(unitId && { societyId: unitId }),
     ...(list && { listId: list.id }),
     ...(mine && { mine: "true" }),
+    ...(overdue && { overdue: "true" }),
     ...(q.trim() && { q: q.trim() }),
   });
   const page = tasksQuery.data;
@@ -274,6 +277,12 @@ export default function TasksPage() {
         </div>
       </div>
 
+      {overdue && (
+        <FilterNote onClear={() => change({ overdue: "" })}>
+          Overdue: unfinished shared tasks past their day
+        </FilterNote>
+      )}
+
       {page?.truncated && (
         <p className="text-caption text-ink-muted">
           Showing {tasks.length} of {page.total}. Narrow by unit, list or search
@@ -306,9 +315,11 @@ export default function TasksPage() {
       ) : tasks.length === 0 && view === "list" ? (
         <EmptyState
           icon={<CheckSquare size={20} />}
-          title={q || mine || list ? "No matching tasks" : "No tasks yet"}
+          title={
+            q || mine || list || overdue ? "No matching tasks" : "No tasks yet"
+          }
           description={
-            q || mine || list
+            q || mine || list || overdue
               ? "Try removing a filter."
               : "Create a task to start tracking work."
           }

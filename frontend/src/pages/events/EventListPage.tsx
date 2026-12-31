@@ -2,7 +2,10 @@ import { useEventList } from "@/queries/lists";
 import { eventService } from "@/services/events";
 import { usePrefetchDetail } from "@/queries/useSeed";
 import { listView } from "@/queries/listView";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import FilterNote from "@/components/ui/FilterNote";
+import { parseTerm, termLabel } from "@/lib/term";
+import { useSocietyStore } from "@/store/societyStore";
 import { Calendar, Plus } from "lucide-react";
 import {
   Badge,
@@ -35,10 +38,28 @@ const matches = (e: Event, q: string) =>
   (e.eventType || e.type || "").toLowerCase().includes(q);
 
 export default function EventListPage() {
-  const { page, limit, goToPage } = usePagination();
   const navigate = useNavigate();
 
-  const listQuery = useEventList(page, limit);
+  // set by the dashboard's figures
+  const [params, setParams] = useSearchParams();
+  const { page, limit, goToPage } = usePagination(1, 20, params.toString());
+  const held = params.get("held") === "1";
+  const term = parseTerm(params.get("term"));
+  const unit = params.get("unit");
+  const societies = useSocietyStore((s) => s.societies);
+  const filters = {
+    ...(held && { held }),
+    ...(term !== null && { term }),
+    ...(unit && { societyId: unit }),
+  };
+  const narrowed = held || term !== null || !!unit;
+
+  const showAll = () => {
+    goToPage(1);
+    setParams({});
+  };
+
+  const listQuery = useEventList(page, limit, { filters });
   const warm = usePrefetchDetail("events", (id, signal) =>
     eventService.getEvent(id, signal).then((res) => res.data),
   );
@@ -140,6 +161,18 @@ export default function EventListPage() {
           </div>
         }
       />
+
+      {narrowed && (
+        <FilterNote onClear={showAll}>
+          {[
+            held ? "Events held" : "Events",
+            societies.find((s) => s.id === unit)?.shortName,
+            term !== null && termLabel(term),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </FilterNote>
+      )}
 
       {error ? (
         <ListError message={error} onRetry={reload} />

@@ -127,6 +127,7 @@ export interface TaskFilter {
   societyId?: string;
   listId?: string;
   mine?: "true";
+  overdue?: "true";
   q?: string;
 }
 

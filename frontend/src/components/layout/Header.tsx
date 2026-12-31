@@ -5,6 +5,7 @@ import { useThemeStore } from "@/store/themeStore";
 import { useBreadcrumbStore } from "@/store/breadcrumbStore";
 import { useAuthStore } from "@/store/authStore";
 import NotificationDrawer from "./NotificationDrawer";
+import SearchButton from "@/components/search/SearchButton";
 
 interface HeaderProps {
   onMenuClick?: () => void;
@@ -145,6 +146,7 @@ export default function Header({ onMenuClick }: HeaderProps) {
       </div>
 
       <div className="flex items-center gap-1 flex-shrink-0">
+        {signedIn && <SearchButton />}
         {signedIn && <NotificationDrawer />}
         <button
           type="button"
