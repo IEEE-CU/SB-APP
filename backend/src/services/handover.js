@@ -62,6 +62,13 @@ const isRunning = (a, now = new Date()) =>
   a.termStart <= now &&
   (!a.termEnd || a.termEnd > now);
 
+/**
+ * The furthest year a handover may name: next year by the calendar, so that repeated
+ * handovers cannot walk ahead. A term already stored further on can still be run again.
+ */
+const latestYear = (term) =>
+  Math.max(currentTerm() + 1, term ? Number(term.academicYear.slice(0, 4)) : 0);
+
 /** Appointments of the unit that are running or waiting for approval. */
 const liveAppointments = (db, societyId) =>
   db.appointment.findMany({
@@ -169,7 +176,9 @@ async function preview(user, societyId) {
           checklistDone: checklistDone(term),
         }
       : null,
-    nextAcademicYear: academicYearOf(Math.max(next, currentTerm())),
+    nextAcademicYear: academicYearOf(
+      Math.min(Math.max(next, currentTerm()), latestYear(term)),
+    ),
     // the unit's budget is the super admin's to set
     ...(user.isSuperAdmin ? { budget: Number(society.budget) } : {}),
   };
@@ -319,10 +328,7 @@ async function handOver(user, societyId, body, meta = {}) {
 
       // A term far ahead would block every later handover.
       const previous = await openTerm(tx, societyId);
-      const due = previous
-        ? Number(previous.academicYear.slice(0, 4)) + 1
-        : currentTerm();
-      if (request.year > Math.max(due, currentTerm()) + 1)
+      if (request.year > latestYear(previous))
         throw fail(400, "That academic year is too far ahead");
 
       const roles = await tx.role.findMany({

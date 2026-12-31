@@ -19,6 +19,10 @@ const { createSession } = require("./helpers/session");
 const { TEST_PASSWORD } = require("./helpers/fixtures");
 const { currentTerm } = require("../../src/utils/term");
 
+// relative to today: a handover may name next year at the latest
+const YEAR = currentTerm();
+const yearFrom = (offset) => `${YEAR + offset}-${YEAR + offset + 1}`;
+
 const target = requireHarnessTarget();
 const session = createSession(target);
 const { users, societies } = target.ready.fixtures;
@@ -92,7 +96,7 @@ const incoming = () => [
   { role: "society_secretary", userId: people.newSecretary.id },
 ];
 const request = (extra = {}) => ({
-  academicYear: "2031-2032",
+  academicYear: yearFrom(1),
   officers: incoming(),
   notes: "Keys are with the department office",
   ...extra,
@@ -194,7 +198,7 @@ before(async () => {
     await prisma.societyTerm.create({
       data: {
         societyId: A,
-        academicYear: "2030-2031",
+        academicYear: yearFrom(0),
         allocatedBudget: 900,
       },
     });
@@ -222,7 +226,7 @@ describe("who may hand a unit over", () => {
     assert.ok(
       data.positions.every((p) => p.role !== "society_faculty_advisor"),
     );
-    assert.equal(data.term.academicYear, "2030-2031");
+    assert.equal(data.term.academicYear, yearFrom(0));
     assert.equal(data.term.checklistDone, false);
   });
 });
@@ -309,7 +313,7 @@ describe("the handover", () => {
 
   test("reports what changed", () => {
     assert.deepEqual(result.data, {
-      academicYear: "2031-2032",
+      academicYear: yearFrom(1),
       started: 2,
       ended: 3, // chair and both secretaries; the new chair's membership is not counted
       movedTasks: 3,
@@ -359,7 +363,7 @@ describe("the handover", () => {
       prisma.societyTerm.findMany({
         where: {
           societyId: A,
-          academicYear: { in: ["2030-2031", "2031-2032"] },
+          academicYear: { in: [yearFrom(0), yearFrom(1)] },
         },
         orderBy: { academicYear: "asc" },
       }),
@@ -378,7 +382,7 @@ describe("the handover", () => {
   test("lists the new officers, records it and tells both sides", async () => {
     await db(async (prisma) => {
       const bearers = await prisma.officeBearer.findMany({
-        where: { societyId: A, termYear: 2031 },
+        where: { societyId: A, termYear: YEAR + 1 },
       });
       assert.equal(bearers.length, 2);
       assert.ok(bearers.every((b) => !b.position.startsWith("Society ")));
@@ -411,16 +415,27 @@ describe("the handover", () => {
     await expect(200, handOver("admin", request({ budget: "2500.50" })));
     const term = await db((prisma) =>
       prisma.societyTerm.findFirst({
-        where: { societyId: A, academicYear: "2031-2032" },
+        where: { societyId: A, academicYear: yearFrom(1) },
       }),
     );
     assert.equal(String(term.allocatedBudget), "2500.5");
   });
 
+  test("handovers cannot walk further ahead one year at a time", async () => {
+    const before = await state();
+    await expect(
+      400,
+      handOver("advisorA", request({ academicYear: yearFrom(2) })),
+    );
+    assert.deepEqual(await state(), before);
+    const { data } = await expect(200, preview("advisorA"));
+    assert.equal(data.nextAcademicYear, yearFrom(1)); // never offers a refused year
+  });
+
   test("an earlier year than the latest term is refused", async () => {
     await expect(
       409,
-      handOver("advisorA", request({ academicYear: "2029-2030" })),
+      handOver("advisorA", request({ academicYear: yearFrom(-1) })),
     );
   });
 });
@@ -436,12 +451,7 @@ describe("authority that ends while the request is in flight", () => {
     );
     const before = await state();
     const officers = [{ role: "society_chair", userId: users.chairB.id }];
-    // unit B has no term yet, so the year in progress is the one to hand over
-    const academicYear = `${currentTerm()}-${currentTerm() + 1}`;
-    await expect(
-      403,
-      handOver("advisorB", request({ officers, academicYear }), B),
-    );
+    await expect(403, handOver("advisorB", request({ officers }), B));
     assert.deepEqual(await state(), before);
   });
 });
@@ -450,7 +460,7 @@ describe("the older checklist write", () => {
   test("takes only booleans, text and known statuses", async () => {
     const term = await db((prisma) =>
       prisma.societyTerm.findFirst({
-        where: { societyId: A, academicYear: "2031-2032" },
+        where: { societyId: A, academicYear: yearFrom(1) },
       }),
     );
     const url = `/societies/${A}/terms/${term.id}/handover`;
