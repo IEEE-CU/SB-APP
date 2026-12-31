@@ -77,7 +77,7 @@ Skip: time tracking, billing, sprints (unused sprint code is still there and sho
 
 | Item                                                                             | Status       | What is left                                                                                     |
 | -------------------------------------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------ |
-| Officer handover at term end: new term, old access ends, open tasks move over    | 🟡 Partial   | Terms and a handover checklist exist in the API only; no screen, open tasks do not move          |
+| Officer handover at term end: new term, old access ends, open tasks move over    | ✅ Done      | Run by the faculty advisor or super admin from the society page; no single undo                  |
 | Event pipeline: proposal > advisor approval > run > attendance > report > vTools | 🟡 Partial   | Statuses, registrations and the report task work; attendance and vTools are checklist items only |
 | Membership list with IEEE member numbers and expiry reminders                    | 🟡 Partial   | Society rosters hold IEEE IDs; no expiry date or reminder                                        |
 | Attendance by QR code; certificates issued from the attendance list              | ❌ Not built | All of it                                                                                        |

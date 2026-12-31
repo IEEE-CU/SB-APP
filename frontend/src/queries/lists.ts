@@ -206,6 +206,16 @@ export function useSocietyDetail(id: string | null | undefined) {
     staleTime: staleTimeFor("societies"),
   });
 }
+export function useHandover(id: string) {
+  const { scope, enabled } = useScope();
+  return useQuery({
+    queryKey: queryKey("societies", scope, "handover", id),
+    queryFn: ({ signal }) => societyService.getHandover(id, signal).then(body),
+    enabled: enabled && !!id,
+    // who holds what must be current before anything is ended
+    staleTime: 0,
+  });
+}
 export function useSocietyTerms(id: string | null | undefined) {
   const { scope, enabled } = useScope();
   return useQuery({

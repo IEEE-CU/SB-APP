@@ -7,6 +7,10 @@ const {
 const { requirePermission } = require("../middleware/rbac");
 const societies = require("../services/societyManagement");
 const { respondOrNext } = require("../services/serviceError");
+const handover = require("../services/handover");
+const { deliver } = require("../services/notifications");
+const { invalidateCache } = require("../services/resolvePermissions");
+const { reauthorizeAfterAccessChange } = require("../services/presenceService");
 
 // Every society-guarded route in this router declares the target society as
 // `:id`. The shared `societyAccess` guard only reads `:societyId` and falls
@@ -323,6 +327,38 @@ router.patch(
       req.body,
     ),
   ),
+);
+
+/**
+ * @route   GET /api/societies/:id/handover
+ * @desc    What a handover would change: officers, their open tasks, who can be appointed
+ * @access  The unit's faculty advisor or the super admin
+ */
+router.get(
+  "/:id/handover",
+  handle((req) => handover.preview(req.user, req.params.id)),
+);
+
+/**
+ * @route   POST /api/societies/:id/handover
+ * @desc    End the outgoing officers, appoint the incoming ones, move open tasks, open the term
+ * @access  The unit's faculty advisor or the super admin
+ */
+router.post(
+  "/:id/handover",
+  handle(async (req) => {
+    const { summary, affected, notifications } = await handover.handOver(
+      req.user,
+      req.params.id,
+      req.body,
+      { route: req.originalUrl, method: req.method, ip: req.ip },
+    );
+    // Only after the commit: access changes take effect at once.
+    affected.forEach(invalidateCache);
+    deliver(req.app?.get("io"), notifications);
+    await reauthorizeAfterAccessChange(req);
+    return summary;
+  }),
 );
 
 module.exports = router;
