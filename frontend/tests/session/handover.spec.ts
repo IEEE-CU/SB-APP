@@ -102,6 +102,48 @@ test("the super admin hands a unit over from its page", async ({ page }) => {
   ).toBeVisible();
 });
 
+test("a checklist that cannot be read says so and can be retried", async ({
+  page,
+}) => {
+  const admin = await disposableAdmin("handoverretry");
+  await signIn(page, admin.email, OLD_PASSWORD);
+  let broken = true;
+  await page.route(`**/societies/${unit}/terms*`, (route) =>
+    broken
+      ? route.fulfill({ status: 500, json: { success: false } })
+      : route.continue(),
+  );
+  await open(page);
+
+  const retry = page.getByRole("button", { name: "Retry" });
+  await expect(retry).toBeVisible({ timeout: 15000 });
+  broken = false;
+  await retry.click();
+  await expect(
+    page.getByRole("checkbox", { name: "Assets handed over" }),
+  ).toBeEnabled();
+  await expect(retry).toHaveCount(0);
+
+  // a failed reread blocks a new handover and keeps what was filled in
+  const notes = page.getByRole("textbox", { name: /notes/i });
+  await notes.fill("Keys are in the office");
+  let stale = true;
+  await page.route(`**/societies/${unit}/handover*`, (route) =>
+    stale
+      ? route.fulfill({ status: 500, json: { success: false } })
+      : route.continue(),
+  );
+  const send = page.getByRole("button", { name: "Review handover" });
+  await page.getByRole("checkbox", { name: "Assets handed over" }).check();
+  await expect(retry).toBeVisible({ timeout: 15000 });
+  await expect(send).toBeDisabled();
+  await expect(notes).toHaveValue("Keys are in the office");
+  stale = false;
+  await retry.click();
+  await expect(send).toBeEnabled();
+  await expect(notes).toHaveValue("Keys are in the office");
+});
+
 test("a member sees no handover tab", async ({ page }) => {
   const member = await disposableMember("nohandover", unit);
   await signIn(page, member.email, OLD_PASSWORD);

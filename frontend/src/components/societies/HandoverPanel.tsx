@@ -44,6 +44,22 @@ function Checklist({
 
   // what was ticked here shows at once, and one save never blocks the next box
   const [mine, setMine] = useState<Record<string, boolean>>({});
+  // a box waits for its own save, or two saves of it could land in the wrong order
+  const [saving, setSaving] = useState<Record<string, boolean>>({});
+
+  const save = async (key: string, checked: boolean) => {
+    setMine((all) => ({ ...all, [key]: checked }));
+    setSaving((all) => ({ ...all, [key]: true }));
+    try {
+      await tick.mutateAsync({ [key]: checked });
+    } catch (error) {
+      toast.error(extractServerError(error, "Could not save the checklist"));
+    } finally {
+      // the reread has finished by now, so the stored value is the one to show
+      setMine(({ [key]: _done, ...rest }) => rest);
+      setSaving(({ [key]: _done, ...rest }) => rest);
+    }
+  };
 
   return (
     <fieldset className="border border-hairline rounded-md bg-surface p-5 flex flex-col gap-2">
@@ -51,24 +67,22 @@ function Checklist({
       <h3 className="text-section text-ink">
         Before {term.academicYear} closes
       </h3>
+      {terms.isError && (
+        <ListError
+          message={extractServerError(
+            terms.error,
+            "Could not load the checklist",
+          )}
+          onRetry={() => terms.refetch()}
+        />
+      )}
       {CHECKLIST.map(([key, label]) => (
         <label key={key} className="flex items-center gap-2 text-body-sm">
           <input
             type="checkbox"
             checked={mine[key] ?? Boolean(row?.handoverChecklist?.[key])}
-            disabled={!row}
-            onChange={async (e) => {
-              const { checked } = e.target;
-              setMine((all) => ({ ...all, [key]: checked }));
-              try {
-                await tick.mutateAsync({ [key]: checked });
-              } catch (error) {
-                setMine(({ [key]: _failed, ...rest }) => rest);
-                toast.error(
-                  extractServerError(error, "Could not save the checklist"),
-                );
-              }
-            }}
+            disabled={!row || saving[key]}
+            onChange={(e) => save(key, e.target.checked)}
           />
           <span className="text-ink">{label}</span>
         </label>
@@ -80,9 +94,12 @@ function Checklist({
 function HandoverForm({
   societyId,
   data,
+  stale,
 }: {
   societyId: string;
   data: HandoverPreview;
+  /** the last reread failed, so who holds what may no longer be true */
+  stale: boolean;
 }) {
   const [academicYear, setAcademicYear] = useState(data.nextAcademicYear);
   const [budget, setBudget] = useState(String(data.budget ?? ""));
@@ -127,7 +144,7 @@ function HandoverForm({
   };
 
   const confirm = async () => {
-    if (!pending) return;
+    if (!pending || stale) return;
     try {
       const res = await run.mutateAsync(pending);
       const done = res.data.data!;
@@ -185,7 +202,7 @@ function HandoverForm({
                     ? now
                         .map(
                           (o) =>
-                            `${o.name}${o.pending ? " (awaiting approval)" : ""}${o.lapsed ? " (term over)" : ""} · ${plural(o.openTasks, "open task")}`,
+                            `${o.name}${o.pending ? " (awaiting approval)" : ""}${o.lapsed ? " (not currently active)" : ""} · ${plural(o.openTasks, "open task")}`,
                         )
                         .join(", ")
                     : "Vacant"}
@@ -247,7 +264,12 @@ function HandoverForm({
         </p>
       )}
       <div>
-        <Button type="submit" variant="primary" loading={run.isPending}>
+        <Button
+          type="submit"
+          variant="primary"
+          loading={run.isPending}
+          disabled={stale}
+        >
           Review handover
         </Button>
       </div>
@@ -284,6 +306,16 @@ export default function HandoverPanel({ societyId }: { societyId: string }) {
 
   return (
     <div className="flex flex-col gap-4">
+      {/* the form stays mounted, so what was filled in is not lost */}
+      {handover.isError && (
+        <ListError
+          message={extractServerError(
+            handover.error,
+            "Could not refresh who holds what",
+          )}
+          onRetry={() => handover.refetch()}
+        />
+      )}
       {data.term && (
         <Checklist
           key={`checklist-${data.term.id}`}
@@ -296,6 +328,7 @@ export default function HandoverPanel({ societyId }: { societyId: string }) {
         key={`form-${data.term?.id ?? "first"}`}
         societyId={societyId}
         data={data}
+        stale={handover.isError}
       />
     </div>
   );

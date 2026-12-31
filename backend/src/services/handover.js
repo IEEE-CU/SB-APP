@@ -18,6 +18,7 @@ const { activeNow, notify } = require("./notifications");
 const { logAudit } = require("./auditLogger");
 const { ServiceError } = require("./serviceError");
 const { currentTerm } = require("../utils/term");
+const { lockUnit } = require("./tasks/shared");
 
 const UNIT_POSITION = /^society_(?!faculty_advisor|member$)/;
 const MAX_NOTES = 2000;
@@ -125,7 +126,6 @@ async function candidatesFor(user, societyId) {
     where,
     select: { id: true, name: true, email: true },
     orderBy: [{ name: "asc" }, { id: "asc" }],
-    take: 500,
   });
 }
 
@@ -245,8 +245,25 @@ async function moveTasks(tx, societyId, actorId, successorOf) {
   return tasks.length;
 }
 
-/** The public office-bearer list gets the new officers; earlier years stay as history. */
-async function addToRoster(tx, societyId, year, incoming) {
+/** The public list names a position without the unit: the unit is already in the heading. */
+const listedAs = (role) => role.displayName.replace(/^Society /, "");
+
+/**
+ * The public office-bearer list gets the new officers. Anyone replaced within the same year
+ * comes off that year's list; earlier years stay as history.
+ */
+async function updateRoster(tx, societyId, year, incoming, ended) {
+  if (ended.length)
+    await tx.officeBearer.deleteMany({
+      where: {
+        societyId,
+        termYear: year,
+        OR: ended.map((a) => ({
+          email: a.user.email,
+          position: listedAs(a.role),
+        })),
+      },
+    });
   const existing = await tx.officeBearer.findMany({
     where: { societyId },
     select: { email: true, position: true, termYear: true, sortOrder: true },
@@ -264,8 +281,7 @@ async function addToRoster(tx, societyId, year, incoming) {
       societyId,
       name: user.name,
       email: user.email,
-      // the list reads "Chair", "Secretary": the unit is already in the heading
-      position: role.displayName.replace(/^Society /, ""),
+      position: listedAs(role),
       termYear: year,
     }))
     .filter((row) => !listed(row))
@@ -323,6 +339,9 @@ async function handOver(user, societyId, body, meta = {}) {
 
   return prisma.$transaction(
     async (tx) => {
+      // The unit's task lock first, as task writes take it, so no edit of an open task can
+      // land between reading its assignees and moving them.
+      await lockUnit(tx, societyId);
       // One handover of a unit at a time.
       await lockSociety(tx, societyId);
 
@@ -345,7 +364,6 @@ async function handOver(user, societyId, body, meta = {}) {
           throw fail(403, "You cannot fill this position");
         if (role.scope !== "society" && !user.isSuperAdmin)
           throw fail(403, "You cannot fill this position");
-        // The super admin's list is capped for the screen, not for what they may appoint.
         if (!person || (!user.isSuperAdmin && !allowed.has(person.id)))
           throw fail(404, "User not found");
         if (person.id === user.id && !user.isSuperAdmin)
@@ -404,6 +422,20 @@ async function handOver(user, societyId, body, meta = {}) {
 
       // read again now that nothing about these people can change under us
       const before = await liveAppointments(tx, societyId);
+
+      // A position outside this handover would go on deciding what the person can do.
+      const conflicting = before.find(
+        (a) =>
+          incomingIds.includes(a.userId) &&
+          !covers(a.role) &&
+          a.role.level !== "member" &&
+          isRunning(a),
+      );
+      if (conflicting)
+        throw fail(
+          409,
+          `${conflicting.user.name} already holds the position of ${conflicting.role.displayName} here`,
+        );
 
       const held = before.filter((a) => covers(a.role));
       // Someone who stays in the same position keeps their appointment as it is.
@@ -487,7 +519,13 @@ async function handOver(user, societyId, body, meta = {}) {
       }
       const movedTasks = await moveTasks(tx, societyId, user.id, successorOf);
 
-      await addToRoster(tx, societyId, request.year, incoming);
+      await updateRoster(
+        tx,
+        societyId,
+        request.year,
+        incoming,
+        ending.filter((a) => covers(a.role)),
+      );
       const term = await recordTerm(tx, current, request, incoming);
 
       await logAudit({

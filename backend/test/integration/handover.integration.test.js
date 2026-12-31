@@ -153,6 +153,7 @@ before(async () => {
     await add("advisorA", "society_faculty_advisor");
     await add("advisorB", "society_faculty_advisor", B);
     await add("oldSecretary", "society_secretary");
+    await add("coAdvisor", "society_faculty_advisor");
     // an officer whose term ran out without anyone ending the appointment
     await add("lapsed", "society_secretary");
     await prisma.appointment.updateMany({
@@ -290,6 +291,14 @@ describe("a handover that cannot happen changes nothing", () => {
       403,
     ],
     ["an open checklist", () => ({}), 409],
+    [
+      "someone who already advises the unit",
+      () => ({
+        officers: [{ role: "society_chair", userId: people.coAdvisor.id }],
+        acceptIncomplete: true,
+      }),
+      409,
+    ],
   ];
   for (const [label, change, status] of refused) {
     test(label, async () => {
@@ -430,6 +439,51 @@ describe("the handover", () => {
     assert.deepEqual(await state(), before);
     const { data } = await expect(200, preview("advisorA"));
     assert.equal(data.nextAcademicYear, yearFrom(1)); // never offers a refused year
+  });
+
+  test("renews an incoming officer whose dates have run out", async () => {
+    await db((prisma) =>
+      prisma.appointment.updateMany({
+        where: { userId: people.newChair.id, status: "approved" },
+        data: {
+          termStart: new Date("2024-01-01"),
+          termEnd: new Date("2025-01-01"),
+        },
+      }),
+    );
+    const { data } = await expect(200, handOver("advisorA", request()));
+    assert.equal(data.started, 1);
+    const live = await db((prisma) =>
+      prisma.appointment.findMany({
+        where: { userId: people.newChair.id, status: "approved" },
+      }),
+    );
+    assert.deepEqual(
+      live.map((a) => a.termEnd),
+      [null],
+    );
+  });
+
+  test("takes someone replaced in the same year off that year's list", async () => {
+    const listed = () =>
+      db(async (prisma) =>
+        (
+          await prisma.officeBearer.findMany({
+            where: { societyId: A, termYear: YEAR + 1 },
+          })
+        )
+          .map((b) => b.email)
+          .sort(),
+      );
+    assert.deepEqual(
+      await listed(),
+      [people.newChair.email, people.newSecretary.email].sort(),
+    );
+    await expect(
+      200,
+      handOver("advisorA", request({ officers: [incoming()[0]] })),
+    );
+    assert.deepEqual(await listed(), [people.newChair.email]);
   });
 
   test("an earlier year than the latest term is refused", async () => {

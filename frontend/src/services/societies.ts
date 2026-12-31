@@ -18,7 +18,7 @@ export interface HandoverOfficer {
   role: string;
   position: string;
   pending: boolean;
-  /** approved, but its term has run out */
+  /** approved, but its dates do not cover today */
   lapsed: boolean;
   openTasks: number;
 }
