@@ -420,6 +420,26 @@ describe("the handover", () => {
     assert.equal(after.bearers, before.bearers);
   });
 
+  test("does not wait for inserts that only point at the society", async () => {
+    let during;
+    await db((prisma) =>
+      prisma.$transaction(
+        async (tx) => {
+          // the lock a foreign-key check holds while an appointment is being added
+          await tx.$queryRaw`SELECT id FROM societies WHERE id = ${A}::uuid FOR KEY SHARE`;
+          during = handOver("advisorA", request({ acceptIncomplete: true }));
+          const first = await Promise.race([
+            during.then(() => "handed over"),
+            new Promise((done) => setTimeout(done, 4000, "blocked")),
+          ]);
+          assert.equal(first, "handed over");
+        },
+        { timeout: 20000 },
+      ),
+    );
+    await expect(200, during);
+  });
+
   test("the super admin can set the term's budget", async () => {
     await expect(200, handOver("admin", request({ budget: "2500.50" })));
     const term = await db((prisma) =>

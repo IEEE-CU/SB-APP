@@ -34,6 +34,16 @@ async function lockSociety(tx, societyId) {
   await tx.$queryRaw`SELECT id FROM societies WHERE id = ${societyId}::uuid FOR UPDATE`;
 }
 
+/**
+ * Like lockSociety, but lets rows that point at the society still be inserted (their
+ * foreign-key check takes FOR KEY SHARE). For long transactions that also lock users, which
+ * would otherwise deadlock with a user-first insert.
+ */
+async function lockSocietyNoKeyUpdate(tx, societyId) {
+  assertId(societyId);
+  await tx.$queryRaw`SELECT id FROM societies WHERE id = ${societyId}::uuid FOR NO KEY UPDATE`;
+}
+
 /** SELECT ... FOR UPDATE on one transaction (ledger) row. */
 async function lockTransaction(tx, transactionId) {
   assertId(transactionId);
@@ -51,6 +61,7 @@ module.exports = {
   lockUsers,
   lockEvent,
   lockSociety,
+  lockSocietyNoKeyUpdate,
   lockTransaction,
   lockChannel,
 };

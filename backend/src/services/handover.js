@@ -11,7 +11,7 @@
 
 const { prisma } = require("../config/prisma");
 const { isValidId } = require("../db/ids");
-const { lockUsers, lockSociety } = require("../db/locks");
+const { lockUsers, lockSocietyNoKeyUpdate } = require("../db/locks");
 const { parseMoney } = require("../db/money");
 const { resolvePermissions } = require("./resolvePermissions");
 const { activeNow, notify } = require("./notifications");
@@ -343,7 +343,7 @@ async function handOver(user, societyId, body, meta = {}) {
       // land between reading its assignees and moving them.
       await lockUnit(tx, societyId);
       // One handover of a unit at a time.
-      await lockSociety(tx, societyId);
+      await lockSocietyNoKeyUpdate(tx, societyId);
 
       // A term far ahead would block every later handover. Archived ones count: they are stored.
       const previous = await openTerm(tx, societyId);
