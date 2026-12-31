@@ -17,6 +17,7 @@ const assert = require("node:assert/strict");
 const { requireHarnessTarget, withDatabase } = require("./helpers/target");
 const { createSession } = require("./helpers/session");
 const { TEST_PASSWORD } = require("./helpers/fixtures");
+const { currentTerm } = require("../../src/utils/term");
 
 const target = requireHarnessTarget();
 const session = createSession(target);
@@ -94,7 +95,6 @@ const request = (extra = {}) => ({
   academicYear: "2031-2032",
   officers: incoming(),
   notes: "Keys are with the department office",
-  budget: "2500.50",
   ...extra,
 });
 
@@ -149,6 +149,15 @@ before(async () => {
     await add("advisorA", "society_faculty_advisor");
     await add("advisorB", "society_faculty_advisor", B);
     await add("oldSecretary", "society_secretary");
+    // an officer whose term ran out without anyone ending the appointment
+    await add("lapsed", "society_secretary");
+    await prisma.appointment.updateMany({
+      where: { userId: people.lapsed.id },
+      data: {
+        termStart: new Date("2024-01-01"),
+        termEnd: new Date("2025-01-01"),
+      },
+    });
     await add("newChair", "ieee_member");
     await add("newSecretary", null);
     await add("outsider", null, B);
@@ -240,6 +249,12 @@ describe("a handover that cannot happen changes nothing", () => {
     ],
     ["notes that are not text", () => ({ notes: { set: "x" } }), 400],
     ["a negative budget", () => ({ budget: "-1" }), 400],
+    ["a budget from the advisor", () => ({ budget: "1" }), 403],
+    [
+      "a year far ahead",
+      () => ({ academicYear: "2098-2099", acceptIncomplete: true }),
+      400,
+    ],
     [
       "someone from another unit",
       () => ({
@@ -296,7 +311,7 @@ describe("the handover", () => {
     assert.deepEqual(result.data, {
       academicYear: "2031-2032",
       started: 2,
-      ended: 2, // old chair and secretary; the new chair's membership is not counted
+      ended: 3, // chair and both secretaries; the new chair's membership is not counted
       movedTasks: 3,
     });
   });
@@ -313,6 +328,10 @@ describe("the handover", () => {
     assert.deepEqual(await liveRoles(people.advisorA.id), [
       "society_faculty_advisor",
     ]);
+  });
+
+  test("does not give a run-out officer access again", async () => {
+    assert.deepEqual(await liveRoles(people.lapsed.id), []);
   });
 
   test("leaves the other unit alone", async () => {
@@ -348,7 +367,11 @@ describe("the handover", () => {
     assert.equal(terms[0].status, "ARCHIVED_TERM");
     assert.equal(terms[1].status, "OPEN");
     assert.equal(terms[1].chairId, people.newChair.id);
-    assert.equal(String(terms[1].allocatedBudget), "2500.5");
+    // the advisor cannot set it, so the term takes the unit's own budget
+    const society = await db((prisma) =>
+      prisma.society.findUnique({ where: { id: A } }),
+    );
+    assert.equal(String(terms[1].allocatedBudget), String(society.budget));
     assert.equal(terms[1].handoverNotes, "Keys are with the department office");
   });
 
@@ -384,11 +407,42 @@ describe("the handover", () => {
     assert.equal(after.bearers, before.bearers);
   });
 
+  test("the super admin can set the term's budget", async () => {
+    await expect(200, handOver("admin", request({ budget: "2500.50" })));
+    const term = await db((prisma) =>
+      prisma.societyTerm.findFirst({
+        where: { societyId: A, academicYear: "2031-2032" },
+      }),
+    );
+    assert.equal(String(term.allocatedBudget), "2500.5");
+  });
+
   test("an earlier year than the latest term is refused", async () => {
     await expect(
       409,
       handOver("advisorA", request({ academicYear: "2029-2030" })),
     );
+  });
+});
+
+describe("authority that ends while the request is in flight", () => {
+  test("is checked again before anything changes", async () => {
+    await expect(200, preview("advisorB", B)); // permissions are now cached
+    await db((prisma) =>
+      prisma.appointment.updateMany({
+        where: { userId: people.advisorB.id },
+        data: { status: "ended", termEnd: new Date() },
+      }),
+    );
+    const before = await state();
+    const officers = [{ role: "society_chair", userId: users.chairB.id }];
+    // unit B has no term yet, so the year in progress is the one to hand over
+    const academicYear = `${currentTerm()}-${currentTerm() + 1}`;
+    await expect(
+      403,
+      handOver("advisorB", request({ officers, academicYear }), B),
+    );
+    assert.deepEqual(await state(), before);
   });
 });
 

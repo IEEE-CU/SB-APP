@@ -18,6 +18,8 @@ export interface HandoverOfficer {
   role: string;
   position: string;
   pending: boolean;
+  /** approved, but its term has run out */
+  lapsed: boolean;
   openTasks: number;
 }
 
@@ -28,14 +30,15 @@ export interface HandoverPreview {
   candidates: { id: string; name: string; email: string }[];
   term: { id: string; academicYear: string; checklistDone: boolean } | null;
   nextAcademicYear: string;
-  budget: number;
+  /** only sent to the super admin */
+  budget?: number;
 }
 
 export interface HandoverRequest {
   academicYear: string;
   officers: { role: string; userId: string }[];
   notes: string;
-  budget: string;
+  budget?: string;
   keepAsMembers: boolean;
   acceptIncomplete: boolean;
 }

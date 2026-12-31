@@ -56,6 +56,12 @@ const parseAcademicYear = (value) => {
   return Number(match[1]);
 };
 
+/** The same test as `activeNow`, for a row already read. */
+const isRunning = (a, now = new Date()) =>
+  a.status === "approved" &&
+  a.termStart <= now &&
+  (!a.termEnd || a.termEnd > now);
+
 /** Appointments of the unit that are running or waiting for approval. */
 const liveAppointments = (db, societyId) =>
   db.appointment.findMany({
@@ -142,6 +148,7 @@ async function preview(user, societyId) {
       role: a.role.name,
       position: a.role.displayName,
       pending: a.status === "pending",
+      lapsed: a.status === "approved" && !isRunning(a),
       openTasks: tasks.filter((t) =>
         t.assignees.some((x) => x.userId === a.userId),
       ).length,
@@ -163,7 +170,8 @@ async function preview(user, societyId) {
         }
       : null,
     nextAcademicYear: academicYearOf(Math.max(next, currentTerm())),
-    budget: Number(society.budget),
+    // the unit's budget is the super admin's to set
+    ...(user.isSuperAdmin ? { budget: Number(society.budget) } : {}),
   };
 }
 
@@ -297,6 +305,8 @@ async function handOver(user, societyId, body, meta = {}) {
   const { society, covers } = await authority(user, societyId);
   if (!society.isActive) throw fail(422, "This society is retired");
   const request = readRequest(body);
+  if (request.budget !== null && !user.isSuperAdmin)
+    throw fail(403, "Only the super admin can set the budget");
 
   const allowed = new Set(
     (await candidatesFor(user, societyId)).map((c) => c.id),
@@ -306,6 +316,14 @@ async function handOver(user, societyId, body, meta = {}) {
     async (tx) => {
       // One handover of a unit at a time.
       await lockSociety(tx, societyId);
+
+      // A term far ahead would block every later handover.
+      const previous = await openTerm(tx, societyId);
+      const due = previous
+        ? Number(previous.academicYear.slice(0, 4)) + 1
+        : currentTerm();
+      if (request.year > Math.max(due, currentTerm()) + 1)
+        throw fail(400, "That academic year is too far ahead");
 
       const roles = await tx.role.findMany({
         where: { name: { in: request.officers.map((o) => o.role) } },
@@ -331,7 +349,6 @@ async function handOver(user, societyId, body, meta = {}) {
       if (!incoming.some((o) => o.role.name === "society_chair"))
         throw fail(400, "The unit needs an incoming chair");
 
-      const previous = await openTerm(tx, societyId);
       if (
         previous &&
         previous.academicYear < request.academicYear &&
@@ -355,13 +372,37 @@ async function handOver(user, societyId, body, meta = {}) {
         ...incomingIds,
         ...(await liveAppointments(tx, societyId)).map((a) => a.userId),
       ]);
+      // the check before the transaction may be out of date by now
+      if (!user.isSuperAdmin) {
+        const advising = await tx.appointment.findFirst({
+          where: {
+            AND: [
+              activeNow(),
+              {
+                userId: user.id,
+                societyId,
+                role: { name: "society_faculty_advisor" },
+              },
+            ],
+          },
+          select: { id: true },
+        });
+        if (!advising)
+          throw fail(403, "You are no longer this unit's faculty advisor");
+      }
+      const current = await tx.society.findUnique({
+        where: { id: societyId },
+        select: { id: true, name: true, budget: true, isActive: true },
+      });
+      if (!current.isActive) throw fail(422, "This society is retired");
+
       // read again now that nothing about these people can change under us
       const before = await liveAppointments(tx, societyId);
 
       const held = before.filter((a) => covers(a.role));
       // Someone who stays in the same position keeps their appointment as it is.
       const stays = (a) =>
-        a.status === "approved" &&
+        isRunning(a) &&
         incoming.some((o) => o.user.id === a.userId && o.role.id === a.roleId);
       const ending = [
         ...held.filter((a) => !stays(a)),
@@ -413,7 +454,8 @@ async function handOver(user, societyId, body, meta = {}) {
         const joining = leaving.filter(
           (id) =>
             !already.has(id) &&
-            held.some((a) => a.userId === id && a.status === "approved"),
+            // a term that had already run out must not come back as membership
+            held.some((a) => a.userId === id && isRunning(a)),
         );
         if (member && joining.length)
           await tx.appointment.createMany({
@@ -440,7 +482,7 @@ async function handOver(user, societyId, body, meta = {}) {
       const movedTasks = await moveTasks(tx, societyId, user.id, successorOf);
 
       await addToRoster(tx, societyId, request.year, incoming);
-      const term = await recordTerm(tx, society, request, incoming);
+      const term = await recordTerm(tx, current, request, incoming);
 
       await logAudit({
         tx,
@@ -450,7 +492,7 @@ async function handOver(user, societyId, body, meta = {}) {
         route: meta.route,
         method: meta.method,
         result: "allowed",
-        reason: `Handed ${society.name} over for ${request.academicYear}: ${starting.length} started, ${positionsEnded} ended, ${movedTasks} tasks moved`,
+        reason: `Handed ${society.name} over for ${request.academicYear}: ${starting.length} started, ${positionsEnded} ended, ${movedTasks} tasks moved${request.budget === null ? "" : `, budget set to ${request.budget}`}`,
         ipAddress: meta.ip,
       });
 

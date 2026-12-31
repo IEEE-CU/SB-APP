@@ -85,7 +85,7 @@ function HandoverForm({
   data: HandoverPreview;
 }) {
   const [academicYear, setAcademicYear] = useState(data.nextAcademicYear);
-  const [budget, setBudget] = useState(String(data.budget));
+  const [budget, setBudget] = useState(String(data.budget ?? ""));
   const [chosen, setChosen] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState("");
   const [keepAsMembers, setKeepAsMembers] = useState(true);
@@ -101,7 +101,7 @@ function HandoverForm({
     .filter(([, userId]) => userId)
     .map(([role, userId]) => ({ role, userId }));
   const stays = (o: HandoverPreview["officers"][number]) =>
-    !o.pending && chosen[o.role] === o.userId;
+    !o.pending && !o.lapsed && chosen[o.role] === o.userId;
   const ending = data.officers.filter((o) => !stays(o));
   const open = data.term && !data.term.checklistDone;
 
@@ -120,7 +120,7 @@ function HandoverForm({
       academicYear: academicYear.trim(),
       officers,
       notes: notes.trim(),
-      budget: budget.trim(),
+      ...(data.budget === undefined ? {} : { budget: budget.trim() }),
       keepAsMembers,
       acceptIncomplete,
     });
@@ -160,15 +160,17 @@ function HandoverForm({
           placeholder="2026-2027"
           required
         />
-        <Input
-          id="handover-budget"
-          label="Allocated budget (₹)"
-          type="number"
-          min="0"
-          step="0.01"
-          value={budget}
-          onChange={(e) => setBudget(e.target.value)}
-        />
+        {data.budget !== undefined && (
+          <Input
+            id="handover-budget"
+            label="Allocated budget (₹)"
+            type="number"
+            min="0"
+            step="0.01"
+            value={budget}
+            onChange={(e) => setBudget(e.target.value)}
+          />
+        )}
       </div>
 
       <div className="flex flex-col gap-3">
@@ -183,7 +185,7 @@ function HandoverForm({
                     ? now
                         .map(
                           (o) =>
-                            `${o.name}${o.pending ? " (awaiting approval)" : ""} · ${plural(o.openTasks, "open task")}`,
+                            `${o.name}${o.pending ? " (awaiting approval)" : ""}${o.lapsed ? " (term over)" : ""} · ${plural(o.openTasks, "open task")}`,
                         )
                         .join(", ")
                     : "Vacant"}
