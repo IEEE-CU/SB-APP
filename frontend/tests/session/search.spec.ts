@@ -340,6 +340,8 @@ test("a failed unit switch leaves a later pick and a cleared session alone", asy
   page,
 }) => {
   await signIn(page, USERS.chairA.email, TEST_PASSWORD);
+  // the server refuses the made-up units below, which would clear the active one
+  await page.route("**/api/v1/**", () => {});
   // the app's own modules, as the dev server serves them
   const ended = await page.evaluate(async () => {
     const load = (path: string) => import(/* @vite-ignore */ path);
@@ -351,20 +353,35 @@ test("a failed unit switch leaves a later pick and a cleared session alone", asy
       name: id,
       shortName: id,
     }));
+    const again: string[] = [];
+    const waiting: ((ok: boolean) => void)[] = [];
+    useAuthStore.setState({
+      fetchPermissions: () =>
+        new Promise<boolean>((resolve) => waiting.push(resolve)),
+    });
+    // the unit picker reloads from its cache when the function changes: let it
+    await new Promise((resolve) => setTimeout(resolve, 500));
     const failing = async (meanwhile: () => void) => {
       useSocietyStore.setState({ societies: [a, b, c], seesAll: false });
       useSocietyStore.getState().setActiveSociety(a);
-      let answer = (_ok: boolean) => {};
-      useAuthStore.setState({
-        fetchPermissions: () =>
-          new Promise<boolean>((resolve) => (answer = resolve)),
-      });
       const switching = showUnit("b").catch(() => "failed");
+      const answer = waiting[waiting.length - 1];
+      // the same unit picked again waits for the same answer
+      let early = "waiting";
+      const second = showUnit("b").then(
+        () => (early = "done"),
+        () => (early = "failed"),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      again.push(early);
       meanwhile();
       answer(false);
+      await second;
+      again.push(early);
       return [await switching, useSocietyStore.getState().activeSocietyId];
     };
     return {
+      again,
       untouched: await failing(() => {}),
       picked: await failing(() =>
         useSocietyStore.getState().setActiveSociety(c),
@@ -373,8 +390,88 @@ test("a failed unit switch leaves a later pick and a cleared session alone", asy
     };
   });
   expect(ended).toEqual({
+    again: ["waiting", "failed", "waiting", "failed", "waiting", "failed"],
     untouched: ["failed", "a"],
     picked: ["failed", "c"],
     cleared: ["failed", null],
   });
+});
+
+test("asking to see all calls off a chat still being opened", async ({
+  page,
+}) => {
+  await signIn(page, USERS.chairA.email, TEST_PASSWORD);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/v1/conversations", async (route) => {
+    if (route.request().method() === "POST") await held;
+    await route.continue();
+  });
+  await searchFor(page, "Integration Member A");
+  const sent = page.waitForRequest(
+    (r) => r.method() === "POST" && r.url().endsWith("/conversations"),
+  );
+  await results(page)
+    .getByRole("option", { name: /Send a message/ })
+    .click();
+  await sent;
+  await page
+    .getByRole("combobox", { name: "Search the branch" })
+    .fill("zzmany");
+  await results(page).getByRole("option", { name: "See all events" }).click();
+  const answered = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" && r.url().endsWith("/conversations"),
+  );
+  release();
+  await (await answered).finished();
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(/\/dashboard/);
+  await expect(page.getByRole("dialog")).toBeVisible();
+});
+
+test("the list's filters are dropped only by a unit switch that succeeds", async ({
+  page,
+}) => {
+  await signIn(page, USERS.chairA.email, TEST_PASSWORD);
+  const address = `/events?unit=${societies.A.id}&term=2025`;
+  await page.goto(address);
+  await expect(page.getByTitle("Search (Ctrl+K)")).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem("activeSocietyId")))
+    .toBe(societies.A.id);
+  await page.waitForLoadState("networkidle");
+  // chairA holds no role in the second unit: the server's refusal would undo the switch
+  await page.route("**/api/v1/**", () => {});
+  await page.evaluate(async () => {
+    const load = (path: string) => import(/* @vite-ignore */ path);
+    const { useAuthStore } = await load("/src/store/authStore.ts");
+    useAuthStore.setState({
+      fetchPermissions: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        return (window as any).allowed === true;
+      },
+    });
+  });
+  const switchTo = (id: string, allowed: boolean) =>
+    page.evaluate(
+      async ([id, allowed]) => {
+        const load = (path: string) => import(/* @vite-ignore */ path);
+        const { showUnit } = await load("/src/lib/showUnit.ts");
+        const { useSocietyStore } = await load("/src/store/societyStore.ts");
+        const { societies } = useSocietyStore.getState();
+        if (!societies.some((s: any) => s.id === id))
+          useSocietyStore.setState({
+            societies: [...societies, { id, name: "Two", shortName: "Two" }],
+          });
+        (window as any).allowed = allowed;
+        await showUnit(id).catch(() => {});
+      },
+      [id, allowed] as const,
+    );
+  await switchTo(societies.B.id, false);
+  await page.waitForTimeout(300);
+  expect(page.url()).toContain(address);
+  await switchTo(societies.B.id, true);
+  await expect(page).toHaveURL(/\/events$/);
 });

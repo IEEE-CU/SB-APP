@@ -18,7 +18,16 @@ export interface UnitEntry {
   roleKey: string;
 }
 
+/** A unit picked whose permissions are still being read. */
+export interface Switching {
+  id: string;
+  /** The unit to go back to: the last one whose permissions were read. */
+  from: Society | null;
+  done: Promise<void>;
+}
+
 interface SocietyState {
+  switching: Switching | null;
   activeSocietyId: string | null;
   activeSociety: Society | null;
   societies: Society[];
@@ -41,6 +50,7 @@ export const useSocietyStore = create<SocietyState>((set) => ({
   societies: [],
   units: [],
   seesAll: false,
+  switching: null,
 
   setActiveSociety: (society) => {
     if (society?.id) {
@@ -117,6 +127,7 @@ export const useSocietyStore = create<SocietyState>((set) => ({
       societies: [],
       units: [],
       seesAll: false,
+      switching: null,
     });
   },
 }));

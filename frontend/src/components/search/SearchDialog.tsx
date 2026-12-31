@@ -184,6 +184,8 @@ export default function SearchDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => () => void picks.current++, []);
 
   const choose = async (item: Item, discard = false) => {
+    // before any way out: whatever is picked now, an earlier pick is off
+    const pick = ++picks.current;
     if (item.more) return show(item.more.type, item.more.limit);
     const { key, title, detail, target } = item;
     if (!target) return;
@@ -195,7 +197,6 @@ export default function SearchDialog({ onClose }: { onClose: () => void }) {
     if (!discard && !staysWithEditor && hasUnsaved()) return setAsking(item);
     // nothing is opened or remembered for a session that has ended meanwhile
     const session = useAuthStore.getState().token;
-    const pick = ++picks.current;
     const ended = () =>
       picks.current !== pick || useAuthStore.getState().token !== session;
     try {

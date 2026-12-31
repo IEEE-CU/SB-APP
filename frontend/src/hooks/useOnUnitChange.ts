@@ -12,9 +12,12 @@ const FILTERS = ["unit", "list", "held", "term", "status", "overdue"];
 export function useDropOtherUnitFilters() {
   const unit = useSocietyStore((s) => s.activeSocietyId);
   const loaded = useSocietyStore((s) => s.societies.length > 0);
+  const switching = useSocietyStore((s) => s.switching !== null);
   const [params, setParams] = useSearchParams();
   const last = useRef({ unit, loaded });
   useEffect(() => {
+    // a switch that may still be undone takes no filters away
+    if (switching) return;
     const before = last.current;
     last.current = { unit, loaded };
     // the units arriving, or failing to, is not somebody picking another one
