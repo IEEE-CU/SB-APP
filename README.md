@@ -1,37 +1,94 @@
+<div align="center">
+
 # IEEE SB App
 
-**One place to run an IEEE Student Branch and its societies.**
+**One place to run an IEEE Student Branch and all of its societies.**
+
+Events, tasks, reports, finance, officers and chat, with each society seeing only what it should.
 
 [![PR Checks](https://github.com/IEEE-CU/SB-APP/actions/workflows/pr-checks.yml/badge.svg?branch=main)](https://github.com/IEEE-CU/SB-APP/actions/workflows/pr-checks.yml)
 [![Security scans](https://github.com/IEEE-CU/SB-APP/actions/workflows/security-scans.yml/badge.svg?branch=main)](https://github.com/IEEE-CU/SB-APP/actions/workflows/security-scans.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[Features](#features) · [Quick start](#quick-start) · [Architecture](#architecture) · [Configuration](#configuration) · [Testing](#testing) · [Deployment](#deployment) · [Contributing](#contributing)
+![Node 24](https://img.shields.io/badge/Node-24-339933?logo=nodedotjs&logoColor=white)
+![React 19](https://img.shields.io/badge/React-19-20232A?logo=react&logoColor=61DAFB)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
+![Express 4](https://img.shields.io/badge/Express-4-000000?logo=express&logoColor=white)
+![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
+![Prisma 7](https://img.shields.io/badge/Prisma-7-2D3748?logo=prisma&logoColor=white)
+![Socket.IO](https://img.shields.io/badge/Socket.IO-010101?logo=socketdotio&logoColor=white)
+
+[Features](#features) · [Screenshots](#screenshots) · [Quick start](#quick-start) · [Architecture](#architecture) · [Deployment](#deployment) · [Contributing](#contributing)
+
+<br />
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dashboard-dark.png">
+  <img src="docs/screenshots/dashboard.png" alt="Dashboard with totals, upcoming events and a per-society table of events held, pending reports, overdue tasks and budget used" width="100%">
+</picture>
+
+</div>
+
+## About
+
+A student branch runs many societies at once. Each has its own officers, events, money and reporting duties, and the branch has to see all of it. This app keeps that work in one place:
+
+- **Society officers** plan events, assign tasks, file activity reports and track their budget.
+- **Branch officers and counselors** see every society side by side and approve what needs approval.
+- **Administrators** manage accounts, roles and permissions, and can read the audit log.
 
 ## Features
 
-| Area                   | What you get                                                                                  |
-| ---------------------- | --------------------------------------------------------------------------------------------- |
-| **Activities**         | Events with registrations, calendar, projects, roadmap, tasks with templates and repeats      |
-| **Administration**     | Societies, officers and appointments, activity reports, finance with approvals                |
-| **Communication**      | Announcements, realtime channels and direct messages, presence, notifications                 |
-| **Collaboration**      | Meeting notes, polls, shared whiteboard, importing from other tools                           |
-| **Overview**           | Per-society dashboard and `Ctrl+K` search                                                     |
-| **Access and control** | Role-based permissions, society-level data isolation, audit log, administrator password reset |
+### Plan and deliver
 
-## Tech stack
+- **Events** from draft to approval to completion, with registrations and speakers
+- **Projects** and a **roadmap** of milestones for each society
+- **Tasks** in list, board and calendar views, with subtasks, checklists, comments and assignees
+- **Templates and repeats** for work that recurs, plus an automatic report task when an event is completed
+- **Calendar** combining events, task due dates and calendar entries
 
-| Part        | Stack                                                                  | Docs                                                                                           |
-| ----------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `backend/`  | Node 24, Express 4, PostgreSQL 16 (Prisma 7), Socket.IO                | [`backend/README.md`](backend/README.md), [`docs/api-contract-v1.md`](docs/api-contract-v1.md) |
-| `frontend/` | React 19, TypeScript, Vite 6, Tailwind, Zustand, TanStack Query        | [`frontend/README.md`](frontend/README.md)                                                     |
-| `docker/`   | Dev PostgreSQL and Garage (S3-compatible storage); production services | [`docker/README.md`](docker/README.md)                                                         |
+### Run the branch
 
-The repository is an npm-workspaces monorepo.
+- **Societies and officers**: rosters and appointments
+- **Activity reports** with review
+- **Finance**: income and expense entries, approvals, reversals and budget use
+- **Dashboard** comparing societies by term
+
+### Communicate and collaborate
+
+- **Channels and direct messages** in realtime, with presence
+- **Announcements** and a **notification inbox** with reminders
+- **Meeting notes**, **polls** and a shared **whiteboard**
+- **Import** from Slack and Todoist
+
+### Find and control
+
+- **Search** (`Ctrl+K`) across events, projects, tasks, messages, people and documents
+- **Role-based access** per module, with data isolated between societies
+- **Audit log** and administrator password reset
+
+## Screenshots
+
+All data shown is generated demo data.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/tasks.png" alt="Task board with columns for to do, in progress, in review, on hold and done"><br /><sub><b>Task board</b></sub></td>
+    <td width="50%"><img src="docs/screenshots/calendar.png" alt="Month calendar with events and task due dates"><br /><sub><b>Calendar</b></sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/finance.png" alt="Society finance page with income, expenses, balance and a pending entry awaiting approval"><br /><sub><b>Finance</b></sub></td>
+    <td width="50%"><img src="docs/screenshots/chat.png" alt="Chat with society channels and messages"><br /><sub><b>Chat</b></sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/search.png" alt="Search dialog with results grouped by events, projects and documents"><br /><sub><b>Search</b></sub></td>
+    <td width="50%"><img src="docs/screenshots/dashboard-dark.png" alt="Dashboard in dark mode"><br /><sub><b>Dark mode</b></sub></td>
+  </tr>
+</table>
 
 ## Quick start
 
-You need Node 24 (pinned in `.nvmrc`) and Docker.
+You need [Node 24](.nvmrc) and Docker.
 
 ```bash
 git clone https://github.com/IEEE-CU/SB-APP.git
@@ -42,27 +99,12 @@ docker compose up -d --wait postgres   # local PostgreSQL 16 on port 5432
 npm run dev                            # API on :5000, web app on :5173
 ```
 
-Open http://localhost:5173.
+Open http://localhost:5173 and sign in with one of the development logins printed in the terminal.
 
-`npm run dev` needs no `.env`. It creates a temporary database, seeds it and prints the development logins. The first run takes a few extra seconds to migrate a template database. To use another loopback PostgreSQL server, set `TEST_DATABASE_ADMIN_URL`.
+`npm run dev` needs no `.env`. It creates a temporary database and fills it with demo data. The first run takes a few extra seconds to migrate a template database. To use another loopback PostgreSQL server, set `TEST_DATABASE_ADMIN_URL`.
 
 > [!WARNING]
 > Seeded accounts have known, short passwords. They are for development only. Never seed a persistent or production database.
-
-## Commands
-
-Run from the repository root.
-
-| Command                                            | What it does                                                   |
-| -------------------------------------------------- | -------------------------------------------------------------- |
-| `npm run dev`                                      | Temporary database, seed data, API and web app                 |
-| `npm run dev:backend` / `npm run dev:frontend`     | One side only (the backend needs a running PostgreSQL)         |
-| `npm run lint` / `typecheck` / `test`              | Both workspaces (`test` runs the unit tests)                   |
-| `npm run build`                                    | Production build of the web app                                |
-| `npm run start`                                    | Start the backend against `backend/.env`                       |
-| `npm run seed`                                     | Wipe and reseed a local database (refuses production targets)  |
-| `npm run backup` / `npm run restore`               | Dump and restore the database ([details](#backup-and-restore)) |
-| `docker compose up -d` then `npm run storage:init` | Development PostgreSQL and Garage S3 storage                   |
 
 ## Architecture
 
@@ -85,7 +127,19 @@ flowchart LR
     services --> files
 ```
 
-Backend code lives in `backend/src/`: `routes/` (one file per area), `services/` (business logic, permissions, presence, storage), `middleware/`, `db/`, `config/`, `utils/` and `scripts/` (seed, backup, restore, admin bootstrap).
+```text
+SB-APP/
+├── backend/     Express API, Socket.IO, Prisma schema and migrations, tests
+├── frontend/    React 19 + TypeScript single-page app, unit and browser tests
+├── docker/      Caddy, backup job, Garage and environment templates
+└── docs/        API contract, access matrix, roadmap, open work
+```
+
+| Part        | Stack                                                           | Docs                                       |
+| ----------- | --------------------------------------------------------------- | ------------------------------------------ |
+| `backend/`  | Node 24, Express 4, PostgreSQL 16 (Prisma 7), Socket.IO         | [`backend/README.md`](backend/README.md)   |
+| `frontend/` | React 19, TypeScript, Vite 6, Tailwind, Zustand, TanStack Query | [`frontend/README.md`](frontend/README.md) |
+| `docker/`   | Development PostgreSQL and Garage; production services          | [`docker/README.md`](docker/README.md)     |
 
 ### Access control
 
@@ -98,14 +152,25 @@ The backend enforces all three layers. The web app only hides what a user cannot
 ### Security
 
 - Browser sessions use an `httpOnly`, `SameSite=Strict` cookie. Cookie-authenticated writes need a CSRF header.
-- Passwords must be at least 15 characters. Sign-in is rate limited per IP and per account.
+- Passwords set in the app must be at least 15 characters. Sign-in is rate limited per IP and per account.
 - CI runs secret scanning, dependency audits, CodeQL and Trivy.
 
 To report a vulnerability, follow [`SECURITY.md`](SECURITY.md). Please do not open a public issue.
 
-### File storage
+## Commands
 
-`STORAGE_PROVIDER=local` (default, a folder on disk) or `s3` (Garage in development; AWS S3, R2 or B2 in production). Uploads and downloads are streamed. Setup is in [`docker/README.md`](docker/README.md).
+Run from the repository root.
+
+| Command                                            | What it does                                                   |
+| -------------------------------------------------- | -------------------------------------------------------------- |
+| `npm run dev`                                      | Temporary database, demo data, API and web app                 |
+| `npm run dev:backend` / `npm run dev:frontend`     | One side only (the backend needs a running PostgreSQL)         |
+| `npm run lint` / `typecheck` / `test`              | Both workspaces (`test` runs the unit tests)                   |
+| `npm run build`                                    | Production build of the web app                                |
+| `npm run start`                                    | Start the backend against `backend/.env`                       |
+| `npm run seed`                                     | Wipe and reseed a local database (refuses production targets)  |
+| `npm run backup` / `npm run restore`               | Dump and restore the database ([details](#backup-and-restore)) |
+| `docker compose up -d` then `npm run storage:init` | Development PostgreSQL and Garage S3 storage                   |
 
 ## Configuration
 
@@ -117,7 +182,7 @@ To report a vulnerability, follow [`SECURITY.md`](SECURITY.md). Please do not op
 | `JWT_SECRET`       | Required. At least 32 random characters                                    |
 | `FRONTEND_URL`     | Required in production (allowed browser origin)                            |
 | `TRUST_PROXY`      | Required in production behind a reverse proxy; `true` and `*` are rejected |
-| `STORAGE_PROVIDER` | `local` or `s3`, plus the `S3_*` values for `s3`                           |
+| `STORAGE_PROVIDER` | `local` (default) or `s3` (Garage, AWS S3, R2, B2) with the `S3_*` values  |
 | `REDIS_URL`        | Optional. Shares rate limits and realtime events between backend instances |
 | `GEMINI_API_KEY`   | Optional, for AI insights                                                  |
 | `ENABLE_CLUSTER`   | Leave unset. The server refuses to start with cluster mode on              |
@@ -168,6 +233,10 @@ ALLOW_DESTRUCTIVE_DB_OPS=<db name> npm run restore [-- <file>]      # default: n
 
 Production backups run on their own schedule; see [`docker/README.md`](docker/README.md#backups).
 
+## Roadmap
+
+Planned next, among other things: forms that create records, and documents linked to events. See the [roadmap](docs/roadmap.md) and the [open work list](docs/todo.md).
+
 ## Contributing
 
 1. Branch from `main`, keep the change focused and open a pull request. Don't push to `main`.
@@ -176,12 +245,6 @@ Production backups run on their own schedule; see [`docker/README.md`](docker/RE
 4. Node 24 is pinned in `.nvmrc`, every `engines` field and CI. Change them together.
 5. New endpoints need a society-scope check and an entry in `docs/rbac-matrix.json`. Keep the `{ success, data, meta }` response envelope from the [API contract](docs/api-contract-v1.md).
 
-## Documentation
-
-- [API contract](docs/api-contract-v1.md) and [access matrix](docs/rbac-matrix.json)
-- [Roadmap](docs/roadmap.md) and [open work](docs/todo.md)
-- [Security policy](SECURITY.md)
-
 ## License
 
-[MIT](LICENSE) © IEEE CU
+Released under the [MIT License](LICENSE). © IEEE CU
